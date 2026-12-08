@@ -145,8 +145,19 @@ void handleRoot() {
       "<span class=muted>вільно %u з %u КБ</span></div>"
       "<div class=bar><i style='width:%u%%'></i></div></div>",
       g_ads_ok_ref ? "ok" : "bad", g_ads_ok_ref ? "OK" : "немає",
-      g_flash_ok_ref ? "ok" : "bad", g_flash_ok_ref ? "OK" : "помилка",
+      flash::mounted() ? "ok" : "bad", flash::mounted() ? "OK" : "помилка",
       static_cast<unsigned>(free_b / 1024), static_cast<unsigned>(total / 1024), used_pct);
+
+  // Пам'ять для логів пошкоджена (порожня нова плата форматується сама при старті).
+  if (!flash::mounted()) {
+    out.print(
+        "<div class=card style='margin-top:10px'><p class=bad style='margin:0 0 10px'>Пам'ять для логів "
+        "пошкоджена. Автоматично не форматується, щоб не стерти логи, які ще можна відновити.</p>"
+        "<form action=/format method=post style='display:block;margin:0' "
+        "onsubmit=\"return confirm('Відформатувати пам\\'ять? Усі логи буде стерто.')\">"
+        "<input class='btn danger full' style='margin-top:0' type=submit value='Відформатувати пам&#39;ять'>"
+        "</form></div>");
+  }
 
   // --- Поточні значення (оновлюються з /live раз на секунду) ---
   out.printf(
@@ -380,6 +391,15 @@ void handleDelete() {
   redirectHome();
 }
 
+// Явне форматування пошкодженої пам'яті з веб-сторінки (замість Serial "format YES").
+void handleFormat() {
+  if (!flash::mounted()) {
+    capture::stop(nullptr);
+    if (flash::format()) capture::start(nullptr);   // запис продовжиться, якщо ADS1115 у порядку
+  }
+  redirectHome();
+}
+
 void handleDeleteAll() {
   flash::removeAll();
   redirectHome();
@@ -399,6 +419,7 @@ void begin() {
   server.on("/stop", handleStop);
   server.on("/del", handleDelete);
   server.on("/delall", handleDeleteAll);
+  server.on("/format", HTTP_POST, handleFormat);
   server.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
   server.begin();
   g_started = true;

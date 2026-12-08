@@ -49,14 +49,14 @@ void printHelp() {
       "#   dump N          CSV файлу N\n"
       "#   list            збережені файли\n"
       "#   del N | delall  видалити файл N / усі закриті файли\n"
-      "#   format YES      відформатувати flash (стирає ВСІ логи; потрібно на новій платі)\n"
+      "#   format YES      відформатувати flash (стирає ВСІ логи; лише якщо пам'ять пошкоджена)\n"
       "#   dac MV | dac off  стендовий тест DAC на GPIO25 (НЕ підключати до ЕБУ)\n"
       "# Веб: підключіться до Wi-Fi DMRV-logger і відкрийте http://192.168.4.1/"));
 }
 
 void printStatus() {
   Serial.printf("# fw %s, ADS1115 %s, flash %s\n", FW_VERSION, g_ads_ok ? "OK" : "НЕ ЗНАЙДЕНО",
-                g_flash_ok ? "OK" : "ПОМИЛКА");
+                flash::mounted() ? "OK" : "ПОМИЛКА");
   if (capture::active()) {
     Serial.printf("# логування: ЙДЕ, файл %u, %lu записів, %.0f с, max_cycle_us=%lu\n",
                   capture::currentFileIndex(), static_cast<unsigned long>(capture::currentFileRecords()),
@@ -208,7 +208,10 @@ void setup() {
   if (!g_ads_ok) Serial.println("# УВАГА: ADS1115 не відповідає. Перевірте живлення, SDA/SCL, адресу");
 
   g_flash_ok = flash::begin();
-  if (!g_flash_ok) Serial.println("# УВАГА: LittleFS не запустилась. Перевірте Partition Scheme");
+  if (flash::autoFormatted()) Serial.println("# пам'ять для логів була порожня — відформатовано автоматично");
+  if (!g_flash_ok)
+    Serial.println("# УВАГА: пам'ять для логів пошкоджена і НЕ форматується автоматично, щоб не стерти логи. "
+                   "Кнопка на веб-сторінці або 'format YES'. Також перевірте Partition Scheme");
 
   rpm::begin(PIN_RPM, RPM_EDGE);
 
@@ -219,7 +222,7 @@ void setup() {
   } else if (!g_ads_ok) {
     Serial.println("# логування ЗАБЛОКОВАНО: ADS1115 не ініціалізувався. Live/status працюють");
   } else if (!g_flash_ok) {
-    Serial.println("# логування не почато: flash не змонтовано (нова плата? 'format YES', потім 'start')");
+    Serial.println("# логування не почато: пам'ять для логів недоступна (див. вище)");
   } else {
     Serial.println("# УВАГА: не вдалося відкрити файл логу (місце на flash?)");
   }

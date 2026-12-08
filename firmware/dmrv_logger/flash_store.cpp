@@ -2,6 +2,7 @@
 #include "config.h"
 #include <FS.h>
 #include <LittleFS.h>
+#include "esp_partition.h"
 
 namespace flash {
 namespace {
@@ -76,12 +77,39 @@ void makeRoom(size_t need_free) {
 
 }  // namespace
 
+namespace {
+// Чи вже є в розділі файлова система LittleFS. Її суперблок (блок 0 або 1 — littlefs
+// тримає дві копії по черзі) містить рядок "littlefs" зі зміщенням 8 байт.
+// Немає підпису в жодному з блоків — розділ ніколи не форматувався (нова плата).
+bool partitionHasLittleFs() {
+  const esp_partition_t* p =
+      esp_partition_find_first(ESP_PARTITION_TYPE_DATA, ESP_PARTITION_SUBTYPE_ANY, "spiffs");
+  if (!p) return true;   // розділ не знайдено — не ризикуємо, вважаємо зайнятим
+  constexpr uint32_t BLOCK = 4096;
+  char sig[8];
+  for (uint32_t blk = 0; blk < 2; ++blk) {
+    if (esp_partition_read(p, blk * BLOCK + 8, sig, sizeof(sig)) != ESP_OK) return true;
+    if (memcmp(sig, "littlefs", sizeof(sig)) == 0) return true;
+  }
+  return false;
+}
+bool s_auto_formatted = false;
+}  // namespace
+
 bool begin() {
-  // Без автоформатування: якщо змонтувати не вдалося, вже записані логи не стираються.
-  // На новій платі (розділ ще не форматований) потрібна явна команда "format YES".
   s_ok = LittleFS.begin(false);
+  // Автоформатування ЛИШЕ порожнього розділу (нова плата): стирати там нічого.
+  // Якщо файлова система вже була, але не монтується — НЕ форматуємо, щоб не
+  // втратити логи; користувач вирішує сам (кнопка на веб-сторінці або "format YES").
+  if (!s_ok && !partitionHasLittleFs()) {
+    s_ok = LittleFS.format() && LittleFS.begin(false);
+    s_auto_formatted = s_ok;
+  }
   return s_ok;
 }
+
+bool mounted() { return s_ok; }
+bool autoFormatted() { return s_auto_formatted; }
 
 bool format() {
   if (s_open_file) {
