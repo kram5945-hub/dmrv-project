@@ -78,7 +78,9 @@ void taskFn(void*) {
 bool begin(Ads1115* ads) {
   s_ads = ads;
   // Ядро 0 вільне (Wi-Fi-радіо керується з ядра 1 через WebServer); пріоритет вищий за loop().
-  return xTaskCreatePinnedToCore(taskFn, "sampler", 4096, nullptr, 5, &s_task, 0) == pdPASS;
+  // 8 КБ стеку: задача не лише читає ADS1115, а й сама пише у flash через LittleFS
+  // (capture::onSample), а файлові операції потребують помітного запасу стеку.
+  return xTaskCreatePinnedToCore(taskFn, "sampler", 8192, nullptr, 5, &s_task, 0) == pdPASS;
 }
 
 bool setPeriodMs(uint16_t ms) {
