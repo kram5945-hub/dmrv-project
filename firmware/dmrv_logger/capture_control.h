@@ -23,5 +23,6 @@ uint16_t currentFileIndex();     // 0, якщо на паузі
 uint32_t currentFileRecords();
 uint32_t currentFileElapsedMs();
 uint32_t currentFileMaxCycleUs();
+uint32_t droppedTotal();         // записів, відкинутих через повну чергу, з моменту старту
 
 }  // namespace capture

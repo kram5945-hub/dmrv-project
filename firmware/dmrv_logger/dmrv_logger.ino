@@ -62,6 +62,9 @@ void printStatus() {
                   capture::currentFileIndex(), static_cast<unsigned long>(capture::currentFileRecords()),
                   capture::currentFileElapsedMs() / 1000.0f,
                   static_cast<unsigned long>(capture::currentFileMaxCycleUs()));
+    if (capture::droppedTotal())
+      Serial.printf("# УВАГА: відкинуто через повну чергу: %lu записів\n",
+                    static_cast<unsigned long>(capture::droppedTotal()));
   } else if (!capture::allowed()) {
     Serial.println("# логування: ЗАБЛОКОВАНО (ADS1115 не ініціалізувався при старті)");
   } else {

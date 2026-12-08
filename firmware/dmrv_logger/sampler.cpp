@@ -61,7 +61,7 @@ void taskFn(void*) {
     s_has_latest = true;
     portEXIT_CRITICAL(&s_mux);
 
-    capture::onSample(s, measure_us);   // тут може статись блокуючий запис у flash (ми на ядрі 0)
+    capture::onSample(s, measure_us);   // лише кладе в чергу, не чекає на flash
 
     // Якщо цикли постійно запізнюються, задача не віддає процесор — даємо 1 тік,
     // щоб не спрацював сторожовий таймер ядра 0.
@@ -78,9 +78,9 @@ void taskFn(void*) {
 bool begin(Ads1115* ads) {
   s_ads = ads;
   // Ядро 0 вільне (Wi-Fi-радіо керується з ядра 1 через WebServer); пріоритет вищий за loop().
-  // 8 КБ стеку: задача не лише читає ADS1115, а й сама пише у flash через LittleFS
-  // (capture::onSample), а файлові операції потребують помітного запасу стеку.
-  return xTaskCreatePinnedToCore(taskFn, "sampler", 8192, nullptr, 5, &s_task, 0) == pdPASS;
+  // У flash ця задача більше не пише (це робить окрема задача запису в capture_control),
+  // тож 4 КБ стеку достатньо.
+  return xTaskCreatePinnedToCore(taskFn, "sampler", 4096, nullptr, 5, &s_task, 0) == pdPASS;
 }
 
 bool setPeriodMs(uint16_t ms) {

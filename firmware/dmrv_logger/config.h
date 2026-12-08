@@ -77,6 +77,11 @@ constexpr uint32_t CAPTURE_FILE_DURATION_MS = 60000;  // 60 с на файл
 // менше — видаляються найстаріші файли (той, що зараз пишеться, не чіпається),
 // аж доки запас не відновиться або видаляти вже нічого.
 constexpr size_t FLASH_RESERVE_BYTES = 24 * 1024;
+// Черга між задачею збору і задачею запису у flash. Збір лише кладе записи в чергу
+// і ніколи не чекає на flash. 1024 записи ≈ 5 с при 200 Гц — запас на повільне
+// стирання flash. Якщо черга все ж переповниться, записи відкидаються, а наступний
+// записаний отримує прапорець FLAG_DROPPED_BEFORE.
+constexpr uint16_t CAPTURE_QUEUE_LEN = 1024;
 
 // Стендовий тест DAC. false — команда "dac" вимкнена повністю.
 constexpr bool DAC_TEST_ENABLED = true;
@@ -101,3 +106,4 @@ constexpr uint8_t FLAG_MAP_ADC_ERR   = 0x01;  // ADS1115 не відповів �
 constexpr uint8_t FLAG_REF_ADC_ERR   = 0x02;  // ADS1115 не відповів по каналу ДМРВ
 constexpr uint8_t FLAG_RPM_NO_SIGNAL = 0x04;  // немає імпульсів довше RPM_TIMEOUT_US
 constexpr uint8_t FLAG_LATE_SAMPLE   = 0x08;  // цикл не вклався в період
+constexpr uint8_t FLAG_DROPPED_BEFORE = 0x10; // перед цим записом частину відкинуто (черга повна)

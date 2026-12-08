@@ -28,7 +28,8 @@ void printBegin(Print& out, const CaptureFixedMeta& m, const CaptureStats& st, c
   out.println("# timestamp_ms — від увімкнення плати, початок перетворення MAP");
   out.println("# ref_dt_us — на скільки мкс пізніше почалося перетворення ДМРВ (канали послідовні)");
   out.println("# map_kpa порожній: характеристика AS4954 не відкалібрована");
-  out.println("# flags: 1=MAP ADC err, 2=REF ADC err, 4=RPM no signal, 8=late sample");
+  out.println("# flags: 1=MAP ADC err, 2=REF ADC err, 4=RPM no signal, 8=late sample, "
+              "16=перед цим записом частину відкинуто (черга повна)");
   out.println("timestamp_ms,rpm,pulse_hz,map_adc,map_voltage_v,map_kpa,reference_adc,"
               "reference_voltage_v,mode,flags,rpm_period_us,ref_dt_us");
 }

@@ -2,15 +2,24 @@
 #include "config.h"
 #include "flash_store.h"
 
-// Увесь стан нижче змінюється з двох місць: задачі збору (ядро 0, onSample) і
-// loop() (ядро 1, start/stop з Serial або веб). Тому все під одним м'ютексом.
-// Запис у flash виконується під цим самим м'ютексом — loop() у цей час просто
-// почекає кілька мілісекунд, це нормально.
+// Дві задачі:
+//  - задача збору (sampler, ядро 0) викликає onSample(): лише кладе запис у чергу,
+//    ніколи не чекає на flash — період вимірювання не залежить від запису;
+//  - задача запису (writer, ядро 1, нижчий пріоритет) забирає записи з черги,
+//    складає пакети, пише у flash, робить ротацію файлів.
+// Стан файлу змінюють writer і loop() (start/stop з Serial або веб) — під м'ютексом.
 
 namespace capture {
 namespace {
 
+struct Item {
+  Sample s;
+  uint32_t measure_us;
+};
+
 SemaphoreHandle_t g_lock = nullptr;
+QueueHandle_t g_queue = nullptr;
+TaskHandle_t g_writer = nullptr;
 
 bool g_allowed = false;
 volatile bool g_active = false;
@@ -21,6 +30,10 @@ uint32_t g_overruns = 0;
 uint32_t g_ads_errors = 0;
 volatile uint32_t g_max_cycle_us = 0;
 uint32_t g_last_flush_ms = 0;
+
+// Лише для задачі збору.
+bool g_drop_pending = false;
+volatile uint32_t g_dropped_total = 0;
 
 struct Lock {
   Lock() { xSemaphoreTake(g_lock, portMAX_DELAY); }
@@ -50,6 +63,20 @@ void flushBatchLocked() {
   g_last_flush_ms = millis();
 }
 
+void appendLocked(const Item& it) {
+  const Sample& s = it.s;
+  if (s.flags & FLAG_LATE_SAMPLE) g_overruns++;
+  if (s.flags & (FLAG_MAP_ADC_ERR | FLAG_REF_ADC_ERR)) g_ads_errors++;
+  if (it.measure_us > g_max_cycle_us) g_max_cycle_us = it.measure_us;
+
+  if (!batch::push(s)) {
+    flushBatchLocked();
+    batch::push(s);
+  }
+  g_file_records = g_file_records + 1;
+  if (batch::count() >= batch::CAPACITY) flushBatchLocked();
+}
+
 void closeFileLocked() {
   flushBatchLocked();
   CaptureStats st;
@@ -63,38 +90,61 @@ void closeFileLocked() {
   g_active = false;
 }
 
+// Забрати з черги все, що вже є, у поточний файл (без очікування).
+void drainLocked() {
+  Item it;
+  while (xQueueReceive(g_queue, &it, 0) == pdTRUE) {
+    if (g_active) appendLocked(it);
+  }
+}
+
+void writerTask(void*) {
+  Item it;
+  for (;;) {
+    // Чекаємо запис не довше 100 мс, щоб скидання за часом і ротація працювали
+    // і тоді, коли записів мало (двигун не працює — 1 запис на секунду).
+    const bool got = xQueueReceive(g_queue, &it, pdMS_TO_TICKS(100)) == pdTRUE;
+    Lock l;
+    if (got && g_active) appendLocked(it);
+    if (got) drainLocked();
+    if (!g_active) continue;
+
+    const uint32_t now = millis();
+    if (now - g_last_flush_ms >= FORCE_FLUSH_INTERVAL_MS) flushBatchLocked();
+    if (now - g_file_open_ms >= CAPTURE_FILE_DURATION_MS) {
+      closeFileLocked();
+      openNewFileLocked();   // ротація: новий відрізок логу
+    }
+  }
+}
+
 }  // namespace
 
 bool begin(bool ads_ok) {
   if (!g_lock) g_lock = xSemaphoreCreateMutex();
   g_allowed = ads_ok;
   if (!g_allowed) return false;
+  if (!g_queue) g_queue = xQueueCreate(CAPTURE_QUEUE_LEN, sizeof(Item));
+  if (!g_queue) {
+    g_allowed = false;   // без черги писати нікуди
+    return false;
+  }
+  if (!g_writer) xTaskCreatePinnedToCore(writerTask, "writer", 8192, nullptr, 3, &g_writer, 1);
   Lock l;
   openNewFileLocked();
   return g_active;
 }
 
-void onSample(const Sample& s, uint32_t measure_us) {
-  if (!g_active || !g_lock) return;
-  Lock l;
-  if (!g_active) return;   // могли поставити на паузу, поки чекали м'ютекс
+void onSample(const Sample& sample, uint32_t measure_us) {
+  if (!g_active || !g_queue) return;
 
-  if (s.flags & FLAG_LATE_SAMPLE) g_overruns++;
-  if (s.flags & (FLAG_MAP_ADC_ERR | FLAG_REF_ADC_ERR)) g_ads_errors++;
-  if (measure_us > g_max_cycle_us) g_max_cycle_us = measure_us;
-
-  if (!batch::push(s)) {   // не мало б статися, але про всяк випадок
-    flushBatchLocked();
-    batch::push(s);
-  }
-  g_file_records = g_file_records + 1;
-
-  const uint32_t now = millis();
-  if (batch::count() >= batch::CAPACITY || now - g_last_flush_ms >= FORCE_FLUSH_INTERVAL_MS) flushBatchLocked();
-
-  if (now - g_file_open_ms >= CAPTURE_FILE_DURATION_MS) {
-    closeFileLocked();
-    openNewFileLocked();   // ротація: новий відрізок логу
+  Item it{sample, measure_us};
+  if (g_drop_pending) it.s.flags |= FLAG_DROPPED_BEFORE;
+  if (xQueueSend(g_queue, &it, 0) == pdTRUE) {
+    g_drop_pending = false;
+  } else {
+    g_drop_pending = true;
+    g_dropped_total = g_dropped_total + 1;
   }
 }
 
@@ -112,6 +162,7 @@ bool start(Print* out) {
     if (out) out->println("# логування вже йде");
     return false;
   }
+  xQueueReset(g_queue);   // прибрати записи, що могли потрапити в чергу під час паузи
   openNewFileLocked();
   if (out) {
     if (g_active) out->printf("# логування продовжено, файл %u\n", g_file_index);
@@ -127,6 +178,7 @@ void stop(Print* out) {
     if (out) out->println("# логування вже на паузі");
     return;
   }
+  drainLocked();   // дописати все, що вже в черзі, у поточний файл
   const uint16_t idx = g_file_index;
   const uint32_t n = g_file_records;
   closeFileLocked();
@@ -137,5 +189,6 @@ uint16_t currentFileIndex() { return g_file_index; }
 uint32_t currentFileRecords() { return g_file_records; }
 uint32_t currentFileElapsedMs() { return g_active ? millis() - g_file_open_ms : 0; }
 uint32_t currentFileMaxCycleUs() { return g_max_cycle_us; }
+uint32_t droppedTotal() { return g_dropped_total; }
 
 }  // namespace capture
