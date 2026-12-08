@@ -116,6 +116,9 @@ void handleRoot() {
         capture::currentFileIndex(), static_cast<unsigned long>(capture::currentFileRecords()),
         capture::currentFileElapsedMs() / 1000.0f, sampler::periodMs(), 1000.0f / sampler::periodMs(),
         sampler::mode(), static_cast<unsigned long>(CAPTURE_FILE_DURATION_MS / 1000));
+  } else if (!capture::allowed()) {
+    out.print("<div class=row><span class=warn>Запис заблоковано: ADS1115 не ініціалізувався при старті. "
+              "Перевірте підключення і перезапустіть плату.</span></div>");
   } else {
     out.printf(
         "<div class=row><span class=warn>Пауза</span></div>"

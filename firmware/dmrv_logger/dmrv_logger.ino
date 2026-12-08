@@ -49,6 +49,7 @@ void printHelp() {
       "#   dump N          CSV файлу N\n"
       "#   list            збережені файли\n"
       "#   del N | delall  видалити файл N / усі закриті файли\n"
+      "#   format YES      відформатувати flash (стирає ВСІ логи; потрібно на новій платі)\n"
       "#   dac MV | dac off  стендовий тест DAC на GPIO25 (НЕ підключати до ЕБУ)\n"
       "# Веб: підключіться до Wi-Fi DMRV-logger і відкрийте http://192.168.4.1/"));
 }
@@ -57,9 +58,12 @@ void printStatus() {
   Serial.printf("# fw %s, ADS1115 %s, flash %s\n", FW_VERSION, g_ads_ok ? "OK" : "НЕ ЗНАЙДЕНО",
                 g_flash_ok ? "OK" : "ПОМИЛКА");
   if (capture::active()) {
-    Serial.printf("# логування: ЙДЕ, файл %u, %lu записів, %.0f с\n", capture::currentFileIndex(),
-                  static_cast<unsigned long>(capture::currentFileRecords()),
-                  capture::currentFileElapsedMs() / 1000.0f);
+    Serial.printf("# логування: ЙДЕ, файл %u, %lu записів, %.0f с, max_cycle_us=%lu\n",
+                  capture::currentFileIndex(), static_cast<unsigned long>(capture::currentFileRecords()),
+                  capture::currentFileElapsedMs() / 1000.0f,
+                  static_cast<unsigned long>(capture::currentFileMaxCycleUs()));
+  } else if (!capture::allowed()) {
+    Serial.println("# логування: ЗАБЛОКОВАНО (ADS1115 не ініціалізувався при старті)");
   } else {
     Serial.println("# логування: ПАУЗА");
   }
@@ -154,6 +158,16 @@ void handleCommand(char* line) {
     Serial.println(flash::remove(static_cast<uint16_t>(v)) ? "# видалено" : "# не знайдено або ще пишеться");
   } else if (!strcmp(cmd, "delall")) {
     Serial.println(flash::removeAll() ? "# закриті файли видалено" : "# помилка видалення");
+  } else if (!strcmp(cmd, "format")) {
+    if (!arg || strcmp(arg, "YES") != 0) {
+      Serial.println("# форматування стирає ВСІ логи. Для підтвердження: format YES");
+      return;
+    }
+    if (capture::active()) { Serial.println("# спершу stop"); return; }
+    g_flash_ok = flash::format();
+    web::setStatusRefs(g_ads_ok, g_flash_ok);
+    Serial.println(g_flash_ok ? "# flash відформатовано. Перезапустіть плату або 'start'"
+                              : "# ПОМИЛКА форматування");
   } else if (!strcmp(cmd, "dac")) {
     if (!DAC_TEST_ENABLED) { Serial.println("# тест DAC вимкнений у config.h"); return; }
     if (arg && !strcmp(arg, "off")) { g19::off(); Serial.println("# DAC вимкнено (високоомний стан)"); return; }
@@ -199,9 +213,15 @@ void setup() {
   rpm::begin(PIN_RPM, RPM_EDGE);
 
   // Файл відкриваємо ДО старту задачі збору, щоб не загубити перші записи.
-  if (g_flash_ok) {
-    if (capture::begin()) Serial.printf("# логування почато, файл %u\n", capture::currentFileIndex());
-    else Serial.println("# УВАГА: не вдалося відкрити файл логу (місце на flash?)");
+  // Без ADS1115 запис заблоковано: CSV з невалідними даними не створюється.
+  if (capture::begin(g_ads_ok)) {
+    Serial.printf("# логування почато, файл %u\n", capture::currentFileIndex());
+  } else if (!g_ads_ok) {
+    Serial.println("# логування ЗАБЛОКОВАНО: ADS1115 не ініціалізувався. Live/status працюють");
+  } else if (!g_flash_ok) {
+    Serial.println("# логування не почато: flash не змонтовано (нова плата? 'format YES', потім 'start')");
+  } else {
+    Serial.println("# УВАГА: не вдалося відкрити файл логу (місце на flash?)");
   }
 
   if (!sampler::begin(&g_ads)) Serial.println("# ПОМИЛКА: не вдалося створити задачу збору");

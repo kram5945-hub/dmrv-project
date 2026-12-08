@@ -12,12 +12,14 @@ namespace {
 
 SemaphoreHandle_t g_lock = nullptr;
 
+bool g_allowed = false;
 volatile bool g_active = false;
 volatile uint16_t g_file_index = 0;
 uint32_t g_file_open_ms = 0;
 volatile uint32_t g_file_records = 0;
 uint32_t g_overruns = 0;
 uint32_t g_ads_errors = 0;
+volatile uint32_t g_max_cycle_us = 0;
 uint32_t g_last_flush_ms = 0;
 
 struct Lock {
@@ -30,6 +32,7 @@ void openNewFileLocked() {
   g_file_records = 0;
   g_overruns = 0;
   g_ads_errors = 0;
+  g_max_cycle_us = 0;
   g_file_index = flash::openNewCapture(currentFixedMeta());
   g_file_open_ms = millis();
   g_last_flush_ms = g_file_open_ms;
@@ -53,6 +56,7 @@ void closeFileLocked() {
   st.count = g_file_records;
   st.overruns = g_overruns;
   st.ads_errors = g_ads_errors;
+  st.max_cycle_us = g_max_cycle_us;
   st.stats_known = true;
   flash::closeCurrent(st);
   g_file_index = 0;
@@ -61,26 +65,29 @@ void closeFileLocked() {
 
 }  // namespace
 
-bool begin() {
+bool begin(bool ads_ok) {
   if (!g_lock) g_lock = xSemaphoreCreateMutex();
+  g_allowed = ads_ok;
+  if (!g_allowed) return false;
   Lock l;
   openNewFileLocked();
   return g_active;
 }
 
-void onSample(const Sample& s) {
+void onSample(const Sample& s, uint32_t measure_us) {
   if (!g_active || !g_lock) return;
   Lock l;
   if (!g_active) return;   // могли поставити на паузу, поки чекали м'ютекс
 
   if (s.flags & FLAG_LATE_SAMPLE) g_overruns++;
   if (s.flags & (FLAG_MAP_ADC_ERR | FLAG_REF_ADC_ERR)) g_ads_errors++;
+  if (measure_us > g_max_cycle_us) g_max_cycle_us = measure_us;
 
   if (!batch::push(s)) {   // не мало б статися, але про всяк випадок
     flushBatchLocked();
     batch::push(s);
   }
-  g_file_records++;
+  g_file_records = g_file_records + 1;
 
   const uint32_t now = millis();
   if (batch::count() >= batch::CAPACITY || now - g_last_flush_ms >= FORCE_FLUSH_INTERVAL_MS) flushBatchLocked();
@@ -91,10 +98,15 @@ void onSample(const Sample& s) {
   }
 }
 
+bool allowed() { return g_allowed; }
 bool active() { return g_active; }
 
 bool start(Print* out) {
   if (!g_lock) return false;
+  if (!g_allowed) {
+    if (out) out->println("# запис заблоковано: ADS1115 не ініціалізувався при старті");
+    return false;
+  }
   Lock l;
   if (g_active) {
     if (out) out->println("# логування вже йде");
@@ -124,5 +136,6 @@ void stop(Print* out) {
 uint16_t currentFileIndex() { return g_file_index; }
 uint32_t currentFileRecords() { return g_file_records; }
 uint32_t currentFileElapsedMs() { return g_active ? millis() - g_file_open_ms : 0; }
+uint32_t currentFileMaxCycleUs() { return g_max_cycle_us; }
 
 }  // namespace capture

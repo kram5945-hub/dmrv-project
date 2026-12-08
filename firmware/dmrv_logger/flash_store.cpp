@@ -8,7 +8,7 @@ namespace {
 
 constexpr uint32_t HEADER_MAGIC   = 0x56524D44;   // "DMRV" у little-endian
 constexpr uint32_t FOOTER_MAGIC   = 0x444E4546;   // "FEND" у little-endian
-constexpr uint16_t FORMAT_VERSION = 2;
+constexpr uint16_t FORMAT_VERSION = 3;   // 3: запис 16 байт (додано ref_dt_us)
 
 struct __attribute__((packed)) FileHeader {
   uint32_t magic;
@@ -77,8 +77,19 @@ void makeRoom(size_t need_free) {
 }  // namespace
 
 bool begin() {
-  // true = відформатувати розділ, якщо він порожній або пошкоджений (перший запуск).
-  s_ok = LittleFS.begin(true);
+  // Без автоформатування: якщо змонтувати не вдалося, вже записані логи не стираються.
+  // На новій платі (розділ ще не форматований) потрібна явна команда "format YES".
+  s_ok = LittleFS.begin(false);
+  return s_ok;
+}
+
+bool format() {
+  if (s_open_file) {
+    s_open_file.close();
+    s_open_index = 0;
+  }
+  LittleFS.end();
+  s_ok = LittleFS.format() && LittleFS.begin(false);
   return s_ok;
 }
 

@@ -8,9 +8,13 @@
 
 namespace capture {
 
-bool begin();                    // відкриває перший файл (викликати ДО sampler::begin)
-void onSample(const Sample& s);  // викликається із задачі збору щоцикл
+// Відкриває перший файл (викликати ДО sampler::begin). Якщо ads_ok == false, логування
+// заборонене до перезавантаження: CSV без валідних даних ADS1115 не створюється.
+bool begin(bool ads_ok);
+// Викликається із задачі збору щоцикл. measure_us — тривалість вимірювання в цьому циклі.
+void onSample(const Sample& s, uint32_t measure_us);
 
+bool allowed();                  // false — ADS1115 не ініціалізувався, запис заблоковано
 bool active();                   // true — логування йде, false — пауза
 bool start(Print* out);          // продовжити після паузи (новий файл)
 void stop(Print* out);           // пауза: штатно закрити поточний файл
@@ -18,5 +22,6 @@ void stop(Print* out);           // пауза: штатно закрити по
 uint16_t currentFileIndex();     // 0, якщо на паузі
 uint32_t currentFileRecords();
 uint32_t currentFileElapsedMs();
+uint32_t currentFileMaxCycleUs();
 
 }  // namespace capture

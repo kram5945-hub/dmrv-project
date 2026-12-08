@@ -25,21 +25,29 @@ void taskFn(void*) {
     const uint16_t period = s_period_ms;
     const bool on_time = xTaskDelayUntil(&wake, pdMS_TO_TICKS(period)) == pdTRUE;
 
-    const int64_t t_start = esp_timer_get_time();
     Sample s{};
-    s.t_us = static_cast<uint32_t>(t_start);   // відносно старту плати; на запалюванні цього досить
     s.mode = s_mode;
 
     // Через локальні змінні: на поля packed-структури не можна брати посилання (невирівняний доступ).
+    // Час фіксується безпосередньо перед кожним каналом: канали читаються послідовно.
     int16_t map_raw = 0, ref_raw = 0;
+    const int64_t t_map = esp_timer_get_time();
     if (!s_ads->readSingle(ADS_CH_MAP, map_raw)) { s.flags |= FLAG_MAP_ADC_ERR; map_raw = 0; }
+    const int64_t t_ref = esp_timer_get_time();
     if (!s_ads->readSingle(ADS_CH_REF, ref_raw)) { s.flags |= FLAG_REF_ADC_ERR; ref_raw = 0; }
+    s.t_us = static_cast<uint32_t>(t_map);   // відносно старту плати; на запалюванні цього досить
+    const int64_t dt = t_ref - t_map;
+    s.ref_dt_us = static_cast<uint16_t>(dt > 65535 ? 65535 : dt);
     s.map_adc = map_raw;
     s.ref_adc = ref_raw;
 
     const rpm::Snapshot r = rpm::read();
     s.rpm_period_us = r.avg_period_us;
     if (!r.avg_period_us) s.flags |= FLAG_RPM_NO_SIGNAL;
+
+    // Тривалість вимірювальної частини циклу (обидва канали + RPM), без запису у flash.
+    // Затримки через запис у flash видно окремо — як FLAG_LATE_SAMPLE у наступному записі.
+    const uint32_t measure_us = static_cast<uint32_t>(esp_timer_get_time() - t_map);
 
     if (!on_time) {
       s.flags |= FLAG_LATE_SAMPLE;
@@ -53,7 +61,7 @@ void taskFn(void*) {
     s_has_latest = true;
     portEXIT_CRITICAL(&s_mux);
 
-    capture::onSample(s);   // тут може статись блокуючий запис у flash (нормально, ми на ядрі 0)
+    capture::onSample(s, measure_us);   // тут може статись блокуючий запис у flash (ми на ядрі 0)
 
     // Якщо цикли постійно запізнюються, задача не віддає процесор — даємо 1 тік,
     // щоб не спрацював сторожовий таймер ядра 0.

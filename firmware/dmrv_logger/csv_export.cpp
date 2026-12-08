@@ -15,20 +15,22 @@ void printBegin(Print& out, const CaptureFixedMeta& m, const CaptureStats& st, c
   out.println("# BEGIN");
   out.printf("# fw=%s source=%s\n", FW_VERSION, source);
   if (st.stats_known) {
-    out.printf("# period_ms=%u rows=%lu overruns=%lu ads_errors=%lu\n", m.period_ms,
+    out.printf("# period_ms=%u rows=%lu overruns=%lu ads_errors=%lu max_cycle_us=%lu\n", m.period_ms,
                static_cast<unsigned long>(st.count), static_cast<unsigned long>(st.overruns),
-               static_cast<unsigned long>(st.ads_errors));
+               static_cast<unsigned long>(st.ads_errors), static_cast<unsigned long>(st.max_cycle_us));
+    out.println("# max_cycle_us — найдовше вимірювання (2 канали ADS1115 + RPM), без запису у flash");
   } else {
     out.printf("# period_ms=%u rows=%lu (файл обірвано: зникло живлення, лічильники недоступні)\n",
                m.period_ms, static_cast<unsigned long>(st.count));
   }
   out.printf("# ads_fsr_v=%.3f map_divider_ratio=%.4f ref_divider_ratio=%.4f rpm_pulses_per_rev=%.2f\n",
              m.ads_fsr_v, m.map_divider_ratio, m.ref_divider_ratio, m.rpm_pulses_per_rev);
-  out.println("# timestamp_ms — від увімкнення плати (запалювання)");
+  out.println("# timestamp_ms — від увімкнення плати, початок перетворення MAP");
+  out.println("# ref_dt_us — на скільки мкс пізніше почалося перетворення ДМРВ (канали послідовні)");
   out.println("# map_kpa порожній: характеристика AS4954 не відкалібрована");
   out.println("# flags: 1=MAP ADC err, 2=REF ADC err, 4=RPM no signal, 8=late sample");
   out.println("timestamp_ms,rpm,pulse_hz,map_adc,map_voltage_v,map_kpa,reference_adc,"
-              "reference_voltage_v,mode,flags,rpm_period_us");
+              "reference_voltage_v,mode,flags,rpm_period_us,ref_dt_us");
 }
 
 void printRow(Print& out, const CaptureFixedMeta& m, const Sample& s) {
@@ -40,10 +42,11 @@ void printRow(Print& out, const CaptureFixedMeta& m, const Sample& s) {
   if (!(s.flags & FLAG_REF_ADC_ERR))
     snprintf(ref_v, sizeof(ref_v), "%.4f", adcToSensorVolts(s.ref_adc, m.ads_fsr_v, m.ref_divider_ratio));
 
-  const int n = snprintf(buf, sizeof(buf), "%.3f,%.1f,%.2f,%d,%s,,%d,%s,%u,%u,%lu\n",
+  const int n = snprintf(buf, sizeof(buf), "%.3f,%.1f,%.2f,%d,%s,,%d,%s,%u,%u,%lu,%u\n",
                          s.t_us / 1000.0, rpm::periodToRpm(s.rpm_period_us, m.rpm_pulses_per_rev),
                          rpm::periodToHz(s.rpm_period_us), s.map_adc, map_v, s.ref_adc, ref_v,
-                         s.mode, s.flags, static_cast<unsigned long>(s.rpm_period_us));
+                         s.mode, s.flags, static_cast<unsigned long>(s.rpm_period_us),
+                         static_cast<unsigned>(s.ref_dt_us));
   if (n > 0) out.write(reinterpret_cast<const uint8_t*>(buf), static_cast<size_t>(n));
 }
 
