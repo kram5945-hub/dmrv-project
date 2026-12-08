@@ -50,7 +50,7 @@ void printHelp() {
       "#   list            збережені файли\n"
       "#   del N | delall  видалити файл N / усі закриті файли\n"
       "#   format YES      відформатувати flash (стирає ВСІ логи; лише якщо пам'ять пошкоджена)\n"
-      "#   dac MV | dac off  стендовий тест DAC на GPIO25 (НЕ підключати до ЕБУ)\n"
+      "#   dac MV | dac off  стендовий тест виходу G19 (MCP4725; НЕ підключати до ЕБУ)\n"
       "# Веб: підключіться до Wi-Fi DMRV-logger і відкрийте http://192.168.4.1/"));
 }
 
@@ -174,10 +174,18 @@ void handleCommand(char* line) {
                               : "# ПОМИЛКА форматування");
   } else if (!strcmp(cmd, "dac")) {
     if (!DAC_TEST_ENABLED) { Serial.println("# тест DAC вимкнений у config.h"); return; }
-    if (arg && !strcmp(arg, "off")) { g19::off(); Serial.println("# DAC вимкнено (високоомний стан)"); return; }
-    if (!parseUint(arg, 0, 3300, v)) { Serial.println("# помилка: dac 0..3300 або dac off"); return; }
-    g19::setTestMillivolts(static_cast<uint16_t>(v));
-    Serial.printf("# DAC ~%ld мВ на GPIO%u (номінально, без калібрування). НЕ підключати до ЕБУ!\n", v, PIN_DAC_OUT);
+    if (!g19::present()) { Serial.println("# MCP4725 не знайдено (адреси 0x60/0x62)"); return; }
+    if (arg && !strcmp(arg, "off")) {
+      Serial.println(g19::off() ? "# вихід G19 вимкнено (500 кОм на масу)" : "# помилка I2C");
+      return;
+    }
+    if (!parseUint(arg, 0, MCP4725_VREF_MV, v)) {
+      Serial.printf("# помилка: dac 0..%u або dac off\n", MCP4725_VREF_MV);
+      return;
+    }
+    if (!g19::setTestMillivolts(static_cast<uint16_t>(v))) { Serial.println("# помилка I2C"); return; }
+    Serial.printf("# MCP4725 ~%ld мВ (номінально, опорна %u мВ, без калібрування). НЕ підключати до ЕБУ!\n", v,
+                  MCP4725_VREF_MV);
   } else {
     Serial.printf("# невідома команда '%s', див. help\n", cmd);
   }
@@ -201,13 +209,18 @@ void pollSerial() {
 }  // namespace
 
 void setup() {
-  g19::begin();   // насамперед: вивід DAC у високоомний стан
+  // Насамперед шина I²C і вихід G19 у режим вимкнення (до цього MCP4725 видає
+  // значення зі своєї EEPROM — перемичка JP2 до стенду розімкнена).
+  Wire.begin(static_cast<int>(PIN_I2C_SDA), static_cast<int>(PIN_I2C_SCL), I2C_CLOCK_HZ);
+  Wire.setTimeOut(5);
+  const bool dac_ok = g19::begin(Wire);
+
   Serial.begin(SERIAL_BAUD);
   delay(300);
   Serial.printf("\n# DMRV logger %s\n", FW_VERSION);
+  if (dac_ok) Serial.printf("# MCP4725 (вихід G19) знайдено: 0x%02X, вихід вимкнено\n", g19::address());
+  else Serial.println("# MCP4725 (вихід G19) не знайдено — тест DAC недоступний; на збір даних не впливає");
 
-  Wire.begin(static_cast<int>(PIN_I2C_SDA), static_cast<int>(PIN_I2C_SCL), I2C_CLOCK_HZ);
-  Wire.setTimeOut(5);
   g_ads_ok = g_ads.begin(Wire, ADS1115_ADDR);
   if (!g_ads_ok) Serial.println("# УВАГА: ADS1115 не відповідає. Перевірте живлення, SDA/SCL, адресу");
 
