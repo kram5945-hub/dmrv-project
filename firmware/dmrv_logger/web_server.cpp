@@ -67,92 +67,137 @@ void beginChunked(const char* contentType) {
   server.send(200, contentType, "");
 }
 
+// Стилі сторінки. Лише вбудований CSS: телефон підключений до точки доступу плати
+// і не має інтернету, тож зовнішні шрифти/бібліотеки не завантажаться.
 const char PAGE_CSS[] =
-    "body{font-family:-apple-system,Arial,sans-serif;background:#111;color:#eee;"
-    "margin:0;padding:12px;max-width:640px}"
-    "h1{font-size:20px}h2{font-size:16px;margin-top:24px;color:#9cf}"
-    ".card{background:#1c1c1c;border-radius:10px;padding:12px;margin-bottom:12px}"
-    ".row{display:flex;justify-content:space-between;margin:4px 0;font-size:14px}"
-    ".muted{color:#888;font-size:13px}"
-    "a.btn,input.btn{display:inline-block;background:#2563eb;color:#fff;text-decoration:none;border:0;"
-    "padding:8px 14px;border-radius:8px;margin:4px 6px 4px 0;font-size:14px;width:auto}"
-    "a.btn.danger{background:#b91c1c}"
-    "input{background:#222;color:#eee;border:1px solid #444;border-radius:6px;"
-    "padding:6px;width:70px;font-size:14px}"
-    "form{display:inline}"
-    ".warn{color:#f87171}.ok{color:#4ade80}";
+    ":root{--bg:#0f1115;--card:#181b22;--line:#262a33;--text:#e8eaf0;--muted:#8a90a0;"
+    "--accent:#3b82f6;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444}"
+    "@media(prefers-color-scheme:light){:root{--bg:#f3f4f7;--card:#fff;--line:#e3e5ea;"
+    "--text:#14161b;--muted:#6b7180}}"
+    "*{box-sizing:border-box}"
+    "body{font-family:-apple-system,system-ui,'Segoe UI',Roboto,Arial,sans-serif;background:var(--bg);"
+    "color:var(--text);margin:0 auto;padding:16px;max-width:560px;font-variant-numeric:tabular-nums}"
+    "header{display:flex;align-items:center;justify-content:space-between;margin:4px 0 16px}"
+    "h1{font-size:20px;margin:0}h1 small{font-size:12px;color:var(--muted);font-weight:400;margin-left:6px}"
+    "h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:22px 4px 8px}"
+    ".card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}"
+    ".pill{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;"
+    "font-size:13px;font-weight:600}"
+    ".pill:before{content:'';width:8px;height:8px;border-radius:50%;background:currentColor}"
+    ".pill.ok{color:var(--ok);background:rgba(34,197,94,.13)}"
+    ".pill.warn{color:var(--warn);background:rgba(245,158,11,.14)}"
+    ".pill.bad{color:var(--bad);background:rgba(239,68,68,.14)}"
+    ".chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}"
+    ".bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:6px}"
+    ".bar i{display:block;height:100%;background:var(--accent)}"
+    ".tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}"
+    ".tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}"
+    ".tile .k{font-size:12px;color:var(--muted)}"
+    ".tile .v{font-size:26px;font-weight:650;margin-top:4px;white-space:nowrap}"
+    ".tile.big{grid-column:1/-1}.tile.big .v{font-size:40px}"
+    ".row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;"
+    "font-size:15px;border-bottom:1px solid var(--line)}"
+    ".row:last-child{border-bottom:0}"
+    ".muted{color:var(--muted);font-size:13px}"
+    ".btn{display:inline-block;background:var(--accent);color:#fff;text-decoration:none;border:0;"
+    "padding:10px 16px;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer;text-align:center}"
+    ".btn.full{display:block;width:100%;margin-top:12px}"
+    ".btn.danger{background:var(--bad)}"
+    ".btn.ghost{background:transparent;color:var(--bad);border:1px solid var(--line);padding:8px 12px}"
+    ".btn.sm{padding:8px 14px;font-size:14px}"
+    ".file{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;"
+    "border-bottom:1px solid var(--line)}"
+    ".file:last-child{border-bottom:0}"
+    ".file b{font-size:16px}.file .acts{display:flex;gap:8px}"
+    ".tag{font-size:11px;font-weight:600;padding:2px 7px;border-radius:6px;margin-left:6px;"
+    "color:var(--warn);background:rgba(245,158,11,.14)}"
+    "form{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}"
+    "label{font-size:12px;color:var(--muted)}"
+    "input[type=number]{width:100%;margin-top:4px;background:var(--bg);color:var(--text);"
+    "border:1px solid var(--line);border-radius:8px;padding:9px;font-size:15px}"
+    "form .btn{grid-column:1/-1}"
+    ".warn{color:var(--warn)}.bad{color:var(--bad)}"
+    "footer{margin:24px 4px 8px;line-height:1.5}";
 
 void handleRoot() {
   ChunkedPrint out(server);
   beginChunked("text/html; charset=utf-8");
 
+  // Стан логування — у шапці, щоб було видно одразу.
+  const char* pill_cls = capture::active() ? "ok" : (!capture::allowed() ? "bad" : "warn");
+  const char* pill_txt = capture::active() ? "Запис" : (!capture::allowed() ? "Заблоковано" : "Пауза");
+
   out.printf(
       "<!doctype html><html><head><meta charset=utf-8>"
       "<meta name=viewport content='width=device-width,initial-scale=1'>"
       "<title>ДМРВ logger</title><style>%s</style></head><body>"
-      "<h1>ДМРВ logger %s</h1>",
-      PAGE_CSS, FW_VERSION);
+      "<header><h1>ДМРВ logger<small>v%s</small></h1><span class='pill %s'>%s</span></header>",
+      PAGE_CSS, FW_VERSION, pill_cls, pill_txt);
 
+  // --- Стан системи ---
+  const size_t total = flash::totalBytes();
+  const size_t free_b = flash::freeBytes();
+  const unsigned used_pct = total ? static_cast<unsigned>((total - free_b) * 100 / total) : 0;
   out.printf(
-      "<div class=card>"
-      "<div class=row><span>ADS1115</span><span class=%s>%s</span></div>"
-      "<div class=row><span>Flash</span><span class=%s>%s</span></div>"
-      "<div class=row><span>Вільно у flash</span><span>%u з %u КБ</span></div>"
-      "</div>",
-      g_ads_ok_ref ? "ok" : "warn", g_ads_ok_ref ? "OK" : "не знайдено",
-      g_flash_ok_ref ? "ok" : "warn", g_flash_ok_ref ? "OK" : "помилка",
-      static_cast<unsigned>(flash::freeBytes() / 1024), static_cast<unsigned>(flash::totalBytes() / 1024));
+      "<div class=chips><span class='pill %s'>ADS1115 %s</span><span class='pill %s'>Flash %s</span></div>"
+      "<div class=card><div class=row style='border:0;padding:0'><span>Пам'ять для логів</span>"
+      "<span class=muted>вільно %u з %u КБ</span></div>"
+      "<div class=bar><i style='width:%u%%'></i></div></div>",
+      g_ads_ok_ref ? "ok" : "bad", g_ads_ok_ref ? "OK" : "немає",
+      g_flash_ok_ref ? "ok" : "bad", g_flash_ok_ref ? "OK" : "помилка",
+      static_cast<unsigned>(free_b / 1024), static_cast<unsigned>(total / 1024), used_pct);
 
-  // --- Логування ---
   // --- Поточні значення (оновлюються з /live раз на секунду) ---
   out.printf(
-      "<h2>Наживо</h2><div class=card>"
-      "<div class=row><span>RPM <span class=muted>(попередньо, %.0f імп/об)</span></span><span id=l_rpm>—</span></div>"
-      "<div class=row><span>Частота імпульсів</span><span id=l_hz>—</span></div>"
-      "<div class=row><span>MAP</span><span id=l_map>—</span></div>"
-      "<div class=row><span>ДМРВ</span><span id=l_ref>—</span></div>"
-      "<div class=row><span>Стан</span><span id=l_flags>—</span></div>"
-      "<div class=row><span class=muted id=l_err></span></div>"
-      "</div>",
+      "<h2>Наживо</h2><div class=tiles>"
+      "<div class='tile big'><div class=k>RPM · попередньо, %.0f імп/об</div><div class=v id=l_rpm>—</div></div>"
+      "<div class=tile><div class=k>MAP</div><div class=v id=l_map>—</div></div>"
+      "<div class=tile><div class=k>ДМРВ</div><div class=v id=l_ref>—</div></div>"
+      "<div class=tile><div class=k>Частота імпульсів</div><div class=v id=l_hz>—</div></div>"
+      "<div class=tile><div class=k>Стан</div><div class=v style='font-size:15px;white-space:normal'>"
+      "<span class='pill ok' id=l_flags>—</span></div></div>"
+      "</div><div class=muted id=l_err style='margin:8px 4px'></div>",
       RPM_PULSES_PER_REV);
   out.print(
       "<script>"
       "function u(){fetch('/live').then(r=>r.json()).then(d=>{"
       "for(const k in d){const e=document.getElementById('l_'+k);if(e)e.textContent=d[k];}"
+      "document.getElementById('l_flags').className='pill '+(d.flags==='OK'?'ok':'warn');"
       "document.getElementById('l_err').textContent='';"
-      "}).catch(()=>{document.getElementById('l_err').textContent='немає зв’язку з платою';});}"
+      "}).catch(()=>{document.getElementById('l_err').textContent='Немає зв’язку з платою';});}"
       "u();setInterval(u,1000);"
       "</script>");
 
+  // --- Логування ---
   out.print("<h2>Логування</h2><div class=card>");
   if (capture::active()) {
     out.printf(
-        "<div class=row><span>Йде запис</span><span class=ok>файл #%u</span></div>"
-        "<div class=row><span>У файлі</span><span>%lu записів, %.0f с</span></div>"
-        "<div class=row><span>Період</span><span>%u мс (%.0f Гц)</span></div>"
+        "<div class=row><span>Файл</span><b>#%u</b></div>"
+        "<div class=row><span>У файлі</span><span>%lu записів · %.0f с</span></div>"
+        "<div class=row><span>Період</span><span>%u мс · %.0f Гц</span></div>"
         "<div class=row><span>Mode</span><span>%u</span></div>"
-        "<a class='btn danger' href=/stop>Пауза</a>"
-        "<p class=muted>Поточний файл можна завантажити після паузи. "
-        "Новий файл відкривається автоматично кожні %lu с.</p>",
+        "<a class='btn danger full' href=/stop>Пауза</a>"
+        "<p class=muted style='margin:10px 0 0'>Поточний файл можна завантажити після паузи. "
+        "Новий файл відкривається кожні %lu с.</p>",
         capture::currentFileIndex(), static_cast<unsigned long>(capture::currentFileRecords()),
         capture::currentFileElapsedMs() / 1000.0f, sampler::periodMs(), 1000.0f / sampler::periodMs(),
         sampler::mode(), static_cast<unsigned long>(CAPTURE_FILE_DURATION_MS / 1000));
   } else if (!capture::allowed()) {
-    out.print("<div class=row><span class=warn>Запис заблоковано: ADS1115 не ініціалізувався при старті. "
-              "Перевірте підключення і перезапустіть плату.</span></div>");
+    out.print("<p class=bad style='margin:0'>Запис заблоковано: ADS1115 не ініціалізувався при старті. "
+              "Перевірте підключення і перезапустіть плату.</p>");
   } else {
     out.printf(
-        "<div class=row><span class=warn>Пауза</span></div>"
+        "<span class=muted>Логування на паузі</span>"
         "<form action=/start method=get>"
-        "період мс <input name=period value=%u min=%u max=%u type=number> "
-        "mode <input name=mode value=%u min=0 max=255 type=number> "
-        "<input class=btn type=submit value='Продовжити'></form>",
+        "<label>Період, мс<input name=period value=%u min=%u max=%u type=number></label>"
+        "<label>Mode<input name=mode value=%u min=0 max=255 type=number></label>"
+        "<input class=btn type=submit value='Продовжити запис'></form>",
         sampler::periodMs(), MIN_PERIOD_MS, MAX_PERIOD_MS, sampler::mode());
   }
   out.print("</div>");
 
   // --- Закриті файли у flash, новіші зверху ---
-  out.print("<h2>Збережені записи</h2><div class=card>");
+  out.print("<h2>Збережені записи</h2><div class=card style='padding:4px 14px'>");
   const uint16_t last = flash::lastIndex();
   const uint16_t open_idx = flash::currentOpenIndex();
   bool any = false;
@@ -165,25 +210,24 @@ void handleRoot() {
     r.close();
     any = true;
     const float seconds = period ? st.count * period / 1000.0f : 0.0f;
-    const char* mark = !st.stats_known                    ? " <span class=warn>обірвано</span>"
-                       : (st.overruns || st.ads_errors) ? " <span class=warn>⚠</span>"
-                                                          : "";
+    const char* tag = !st.stats_known                    ? "<span class=tag>обірвано</span>"
+                      : (st.overruns || st.ads_errors) ? "<span class=tag>є помилки</span>"
+                                                         : "";
     out.printf(
-        "<div class=row style='border-bottom:1px solid #333;padding-bottom:6px'>"
-        "<span>#%u — %lu зап., ~%.0f с%s</span>"
-        "<span><a class=btn href='/dl?i=%u'>CSV</a>"
-        "<a class='btn danger' href='/del?i=%u' onclick=\"return confirm('Видалити файл %u?')\">✕</a></span>"
+        "<div class=file><div><b>#%u</b>%s<div class=muted>%lu записів · %.0f с</div></div>"
+        "<div class=acts><a class='btn sm' href='/dl?i=%u'>CSV</a>"
+        "<a class='btn ghost' href='/del?i=%u' onclick=\"return confirm('Видалити файл %u?')\">✕</a></div>"
         "</div>",
-        i, static_cast<unsigned long>(st.count), seconds, mark, i, i, i);
+        i, tag, static_cast<unsigned long>(st.count), seconds, i, i, i);
   }
-  if (!any) out.print("<span class=muted>Немає закритих файлів</span>");
+  if (!any) out.print("<p class=muted style='margin:10px 0'>Немає закритих файлів</p>");
   out.print("</div>");
   if (any)
-    out.print("<a class='btn danger' href=/delall onclick=\"return confirm('Видалити всі закриті файли?')\">"
-              "Видалити все</a>");
+    out.print("<a class='btn ghost full' href=/delall onclick=\"return confirm('Видалити всі закриті файли?')\">"
+              "Видалити всі файли</a>");
 
-  out.printf("<p class=muted style='margin-top:20px'>Коли бракує місця, найстаріші файли видаляються "
-             "автоматично.<br>Точка доступу: %s · IP %s</p></body></html>",
+  out.printf("<footer class=muted>Коли бракує місця, найстаріші файли видаляються автоматично.<br>"
+             "Wi-Fi %s · %s</footer></body></html>",
              AP_SSID, apIp());
   out.finish();
 }
