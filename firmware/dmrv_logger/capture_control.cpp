@@ -33,6 +33,7 @@ uint32_t g_last_flush_ms = 0;
 
 // Лише для задачі збору.
 bool g_drop_pending = false;
+uint32_t g_last_idle_ms = 0;
 volatile uint32_t g_dropped_total = 0;
 
 struct Lock {
@@ -137,6 +138,15 @@ bool begin(bool ads_ok) {
 
 void onSample(const Sample& sample, uint32_t measure_us) {
   if (!g_active || !g_queue) return;
+
+  // Двигун не працює (немає імпульсів RPM) — пишемо рідше.
+  const uint32_t now = millis();
+  if (sample.flags & FLAG_RPM_NO_SIGNAL) {
+    if (now - g_last_idle_ms < IDLE_LOG_INTERVAL_MS) return;
+    g_last_idle_ms = now;
+  } else {
+    g_last_idle_ms = now - IDLE_LOG_INTERVAL_MS;   // перший запис після зупинки двигуна — одразу
+  }
 
   Item it{sample, measure_us};
   if (g_drop_pending) it.s.flags |= FLAG_DROPPED_BEFORE;

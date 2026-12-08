@@ -37,6 +37,9 @@ struct CaptureStats {
   uint32_t ads_errors = 0;
   uint32_t max_cycle_us = 0;
   bool     stats_known = false;
+  // Тривалість за часовими мітками першого й останнього запису (не з файлу —
+  // рахується при читанні). Кількість×період не годиться: без RPM запис рідший.
+  uint32_t duration_ms = 0;
 };
 
 CaptureFixedMeta currentFixedMeta();   // з поточної конфігурації і sampler::periodMs()

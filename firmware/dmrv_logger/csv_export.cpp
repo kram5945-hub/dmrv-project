@@ -26,6 +26,8 @@ void printBegin(Print& out, const CaptureFixedMeta& m, const CaptureStats& st, c
   out.printf("# ads_fsr_v=%.3f map_divider_ratio=%.4f ref_divider_ratio=%.4f rpm_pulses_per_rev=%.2f\n",
              m.ads_fsr_v, m.map_divider_ratio, m.ref_divider_ratio, m.rpm_pulses_per_rev);
   out.println("# timestamp_ms — від увімкнення плати, початок перетворення MAP");
+  out.printf("# без імпульсів RPM (двигун не працює) — 1 запис на %lu мс; інакше кожен період\n",
+             static_cast<unsigned long>(IDLE_LOG_INTERVAL_MS));
   out.println("# ref_dt_us — на скільки мкс пізніше почалося перетворення ДМРВ (канали послідовні)");
   out.println("# map_kpa порожній: характеристика AS4954 не відкалібрована");
   out.println("# flags: 1=MAP ADC err, 2=REF ADC err, 4=RPM no signal, 8=late sample, "

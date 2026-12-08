@@ -218,10 +218,9 @@ void handleRoot() {
     flash::Reader r;
     if (!r.open(i)) continue;
     const CaptureStats st = r.stats();
-    const uint16_t period = r.fixedMeta().period_ms;
     r.close();
     any = true;
-    const float seconds = period ? st.count * period / 1000.0f : 0.0f;
+    const float seconds = st.duration_ms / 1000.0f;
     const char* tag = !st.stats_known                    ? "<span class=tag>обірвано</span>"
                       : (st.overruns || st.ads_errors) ? "<span class=tag>є помилки</span>"
                                                          : "";

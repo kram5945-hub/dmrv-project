@@ -163,7 +163,7 @@ void list(Print& out) {
     Reader r;
     if (!r.open(i)) continue;
     const CaptureStats& st = r.stats();
-    const float seconds = r.fixedMeta().period_ms ? st.count * r.fixedMeta().period_ms / 1000.0f : 0.0f;
+    const float seconds = st.duration_ms / 1000.0f;
     if (st.stats_known) {
       out.printf("#  %3u: %6lu записів, період %u мс, ~%.1f с, overruns %lu, ads_errors %lu\n", i,
                  static_cast<unsigned long>(st.count), r.fixedMeta().period_ms, seconds,
@@ -308,6 +308,15 @@ bool Reader::open(uint16_t index) {
   }
   // Обірваний файл (живлення зникло): рахуємо лише цілі записи, неповний хвіст відкидаємо.
   if (!footer_ok) stats_.count = (file_size > header_size) ? (file_size - header_size) / sizeof(Sample) : 0;
+
+  if (stats_.count >= 2) {
+    Sample first{}, last{};
+    if (f->seek(header_size) && f->read(reinterpret_cast<uint8_t*>(&first), sizeof(Sample)) == sizeof(Sample) &&
+        f->seek(header_size + (stats_.count - 1) * sizeof(Sample)) &&
+        f->read(reinterpret_cast<uint8_t*>(&last), sizeof(Sample)) == sizeof(Sample)) {
+      stats_.duration_ms = (last.t_us - first.t_us) / 1000;   // беззнакова різниця переживає переповнення
+    }
+  }
 
   if (!f->seek(header_size)) {
     f->close();
