@@ -10,7 +10,9 @@
 // ---------------------------------------------------------------------------
 constexpr uint8_t PIN_I2C_SDA = 21;   // ADS1115 SDA
 constexpr uint8_t PIN_I2C_SCL = 22;   // ADS1115 SCL
-constexpr uint8_t PIN_RPM     = 27;   // вхід RPM. ТІЛЬКИ узгоджений рівень 0..3,3 В!
+// Вхід RPM — GPIO34, як у принциповій схемі (дільник R5/R6/R7, коефіцієнт 0,21; без формувача).
+// GPIO34 лише вхідний і без внутрішньої підтяжки — рівень задає дільник. ТІЛЬКИ 0..3,3 В!
+constexpr uint8_t PIN_RPM     = 34;
 constexpr uint8_t PIN_DAC_OUT = 25;   // DAC1. Лише стендова перевірка, НЕ до ЕБУ.
 
 // ---------------------------------------------------------------------------
@@ -43,10 +45,17 @@ constexpr uint16_t ADS_DR_BITS  = 0x00E0; // 860 SPS — найшвидший р
 constexpr uint32_t ADS_FIRST_POLL_US   = 1000;  // пауза перед першою перевіркою готовності
 constexpr uint32_t ADS_CONV_TIMEOUT_US = 3000;  // далі — помилка каналу
 
-// Вхідні дільники: U_датчика = U_на_вході_ADS * RATIO.
-// НЕ ВИМІРЯНО: схема узгодження ще не визначена, 1.0 = без дільника.
-constexpr float MAP_DIVIDER_RATIO = 1.0f;
-constexpr float REF_DIVIDER_RATIO = 1.0f;
+// Вхідні дільники за принциповою схемою (Notion, «Апаратна частина», схема v0.5):
+// MAP — R1 (верхній) / R2 (нижній), ДМРВ — R3 / R4. На АЦП приходить R_низ/(R_верх+R_низ)
+// від напруги датчика (22к/33к → 0,6). Прошивка множить напругу на АЦП на зворотне
+// значення: U_датчика = U_на_вході_ADS * RATIO = U_АЦП * (R_верх+R_низ)/R_низ ≈ 1,667.
+// ПОПЕРЕДНІ номінали — після вимірювань змінити тут лише опори.
+constexpr float MAP_R_TOP_OHM = 22000.0f;   // R1
+constexpr float MAP_R_BOT_OHM = 33000.0f;   // R2
+constexpr float REF_R_TOP_OHM = 22000.0f;   // R3
+constexpr float REF_R_BOT_OHM = 33000.0f;   // R4
+constexpr float MAP_DIVIDER_RATIO = (MAP_R_TOP_OHM + MAP_R_BOT_OHM) / MAP_R_BOT_OHM;
+constexpr float REF_DIVIDER_RATIO = (REF_R_TOP_OHM + REF_R_BOT_OHM) / REF_R_BOT_OHM;
 
 // ---------------------------------------------------------------------------
 // Збір даних
