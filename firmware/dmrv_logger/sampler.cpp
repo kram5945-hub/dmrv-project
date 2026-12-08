@@ -1,0 +1,95 @@
+#include "sampler.h"
+#include "config.h"
+#include "rpm_counter.h"
+#include "capture_control.h"
+#include "esp_timer.h"
+
+namespace sampler {
+namespace {
+
+Ads1115* s_ads = nullptr;
+TaskHandle_t s_task = nullptr;
+portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
+
+volatile uint16_t s_period_ms = DEFAULT_PERIOD_MS;
+volatile uint8_t s_mode = 0;
+
+Sample s_latest{};
+bool s_has_latest = false;
+
+void taskFn(void*) {
+  TickType_t wake = xTaskGetTickCount();
+  uint16_t consecutive_late = 0;
+
+  for (;;) {
+    const uint16_t period = s_period_ms;
+    const bool on_time = xTaskDelayUntil(&wake, pdMS_TO_TICKS(period)) == pdTRUE;
+
+    const int64_t t_start = esp_timer_get_time();
+    Sample s{};
+    s.t_us = static_cast<uint32_t>(t_start);   // відносно старту плати; на запалюванні цього досить
+    s.mode = s_mode;
+
+    // Через локальні змінні: на поля packed-структури не можна брати посилання (невирівняний доступ).
+    int16_t map_raw = 0, ref_raw = 0;
+    if (!s_ads->readSingle(ADS_CH_MAP, map_raw)) { s.flags |= FLAG_MAP_ADC_ERR; map_raw = 0; }
+    if (!s_ads->readSingle(ADS_CH_REF, ref_raw)) { s.flags |= FLAG_REF_ADC_ERR; ref_raw = 0; }
+    s.map_adc = map_raw;
+    s.ref_adc = ref_raw;
+
+    const rpm::Snapshot r = rpm::read();
+    s.rpm_period_us = r.avg_period_us;
+    if (!r.avg_period_us) s.flags |= FLAG_RPM_NO_SIGNAL;
+
+    if (!on_time) {
+      s.flags |= FLAG_LATE_SAMPLE;
+      consecutive_late++;
+    } else {
+      consecutive_late = 0;
+    }
+
+    portENTER_CRITICAL(&s_mux);
+    s_latest = s;
+    s_has_latest = true;
+    portEXIT_CRITICAL(&s_mux);
+
+    capture::onSample(s);   // тут може статись блокуючий запис у flash (нормально, ми на ядрі 0)
+
+    // Якщо цикли постійно запізнюються, задача не віддає процесор — даємо 1 тік,
+    // щоб не спрацював сторожовий таймер ядра 0.
+    if (consecutive_late >= 10) {
+      vTaskDelay(1);
+      wake = xTaskGetTickCount();
+      consecutive_late = 0;
+    }
+  }
+}
+
+}  // namespace
+
+bool begin(Ads1115* ads) {
+  s_ads = ads;
+  // Ядро 0 вільне (Wi-Fi-радіо керується з ядра 1 через WebServer); пріоритет вищий за loop().
+  return xTaskCreatePinnedToCore(taskFn, "sampler", 4096, nullptr, 5, &s_task, 0) == pdPASS;
+}
+
+bool setPeriodMs(uint16_t ms) {
+  if (ms < MIN_PERIOD_MS || ms > MAX_PERIOD_MS) return false;
+  s_period_ms = ms;
+  return true;
+}
+
+uint16_t periodMs() { return s_period_ms; }
+
+void setMode(uint8_t m) { s_mode = m; }
+uint8_t mode() { return s_mode; }
+
+bool latest(Sample& out) {
+  portENTER_CRITICAL(&s_mux);
+  const bool ok = s_has_latest;
+  out = s_latest;
+  portEXIT_CRITICAL(&s_mux);
+  return ok;
+}
+
+}  // namespace sampler

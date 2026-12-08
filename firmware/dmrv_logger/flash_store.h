@@ -1,0 +1,58 @@
+// flash_store.h — постійне зберігання логів у внутрішній flash ESP32 (LittleFS).
+// Файли: /cap_001.bin, /cap_002.bin, ...
+//
+// Формат (версія 2):  [заголовок][запис 0][запис 1]...[запис N-1][футер?]
+//   - Заголовок пишеться один раз при відкритті файлу.
+//   - Записи дописуються в кінець пакетами (див. capture_control), з flush()
+//     після кожного пакета, тож при раптовому вимкненні живлення втрачається
+//     щонайбільше останній ще не скинутий пакет.
+//   - Футер (підсумкові лічильники) пишеться ЛИШЕ при штатному закритті
+//     (пауза, ротація на новий файл). Якщо живлення зникло посеред запису —
+//     футера немає, і кількість записів визначається з фактичного розміру файлу.
+#pragma once
+#include <Arduino.h>
+#include "sample_store.h"
+
+namespace flash {
+
+bool begin();
+size_t freeBytes();
+size_t totalBytes();
+
+uint16_t lastIndex();         // найбільший номер файлу (включно з відкритим на запис), 0 — немає
+uint16_t lastClosedIndex();   // найбільший номер серед уже закритих файлів, 0 — немає
+uint16_t currentOpenIndex();  // номер файлу, відкритого на запис зараз, 0 — немає
+
+void list(Print& out);
+bool remove(uint16_t index);   // відкритий на запис файл не видаляється
+bool removeAll();              // відкритий на запис файл не видаляється
+
+// --- Безперервний запис ---
+// Перед створенням нового файлу звільняє місце, видаляючи найстаріші закриті
+// файли, доки вільно не стане щонайменше FLASH_RESERVE_BYTES. Повертає номер
+// нового файлу або 0, якщо місця не вистачає навіть після чистки.
+uint16_t openNewCapture(const CaptureFixedMeta& meta);
+bool appendRecords(const Sample* recs, size_t n);   // за потреби теж звільняє місце
+void flushOpen();
+bool closeCurrent(const CaptureStats& stats);       // пише футер і закриває
+
+// Послідовне читання закритого файлу. Відкритий на запис файл НЕ читається
+// (open() поверне false): одночасне читання і запис одного файлу в LittleFS
+// ненадійне, а прошивка не має права зависнути чи зіпсувати дані під час руху.
+class Reader {
+public:
+  bool open(uint16_t index);
+  const CaptureFixedMeta& fixedMeta() const { return fixed_; }
+  const CaptureStats& stats() const { return stats_; }   // count тут завжди достовірний
+  bool next(Sample& out);
+  void close();
+  ~Reader() { close(); }
+
+private:
+  CaptureFixedMeta fixed_{};
+  CaptureStats stats_{};
+  void* file_ = nullptr;
+  uint32_t read_ = 0;
+};
+
+}  // namespace flash
