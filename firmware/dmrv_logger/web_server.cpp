@@ -231,23 +231,21 @@ void handleRoot() {
   out.print(
       "<h2>Оновлення прошивки</h2><div class=card>"
       "<p class=muted style='margin:0 0 10px'>Лише при заглушеному двигуні. Логування стане на паузу, "
-      "після оновлення плата перезапуститься. Файл: Arduino IDE → Скетч → Експортувати скомпільований "
-      "бінарний файл → <b>dmrv_logger.ino.bin</b> (не merged/bootloader).</p>"
+      "<b>перед прошивкою всі логи буде видалено</b>, після оновлення плата перезапуститься. "
+      "Файл: Arduino IDE → Скетч → Експортувати скомпільований бінарний файл → "
+      "<b>dmrv_logger.ino.bin</b> (не merged/bootloader).</p>"
       "<input type=file id=fw accept='.bin' style='width:100%;margin-bottom:10px'>"
-      "<label style='display:flex;gap:8px;align-items:center;font-size:14px;color:var(--text);margin-bottom:10px'>"
-      "<input type=checkbox id=wipe style='width:auto;margin:0'>Видалити всі логи після оновлення</label>"
       "<button class='btn full' style='margin-top:0' onclick='upd()'>Оновити прошивку</button>"
       "<div class=muted id=fwst style='margin-top:8px'></div></div>"
       "<script>"
       "function upd(){const f=document.getElementById('fw').files[0],s=document.getElementById('fwst');"
       "if(!f){s.textContent='Оберіть файл .bin';return;}"
-      "const w=document.getElementById('wipe').checked;"
-      "if(!confirm('Оновити прошивку файлом '+f.name+'?'+(w?' Усі логи буде ВИДАЛЕНО.':'')+' Двигун має бути заглушений.'))return;"
+      "if(!confirm('Оновити прошивку файлом '+f.name+'? Перед прошивкою всі логи буде ВИДАЛЕНО. Двигун має бути заглушений.'))return;"
       "const d=new FormData();d.append('fw',f);const x=new XMLHttpRequest();"
       "x.upload.onprogress=e=>{if(e.lengthComputable)s.textContent='Завантаження '+Math.round(e.loaded*100/e.total)+'%';};"
       "x.onload=()=>{s.textContent=x.responseText;if(x.status==200)setTimeout(()=>location.reload(),15000);};"
       "x.onerror=()=>{s.textContent='Зв’язок обірвався. Якщо плата перезапускається — оновіть сторінку за 15 с';};"
-      "x.open('POST','/update'+(w?'?wipe=1':''));x.send(d);s.textContent='Завантаження 0%';}"
+      "x.open('POST','/update');x.send(d);s.textContent='Завантаження 0%';}"
       "</script>");
 
   out.printf("<footer class=muted>Коли бракує місця, найстаріші файли видаляються автоматично.<br>"
@@ -329,6 +327,9 @@ void handleUpdateUpload() {
     g_update_err = "";
     g_update_resume = capture::active();
     capture::stop(nullptr);   // штатно закрити поточний файл логу перед записом прошивки
+    // За вказівкою власника всі логи видаляються ПЕРЕД записом прошивки
+    // (і тоді, якщо оновлення потім не вдасться).
+    flash::removeAll();
     if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) g_update_err = Update.errorString();
   } else if (up.status == UPLOAD_FILE_WRITE) {
     // Update сам перевіряє заголовок образу ESP32 і відхиляє не-прошивку.
@@ -350,14 +351,7 @@ void handleUpdateDone() {
                 "Помилка оновлення: " + g_update_err + ". Стара прошивка працює далі.");
     return;
   }
-  // Логи видаляються лише ПІСЛЯ успішного запису нової прошивки: якщо оновлення
-  // не вдалося, вони лишаються. Місця під прошивку це не звільняє (інший розділ),
-  // але нова прошивка може змінити формат файлів, і старі стануть нечитабельними.
-  const bool wipe = server.hasArg("wipe");
-  if (wipe) flash::removeAll();
-  server.send(200, "text/plain; charset=utf-8",
-              wipe ? "Прошивку оновлено, логи видалено. Плата перезапускається…"
-                   : "Прошивку оновлено. Плата перезапускається…");
+  server.send(200, "text/plain; charset=utf-8", "Прошивку оновлено. Плата перезапускається…");
   delay(500);   // дати відповіді дійти до телефона
   ESP.restart();
 }
