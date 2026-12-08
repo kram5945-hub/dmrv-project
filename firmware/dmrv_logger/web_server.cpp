@@ -9,6 +9,7 @@
 
 #include <WiFi.h>
 #include <WebServer.h>
+#include <Update.h>
 
 namespace web {
 namespace {
@@ -226,6 +227,29 @@ void handleRoot() {
     out.print("<a class='btn ghost full' href=/delall onclick=\"return confirm('Видалити всі закриті файли?')\">"
               "Видалити всі файли</a>");
 
+  // --- Оновлення прошивки файлом .bin ---
+  out.print(
+      "<h2>Оновлення прошивки</h2><div class=card>"
+      "<p class=muted style='margin:0 0 10px'>Лише при заглушеному двигуні. Логування стане на паузу, "
+      "після оновлення плата перезапуститься. Файл: Arduino IDE → Скетч → Експортувати скомпільований "
+      "бінарний файл → <b>dmrv_logger.ino.bin</b> (не merged/bootloader).</p>"
+      "<input type=file id=fw accept='.bin' style='width:100%;margin-bottom:10px'>"
+      "<label style='display:flex;gap:8px;align-items:center;font-size:14px;color:var(--text);margin-bottom:10px'>"
+      "<input type=checkbox id=wipe style='width:auto;margin:0'>Видалити всі логи після оновлення</label>"
+      "<button class='btn full' style='margin-top:0' onclick='upd()'>Оновити прошивку</button>"
+      "<div class=muted id=fwst style='margin-top:8px'></div></div>"
+      "<script>"
+      "function upd(){const f=document.getElementById('fw').files[0],s=document.getElementById('fwst');"
+      "if(!f){s.textContent='Оберіть файл .bin';return;}"
+      "const w=document.getElementById('wipe').checked;"
+      "if(!confirm('Оновити прошивку файлом '+f.name+'?'+(w?' Усі логи буде ВИДАЛЕНО.':'')+' Двигун має бути заглушений.'))return;"
+      "const d=new FormData();d.append('fw',f);const x=new XMLHttpRequest();"
+      "x.upload.onprogress=e=>{if(e.lengthComputable)s.textContent='Завантаження '+Math.round(e.loaded*100/e.total)+'%';};"
+      "x.onload=()=>{s.textContent=x.responseText;if(x.status==200)setTimeout(()=>location.reload(),15000);};"
+      "x.onerror=()=>{s.textContent='Зв’язок обірвався. Якщо плата перезапускається — оновіть сторінку за 15 с';};"
+      "x.open('POST','/update'+(w?'?wipe=1':''));x.send(d);s.textContent='Завантаження 0%';}"
+      "</script>");
+
   out.printf("<footer class=muted>Коли бракує місця, найстаріші файли видаляються автоматично.<br>"
              "Wi-Fi %s · %s</footer></body></html>",
              AP_SSID, apIp());
@@ -292,6 +316,52 @@ void handleLive() {
   server.send(200, "application/json; charset=utf-8", json);
 }
 
+// --- Оновлення прошивки (OTA через завантаження файлу) ---
+// Записується в другий слот прошивки; поточна прошивка не чіпається, доки новий образ
+// не записаний і не перевірений повністю. При будь-якій помилці стара прошивка лишається,
+// перезапуску немає, логування відновлюється.
+String g_update_err;
+bool g_update_resume = false;   // чи відновлювати логування, якщо оновлення не вдалося
+
+void handleUpdateUpload() {
+  HTTPUpload& up = server.upload();
+  if (up.status == UPLOAD_FILE_START) {
+    g_update_err = "";
+    g_update_resume = capture::active();
+    capture::stop(nullptr);   // штатно закрити поточний файл логу перед записом прошивки
+    if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) g_update_err = Update.errorString();
+  } else if (up.status == UPLOAD_FILE_WRITE) {
+    // Update сам перевіряє заголовок образу ESP32 і відхиляє не-прошивку.
+    if (g_update_err.isEmpty() && Update.write(up.buf, up.currentSize) != up.currentSize)
+      g_update_err = Update.errorString();
+  } else if (up.status == UPLOAD_FILE_END) {
+    if (g_update_err.isEmpty() && !Update.end(true)) g_update_err = Update.errorString();
+  } else if (up.status == UPLOAD_FILE_ABORTED) {
+    g_update_err = "завантаження перервано";
+  }
+}
+
+void handleUpdateDone() {
+  if (g_update_err.isEmpty() && !Update.isFinished()) g_update_err = "файл не отримано";
+  if (!g_update_err.isEmpty()) {
+    if (Update.isRunning()) Update.abort();
+    if (g_update_resume) capture::start(nullptr);
+    server.send(500, "text/plain; charset=utf-8",
+                "Помилка оновлення: " + g_update_err + ". Стара прошивка працює далі.");
+    return;
+  }
+  // Логи видаляються лише ПІСЛЯ успішного запису нової прошивки: якщо оновлення
+  // не вдалося, вони лишаються. Місця під прошивку це не звільняє (інший розділ),
+  // але нова прошивка може змінити формат файлів, і старі стануть нечитабельними.
+  const bool wipe = server.hasArg("wipe");
+  if (wipe) flash::removeAll();
+  server.send(200, "text/plain; charset=utf-8",
+              wipe ? "Прошивку оновлено, логи видалено. Плата перезапускається…"
+                   : "Прошивку оновлено. Плата перезапускається…");
+  delay(500);   // дати відповіді дійти до телефона
+  ESP.restart();
+}
+
 void redirectHome() {
   server.sendHeader("Location", "/");
   server.send(303);
@@ -335,6 +405,7 @@ void begin() {
   server.on("/stop", handleStop);
   server.on("/del", handleDelete);
   server.on("/delall", handleDeleteAll);
+  server.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
   server.begin();
   g_started = true;
 }
