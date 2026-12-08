@@ -16,6 +16,9 @@ namespace {
 
 WebServer server(WEB_PORT);
 bool g_started = false;
+bool g_wifi_off = false;          // вимкнено автоматично через відсутність підключень
+uint32_t g_last_client_ms = 0;    // коли востаннє був підключений хоч один клієнт
+uint32_t g_last_check_ms = 0;
 
 // Статус ADS1115/flash передається один раз із setup() через setStatusRefs().
 bool g_ads_ok_ref = false;
@@ -422,11 +425,33 @@ void begin() {
   server.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
   server.begin();
   g_started = true;
+  g_last_client_ms = millis();
 }
 
 void loop() {
-  if (g_started) server.handleClient();
+  if (!g_started) return;
+  server.handleClient();
+
+  // Автовимкнення точки доступу, якщо ніхто не підключений WIFI_IDLE_OFF_MS поспіль.
+  if (WIFI_IDLE_OFF_MS == 0) return;
+  const uint32_t now = millis();
+  if (now - g_last_check_ms < 1000) return;   // кількість клієнтів перевіряємо раз на секунду
+  g_last_check_ms = now;
+  if (WiFi.softAPgetStationNum() > 0) {
+    g_last_client_ms = now;
+  } else if (now - g_last_client_ms >= WIFI_IDLE_OFF_MS) {
+    server.stop();
+    WiFi.softAPdisconnect(true);
+    WiFi.mode(WIFI_OFF);
+    g_started = false;
+    g_wifi_off = true;
+    Serial.printf("# Wi-Fi вимкнено: %lu хв без підключень. Увімкнеться після перезапуску (запалювання)\n",
+                  static_cast<unsigned long>(WIFI_IDLE_OFF_MS / 60000UL));
+  }
 }
+
+bool running() { return g_started; }
+bool autoOff() { return g_wifi_off; }
 
 const char* apIp() {
   static char buf[16];

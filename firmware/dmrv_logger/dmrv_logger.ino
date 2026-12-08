@@ -79,7 +79,8 @@ void printStatus() {
                 static_cast<unsigned long>(r.total_pulses), static_cast<unsigned long>(r.rejected_pulses));
   Serial.printf("# вільна купа: %u байт\n", static_cast<unsigned>(ESP.getFreeHeap()));
   if (g19::active()) Serial.printf("# DAC тест: %u мВ (номінально)\n", g19::lastMillivolts());
-  if (WEB_ENABLED) Serial.printf("# веб: http://%s/ (SSID %s)\n", web::apIp(), AP_SSID);
+  if (web::running()) Serial.printf("# веб: http://%s/ (SSID %s)\n", web::apIp(), AP_SSID);
+  else if (web::autoOff()) Serial.println("# Wi-Fi вимкнено (не було підключень); увімкнеться після перезапуску");
 }
 
 void dumpFile(uint16_t index) {
