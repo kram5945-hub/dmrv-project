@@ -5,6 +5,7 @@
 #include "flash_store.h"
 #include "csv_export.h"
 #include "capture_control.h"
+#include "rpm_counter.h"
 
 #include <WiFi.h>
 #include <WebServer.h>
@@ -103,6 +104,26 @@ void handleRoot() {
       static_cast<unsigned>(flash::freeBytes() / 1024), static_cast<unsigned>(flash::totalBytes() / 1024));
 
   // --- Логування ---
+  // --- Поточні значення (оновлюються з /live раз на секунду) ---
+  out.printf(
+      "<h2>Наживо</h2><div class=card>"
+      "<div class=row><span>RPM <span class=muted>(попередньо, %.0f імп/об)</span></span><span id=l_rpm>—</span></div>"
+      "<div class=row><span>Частота імпульсів</span><span id=l_hz>—</span></div>"
+      "<div class=row><span>MAP</span><span id=l_map>—</span></div>"
+      "<div class=row><span>ДМРВ</span><span id=l_ref>—</span></div>"
+      "<div class=row><span>Стан</span><span id=l_flags>—</span></div>"
+      "<div class=row><span class=muted id=l_err></span></div>"
+      "</div>",
+      RPM_PULSES_PER_REV);
+  out.print(
+      "<script>"
+      "function u(){fetch('/live').then(r=>r.json()).then(d=>{"
+      "for(const k in d){const e=document.getElementById('l_'+k);if(e)e.textContent=d[k];}"
+      "document.getElementById('l_err').textContent='';"
+      "}).catch(()=>{document.getElementById('l_err').textContent='немає зв’язку з платою';});}"
+      "u();setInterval(u,1000);"
+      "</script>");
+
   out.print("<h2>Логування</h2><div class=card>");
   if (capture::active()) {
     out.printf(
@@ -196,6 +217,37 @@ void handleDownload() {
   out.finish();
 }
 
+// Останнє вимірювання у JSON для блоку «Наживо». Значення вже відформатовані як текст.
+void handleLive() {
+  Sample s;
+  if (!sampler::latest(s)) {
+    server.send(200, "application/json", "{\"flags\":\"ще немає вимірювань\"}");
+    return;
+  }
+  const CaptureFixedMeta m = currentFixedMeta();
+  const float k = m.ads_fsr_v / 32768.0f;
+
+  char map_txt[24] = "помилка";
+  char ref_txt[24] = "помилка";
+  if (!(s.flags & FLAG_MAP_ADC_ERR)) snprintf(map_txt, sizeof(map_txt), "%.3f В", s.map_adc * k * m.map_divider_ratio);
+  if (!(s.flags & FLAG_REF_ADC_ERR)) snprintf(ref_txt, sizeof(ref_txt), "%.3f В", s.ref_adc * k * m.ref_divider_ratio);
+
+  char flags_txt[96] = "";
+  if (s.flags & FLAG_MAP_ADC_ERR) strlcat(flags_txt, "MAP не читається; ", sizeof(flags_txt));
+  if (s.flags & FLAG_REF_ADC_ERR) strlcat(flags_txt, "ДМРВ не читається; ", sizeof(flags_txt));
+  if (s.flags & FLAG_RPM_NO_SIGNAL) strlcat(flags_txt, "немає імпульсів RPM; ", sizeof(flags_txt));
+  if (s.flags & FLAG_LATE_SAMPLE) strlcat(flags_txt, "запізнення циклу; ", sizeof(flags_txt));
+  if (!flags_txt[0]) strlcpy(flags_txt, "OK", sizeof(flags_txt));
+
+  char json[320];
+  snprintf(json, sizeof(json),
+           "{\"rpm\":\"%.0f\",\"hz\":\"%.1f Гц\",\"map\":\"%s\",\"ref\":\"%s\",\"flags\":\"%s\"}",
+           rpm::periodToRpm(s.rpm_period_us, m.rpm_pulses_per_rev), rpm::periodToHz(s.rpm_period_us),
+           map_txt, ref_txt, flags_txt);
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json; charset=utf-8", json);
+}
+
 void redirectHome() {
   server.sendHeader("Location", "/");
   server.send(303);
@@ -234,6 +286,7 @@ void begin() {
 
   server.on("/", handleRoot);
   server.on("/dl", handleDownload);
+  server.on("/live", handleLive);
   server.on("/start", handleStart);
   server.on("/stop", handleStop);
   server.on("/del", handleDelete);
