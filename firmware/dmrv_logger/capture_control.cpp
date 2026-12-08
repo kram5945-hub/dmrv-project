@@ -22,6 +22,7 @@ QueueHandle_t g_queue = nullptr;
 TaskHandle_t g_writer = nullptr;
 
 bool g_allowed = false;
+bool g_user_paused = false;   // логування зупинене командою stop / кнопкою «Пауза»
 volatile bool g_active = false;
 volatile uint16_t g_file_index = 0;
 uint32_t g_file_open_ms = 0;
@@ -173,6 +174,7 @@ bool start(Print* out) {
     return false;
   }
   xQueueReset(g_queue);   // прибрати записи, що могли потрапити в чергу під час паузи
+  g_user_paused = false;
   openNewFileLocked();
   if (out) {
     if (g_active) out->printf("# логування продовжено, файл %u\n", g_file_index);
@@ -184,6 +186,7 @@ bool start(Print* out) {
 void stop(Print* out) {
   if (!g_lock) return;
   Lock l;
+  g_user_paused = true;
   if (!g_active) {
     if (out) out->println("# логування вже на паузі");
     return;
@@ -200,5 +203,8 @@ uint32_t currentFileRecords() { return g_file_records; }
 uint32_t currentFileElapsedMs() { return g_active ? millis() - g_file_open_ms : 0; }
 uint32_t currentFileMaxCycleUs() { return g_max_cycle_us; }
 uint32_t droppedTotal() { return g_dropped_total; }
+uint32_t currentFileOverruns() { return g_overruns; }
+uint32_t currentFileAdsErrors() { return g_ads_errors; }
+bool userPaused() { return g_user_paused; }
 
 }  // namespace capture

@@ -6,6 +6,7 @@
 #include "csv_export.h"
 #include "capture_control.h"
 #include "rpm_counter.h"
+#include "g19_output.h"
 
 #include <WiFi.h>
 #include <WebServer.h>
@@ -160,6 +161,48 @@ void handleRoot() {
         "onsubmit=\"return confirm('Відформатувати пам\\'ять? Усі логи буде стерто.')\">"
         "<input class='btn danger full' style='margin-top:0' type=submit value='Відформатувати пам&#39;ять'>"
         "</form></div>");
+  }
+
+  // --- Помилки й попередження: усе, що раніше було видно лише в Serial ---
+  {
+    int n = 0;
+    char buf[192];
+    auto item = [&](const char* cls, const char* text) {
+      if (!n) out.print("<h2>Помилки й попередження</h2><div class=card>");
+      out.printf("<div class=row><span class=%s>%s</span></div>", cls, text);
+      n++;
+    };
+    if (!g_ads_ok_ref)
+      item("bad", "ADS1115 не відповідає: запис заблоковано до перезапуску. Перевірте живлення, SDA/SCL.");
+    if (!flash::mounted()) item("bad", "Пам'ять для логів недоступна — див. кнопку форматування вище.");
+    if (capture::allowed() && flash::mounted() && !capture::active() && !capture::userPaused())
+      item("bad", "Запис не йде: не вдалося відкрити файл логу (бракує місця?).");
+    if (capture::droppedTotal()) {
+      snprintf(buf, sizeof(buf), "Відкинуто %lu записів: черга запису переповнилась (flash не встигає).",
+               static_cast<unsigned long>(capture::droppedTotal()));
+      item("warn", buf);
+    }
+    if (capture::active() && capture::currentFileOverruns()) {
+      snprintf(buf, sizeof(buf), "У поточному файлі %lu запізнень циклу (найдовше вимірювання %lu мкс).",
+               static_cast<unsigned long>(capture::currentFileOverruns()),
+               static_cast<unsigned long>(capture::currentFileMaxCycleUs()));
+      item("warn", buf);
+    }
+    if (capture::active() && capture::currentFileAdsErrors()) {
+      snprintf(buf, sizeof(buf), "У поточному файлі %lu помилок читання ADS1115.",
+               static_cast<unsigned long>(capture::currentFileAdsErrors()));
+      item("warn", buf);
+    }
+    const rpm::Snapshot rs = rpm::read();
+    if (rs.rejected_pulses) {
+      snprintf(buf, sizeof(buf), "Відкинуто %lu імпульсів RPM як завади (ближче %lu мкс один до одного).",
+               static_cast<unsigned long>(rs.rejected_pulses), static_cast<unsigned long>(RPM_MIN_PULSE_GAP_US));
+      item("warn", buf);
+    }
+    if (!g19::present()) item("warn", "ЦАП MCP4725 (вихід G19) не знайдено — тест виходу недоступний.");
+    if (flash::autoFormatted())
+      item("muted", "Пам'ять для логів була порожня і відформатована автоматично при цьому старті.");
+    if (n) out.print("</div>");
   }
 
   // --- Поточні значення (оновлюються з /live раз на секунду) ---

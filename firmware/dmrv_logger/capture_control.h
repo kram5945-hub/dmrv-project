@@ -24,5 +24,8 @@ uint32_t currentFileRecords();
 uint32_t currentFileElapsedMs();
 uint32_t currentFileMaxCycleUs();
 uint32_t droppedTotal();         // записів, відкинутих через повну чергу, з моменту старту
+uint32_t currentFileOverruns();  // запізнень циклу в поточному файлі
+uint32_t currentFileAdsErrors(); // помилок читання ADS1115 у поточному файлі
+bool userPaused();               // пауза поставлена користувачем (stop), а не через помилку
 
 }  // namespace capture
