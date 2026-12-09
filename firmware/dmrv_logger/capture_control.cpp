@@ -3,9 +3,9 @@
 #include "flash_store.h"
 
 // Дві задачі:
-//  - задача збору (sampler, ядро 0) викликає onSample(): лише кладе запис у чергу,
+//  - задача збору (sampler, ядро 1) викликає onSample(): лише кладе запис у чергу,
 //    ніколи не чекає на flash — період вимірювання не залежить від запису;
-//  - задача запису (writer, ядро 1, нижчий пріоритет) забирає записи з черги,
+//  - задача запису (writer, ядро 0, нижчий пріоритет) забирає записи з черги,
 //    складає пакети, пише у flash, робить ротацію файлів.
 // Стан файлу змінюють writer і loop() (start/stop з Serial або веб) — під м'ютексом.
 
@@ -131,7 +131,7 @@ bool begin(bool ads_ok) {
     g_allowed = false;   // без черги писати нікуди
     return false;
   }
-  if (!g_writer) xTaskCreatePinnedToCore(writerTask, "writer", 8192, nullptr, 3, &g_writer, 1);
+  if (!g_writer) xTaskCreatePinnedToCore(writerTask, "writer", 8192, nullptr, 3, &g_writer, 0);  // ядро 0: ядро 1 — збір
   Lock l;
   openNewFileLocked();
   return g_active;

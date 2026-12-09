@@ -64,7 +64,7 @@ void taskFn(void*) {
     capture::onSample(s, measure_us);   // лише кладе в чергу, не чекає на flash
 
     // Якщо цикли постійно запізнюються, задача не віддає процесор — даємо 1 тік,
-    // щоб не спрацював сторожовий таймер ядра 0.
+    // щоб не голодували loop() і веб-сервер на цьому ядрі.
     if (consecutive_late >= 10) {
       vTaskDelay(1);
       wake = xTaskGetTickCount();
@@ -77,10 +77,11 @@ void taskFn(void*) {
 
 bool begin(Ads1115* ads) {
   s_ads = ads;
-  // Ядро 0 вільне (Wi-Fi-радіо керується з ядра 1 через WebServer); пріоритет вищий за loop().
-  // У flash ця задача більше не пише (це робить окрема задача запису в capture_control),
+  // Ядро 1: на ядрі 0 працює стек Wi-Fi з вищим пріоритетом і витісняв збір на 30–45 мс
+  // (перші логи 09.12.2026, телефон підключений). Пріоритет вищий за loop() (1).
+  // У flash ця задача не пише (це робить задача запису в capture_control, ядро 0),
   // тож 4 КБ стеку достатньо.
-  return xTaskCreatePinnedToCore(taskFn, "sampler", 4096, nullptr, 5, &s_task, 0) == pdPASS;
+  return xTaskCreatePinnedToCore(taskFn, "sampler", 4096, nullptr, 5, &s_task, 1) == pdPASS;
 }
 
 bool setPeriodMs(uint16_t ms) {
