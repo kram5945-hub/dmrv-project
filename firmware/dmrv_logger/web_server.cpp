@@ -165,6 +165,14 @@ const char PAGE_CSS[] =
     "header{display:flex;align-items:center;justify-content:space-between;margin:4px 0 16px}"
     "h1{font-size:20px;margin:0}h1 small{font-size:12px;color:var(--muted);font-weight:400;margin-left:6px}"
     "h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:22px 4px 8px}"
+    "details.sp>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:8px;"
+    "font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:22px 4px 8px;"
+    "-webkit-user-select:none;user-select:none}"
+    "details.sp>summary::-webkit-details-marker{display:none}"
+    "details.sp>summary:before{content:'';width:7px;height:7px;border-right:2px solid currentColor;"
+    "border-bottom:2px solid currentColor;transform:rotate(-45deg);transition:transform .15s;margin:0 2px}"
+    "details.sp[open]>summary:before{transform:rotate(45deg)}"
+    "details.sp>summary .cnt{margin-left:auto;text-transform:none;letter-spacing:0}"
     ".card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}"
     ".pill{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;"
     "font-size:13px;font-weight:600}"
@@ -279,9 +287,10 @@ void handleRoot() {
       "</script>");
 
   // --- Графік: оберти, вхід ДМРВ, вихід G19, ДАД (останні TREND_LEN × TREND_STEP_MS) ---
-  out.printf("<h2>Графік · останні %lu с</h2><div class=card><div id=tl></div><canvas id=tc></canvas>"
+  out.printf("<details class=sp id=sp-chart><summary>Графік · останні %lu с</summary>"
+             "<div class=card><div id=tl></div><canvas id=tc></canvas>"
              "<p class=muted style='margin:8px 0 0'>Ліва шкала — вольти (вхід ДМРВ, ДАД, вихід G19), права — оберти. "
-             "Вихід G19 — задане значення ЦАП, не виміряне. Точка кожні %lu мс.</p></div>",
+             "Вихід G19 — задане значення ЦАП, не виміряне. Точка кожні %lu мс.</p></div></details>",
              static_cast<unsigned long>(TREND_LEN * TREND_STEP_MS / 1000),
              static_cast<unsigned long>(TREND_STEP_MS));
   out.print(R"JS(<script>(()=>{
@@ -318,7 +327,10 @@ function poll(){fetch('/trend?since='+last).then(r=>r.json()).then(d=>{
 step=d.step;W=d.win;if(d.now<last){P=[];last=0;}
 if(d.p.length){P=P.concat(d.p);last=P[P.length-1][0];}
 while(P.length&&P[0][0]<last-W)P.shift();draw();}).catch(()=>{});}
-poll();setInterval(poll,1000);window.addEventListener('resize',draw);
+// Опитування лише коли спойлер розкритий — без зайвого трафіку Wi-Fi.
+const D=document.getElementById('sp-chart');
+D.addEventListener('toggle',()=>{if(D.open){draw();poll();}});
+setInterval(()=>{if(D.open)poll();},1000);window.addEventListener('resize',draw);
 })();</script>)JS");
 
   // --- Логування ---
@@ -350,9 +362,14 @@ poll();setInterval(poll,1000);window.addEventListener('resize',draw);
   out.print("</div>");
 
   // --- Закриті файли у flash, новіші зверху ---
-  out.print("<h2>Збережені записи</h2><div class=card style='padding:4px 14px'>");
+  // Кількість закритих файлів — для заголовка спойлера (до самого списку).
   const uint16_t last = flash::lastIndex();
   const uint16_t open_idx = flash::currentOpenIndex();
+  uint16_t n_files = 0;
+  for (uint16_t i = last; i >= 1; --i)
+    if (i != open_idx && flash::exists(i)) n_files++;
+  out.printf("<details class=sp id=sp-files><summary>Збережені записи<span class=cnt>%u</span></summary>"
+             "<div class=card style='padding:4px 14px'>", n_files);
   bool any = false;
   for (uint16_t i = last; i >= 1; --i) {
     if (i == open_idx) continue;
@@ -377,17 +394,19 @@ poll();setInterval(poll,1000);window.addEventListener('resize',draw);
   if (any)
     out.print("<a class='btn ghost full' href=/delall onclick=\"return confirm('Видалити всі закриті файли?')\">"
               "Видалити всі файли</a>");
+  out.print("</details>");
 
   // --- Оновлення прошивки файлом .bin ---
   out.print(
-      "<h2>Оновлення прошивки</h2><div class=card>"
+      "<details class=sp id=sp-fw><summary>Оновлення прошивки<span class=cnt>" FW_VERSION "</span></summary>"
+      "<div class=card>"
       "<p class=muted style='margin:0 0 10px'>Лише при заглушеному двигуні. Логування стане на паузу, "
       "<b>перед прошивкою всі логи буде видалено</b>, після оновлення плата перезапуститься. "
       "Файл: Arduino IDE → Скетч → Експортувати скомпільований бінарний файл → "
       "<b>dmrv_logger.ino.bin</b> (не merged/bootloader).</p>"
       "<input type=file id=fw accept='.bin' style='width:100%;margin-bottom:10px'>"
       "<button class='btn full' style='margin-top:0' onclick='upd()'>Оновити прошивку</button>"
-      "<div class=muted id=fwst style='margin-top:8px'></div></div>"
+      "<div class=muted id=fwst style='margin-top:8px'></div></div></details>"
       "<script>"
       "function upd(){const f=document.getElementById('fw').files[0],s=document.getElementById('fwst');"
       "if(!f){s.textContent='Оберіть файл .bin';return;}"
@@ -398,6 +417,12 @@ poll();setInterval(poll,1000);window.addEventListener('resize',draw);
       "x.onerror=()=>{s.textContent='Зв’язок обірвався. Якщо плата перезапускається — оновіть сторінку за 15 с';};"
       "x.open('POST','/update');x.send(d);s.textContent='Завантаження 0%';}"
       "</script>");
+
+  // Стан спойлерів запам'ятовується в браузері (якщо сховище недоступне — усі згорнуті).
+  out.print("<script>document.querySelectorAll('details.sp').forEach(d=>{"
+            "try{if(localStorage.getItem(d.id)==='1'){d.open=true;}}catch(e){}"
+            "d.addEventListener('toggle',()=>{try{localStorage.setItem(d.id,d.open?'1':'0');}catch(e){}});});"
+            "</script>");
 
   out.printf("<footer class=muted>Коли бракує місця, найстаріші файли видаляються автоматично.<br>"
              "Wi-Fi %s · %s</footer></body></html>",

@@ -179,6 +179,13 @@ void list(Print& out) {
              static_cast<unsigned>(totalBytes()));
 }
 
+bool exists(uint16_t index) {
+  if (!s_ok || index == 0) return false;
+  char path[24];
+  pathFor(index, path, sizeof(path));
+  return LittleFS.exists(path);
+}
+
 bool remove(uint16_t index) {
   if (!s_ok || index == 0 || index == s_open_index) return false;
   char path[24];

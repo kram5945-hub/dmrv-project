@@ -29,6 +29,7 @@ uint16_t lastClosedIndex();   // найбільший номер серед уж
 uint16_t currentOpenIndex();  // номер файлу, відкритого на запис зараз, 0 — немає
 
 void list(Print& out);
+bool exists(uint16_t index);   // чи є файл з таким номером
 bool remove(uint16_t index);   // відкритий на запис файл не видаляється
 bool removeAll();              // відкритий на запис файл не видаляється
 
