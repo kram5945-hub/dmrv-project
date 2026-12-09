@@ -260,7 +260,7 @@ void handleRoot() {
   // --- Поточні значення (оновлюються з /live раз на секунду) ---
   out.printf(
       "<h2>Наживо</h2><div class=tiles>"
-      "<div class='tile big'><div class=k>RPM · попередньо, %.0f імп/об</div><div class=v id=l_rpm>—</div></div>"
+      "<div class='tile big'><div class=k>RPM · %.0f імп/об</div><div class=v id=l_rpm>—</div></div>"
       "<div class=tile><div class=k>MAP</div><div class=v id=l_map>—</div></div>"
       "<div class=tile><div class=k>ДМРВ</div><div class=v id=l_ref>—</div></div>"
       "<div class=tile><div class=k>Частота імпульсів</div><div class=v id=l_hz>—</div></div>"
