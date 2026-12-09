@@ -23,6 +23,12 @@ constexpr uint8_t  PIN_STATUS_LED         = 2;
 constexpr bool     STATUS_LED_ACTIVE_HIGH = true;
 constexpr uint32_t STATUS_LED_BLINK_MS    = 250;  // півперіод блимання при помилці
 constexpr uint32_t STATUS_LED_CHECK_MS    = 3000; // як часто перевіряти помилки (рішення власника)
+// Кнопка BOOT (GPIO0, на платі є підтяжка до 3,3 В, натиснута = LOW): коротке натискання
+// вмикає/вимикає Wi-Fi (рішення власника 09.12.2026). НЕ тримати під час увімкнення живлення —
+// плата стартує в режим прошивки.
+constexpr bool     BOOT_BUTTON_ENABLED  = true;
+constexpr uint8_t  PIN_BOOT_BUTTON      = 0;
+constexpr uint32_t BUTTON_DEBOUNCE_MS   = 50;
 // Вихід G19 — зовнішній ЦАП MCP4725 на тій самій шині I²C, що й ADS1115 (схема v0.9; у v0.12 без змін).
 // Вбудований DAC ESP32 (GPIO25) більше не використовується. Лише стенд, НЕ до ЕБУ.
 // Адреса залежить від модуля: прошивка шукає спершу першу, потім другу.

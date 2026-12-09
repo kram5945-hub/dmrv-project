@@ -81,7 +81,8 @@ void printStatus() {
   Serial.printf("# вільна купа: %u байт\n", static_cast<unsigned>(ESP.getFreeHeap()));
   if (g19::active()) Serial.printf("# DAC тест: %u мВ (номінально)\n", g19::lastMillivolts());
   if (web::running()) Serial.printf("# веб: http://%s/ (SSID %s)\n", web::apIp(), AP_SSID);
-  else if (web::autoOff()) Serial.println("# Wi-Fi вимкнено (не було підключень); увімкнеться після перезапуску");
+  else if (web::autoOff()) Serial.println("# Wi-Fi вимкнено (не було підключень); увімкнути — кнопка BOOT");
+  else if (WEB_ENABLED) Serial.println("# Wi-Fi вимкнено кнопкою BOOT");
 }
 
 void dumpFile(uint16_t index) {
@@ -210,8 +211,26 @@ void pollSerial() {
 
 }  // namespace
 
+// Кнопка BOOT: коротке натискання перемикає Wi-Fi. Брязкіт контактів відсіюється:
+// стан має протриматися BUTTON_DEBOUNCE_MS.
+void pollBootButton() {
+  if (!BOOT_BUTTON_ENABLED) return;
+  static bool stable_pressed = false;
+  static bool last_raw = false;
+  static uint32_t changed_ms = 0;
+  const bool raw = digitalRead(PIN_BOOT_BUTTON) == LOW;
+  const uint32_t now = millis();
+  if (raw != last_raw) { last_raw = raw; changed_ms = now; return; }
+  if (raw == stable_pressed || now - changed_ms < BUTTON_DEBOUNCE_MS) return;
+  stable_pressed = raw;
+  if (!stable_pressed) return;   // дія — на натискання, не на відпускання
+  const bool on = web::setWifi(!web::running());
+  Serial.printf("# кнопка BOOT: Wi-Fi %s\n", on ? "увімкнено" : "вимкнено");
+}
+
 void setup() {
   status_led::begin();
+  if (BOOT_BUTTON_ENABLED) pinMode(PIN_BOOT_BUTTON, INPUT_PULLUP);
   // Насамперед шина I²C і безпечна напруга на виході G19 (до цього MCP4725 видає
   // значення зі своєї EEPROM — прошивка записує туди те саме безпечне значення).
   Wire.begin(static_cast<int>(PIN_I2C_SDA), static_cast<int>(PIN_I2C_SCL), I2C_CLOCK_HZ);
@@ -261,6 +280,7 @@ void setup() {
 
 void loop() {
   pollSerial();
+  pollBootButton();
   web::loop();
   // Ті самі помилки й попередження, що в блоці на веб-сторінці (перевірка раз на STATUS_LED_CHECK_MS).
   static uint32_t led_check_ms = 0;

@@ -579,24 +579,48 @@ void handleDeleteAll() {
 
 }  // namespace
 
-void begin() {
-  if (!WEB_ENABLED) return;
+bool g_routes = false;   // маршрути реєструються один раз; точка доступу може вмикатися знову
+
+void startAp() {
   WiFi.mode(WIFI_AP);
   WiFi.softAP(AP_SSID, AP_PASSWORD);
-
-  server.on("/", handleRoot);
-  server.on("/dl", handleDownload);
-  server.on("/live", handleLive);
-  server.on("/trend", handleTrend);
-  server.on("/start", handleStart);
-  server.on("/stop", handleStop);
-  server.on("/del", handleDelete);
-  server.on("/delall", handleDeleteAll);
-  server.on("/format", HTTP_POST, handleFormat);
-  server.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
+  if (!g_routes) {
+    server.on("/", handleRoot);
+    server.on("/dl", handleDownload);
+    server.on("/live", handleLive);
+    server.on("/trend", handleTrend);
+    server.on("/start", handleStart);
+    server.on("/stop", handleStop);
+    server.on("/del", handleDelete);
+    server.on("/delall", handleDeleteAll);
+    server.on("/format", HTTP_POST, handleFormat);
+    server.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
+    g_routes = true;
+  }
   server.begin();
   g_started = true;
-  g_last_client_ms = millis();
+  g_wifi_off = false;
+  g_last_client_ms = millis();   // відлік автовимкнення — заново
+}
+
+void stopAp(bool automatic) {
+  server.stop();
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_OFF);
+  g_started = false;
+  g_wifi_off = automatic;
+}
+
+void begin() {
+  if (!WEB_ENABLED) return;
+  startAp();
+}
+
+bool setWifi(bool on) {
+  if (!WEB_ENABLED) return false;
+  if (on && !g_started) startAp();
+  else if (!on && g_started) stopAp(false);
+  return g_started;
 }
 
 void loop() {
@@ -612,12 +636,8 @@ void loop() {
   if (WiFi.softAPgetStationNum() > 0) {
     g_last_client_ms = now;
   } else if (now - g_last_client_ms >= WIFI_IDLE_OFF_MS) {
-    server.stop();
-    WiFi.softAPdisconnect(true);
-    WiFi.mode(WIFI_OFF);
-    g_started = false;
-    g_wifi_off = true;
-    Serial.printf("# Wi-Fi вимкнено: %lu хв без підключень. Увімкнеться після перезапуску (запалювання)\n",
+    stopAp(true);
+    Serial.printf("# Wi-Fi вимкнено: %lu хв без підключень. Увімкнути — кнопка BOOT або перезапуск\n",
                   static_cast<unsigned long>(WIFI_IDLE_OFF_MS / 60000UL));
   }
 }
