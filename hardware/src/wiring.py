@@ -36,7 +36,7 @@ with schemdraw.Drawing(show=False) as d:
     d.config(bgcolor='white', margin=1.5)
 
     d += elm.Label().at((-16, 40)).label(
-        'ДМРВ — повна схема підключення, v1.7 (за схемою v0.16)', fontsize=16.1, halign='left')
+        'ДМРВ — повна схема підключення, v1.8 (за схемою v0.17)', fontsize=16.1, halign='left')
 
     # ---------- Живлення ----------
     conn(d, (0, 36.5), 'X1:3  маса датчиків ЕБУ')
@@ -115,7 +115,7 @@ with schemdraw.Drawing(show=False) as d:
     up_to(d, mcp.VCC, Y5)
     up_to(d, mcp.SDA, YSDA)
     up_to(d, mcp.SCL, YSCL)
-    for p in (ads.GND, ads.ADDR, ads.A2, ads.A3, esp.GND, mcp.GND, mcp['GND ']):
+    for p in (ads.GND, ads.ADDR, esp.GND, mcp.GND):
         gnd(d, p)
 
     # ---------- Датчик MAP ----------
@@ -197,6 +197,6 @@ with schemdraw.Drawing(show=False) as d:
     conn(d, la.end, 'X1:6  → вхід G19 ЕБУ', side='right')
 
     for ext in ('svg', 'pdf'):
-        d.save(f'/home/claude/out/DMRV wiring v1.7 print.{ext}')
-    d.save('/home/claude/out/DMRV wiring v1.7 print.png', dpi=110)
+        d.save(f'/home/claude/out/DMRV wiring v1.8 print.{ext}')
+    d.save('/home/claude/out/DMRV wiring v1.8 print.png', dpi=110)
 print('ok')

@@ -9,7 +9,7 @@ from matplotlib.patches import Rectangle, Circle
 from matplotlib.backends.backend_pdf import PdfPages
 
 sys.argv, _argv = [sys.argv[0]], sys.argv
-exec(open('/home/claude/wire_route.py').read().split("if __name__ == '__main__':")[0])
+exec(open(os.environ.get('ROUTER', '/home/claude/wire_route.py')).read().split("if __name__ == '__main__':")[0])
 sys.argv = _argv
 R = json.load(open(sys.argv[1]))
 OUTBASE = sys.argv[2]
@@ -87,6 +87,26 @@ for net in NETS:
     for s in sorted(SEGS[net], key=lambda s: (s[0][1], s[0][0])):
         num += 1
         SEGNUM[(net, s)] = num
+# місця, де доріжка сусідить з доріжкою/виводом іншого кола (дозволено рішенням власника)
+_cell = {}
+for _n in NETS:
+    for _a, _b in res['traces'][_n]:
+        _cell[_a] = _n
+        _cell[_b] = _n
+_tn = {}
+for _n, _pl in NETS.items():
+    for _r, _p in _pl:
+        _tn[pos[_r][_p]] = _n
+for (_r, _p), _m in TWIN.items():
+    _tn[pos[_r][_p]] = _tn[pos[_m[0]][_m[1]]]
+_allp = {p for r_ in parts for p in pos[r_].values()}
+ADJ = set()
+for _c, _n in _cell.items():
+    for _d in DIRS:
+        _q = (_c[0] + _d[0], _c[1] + _d[1])
+        _m = _cell.get(_q) or _tn.get(_q) or ('NC' if _q in _allp else None)
+        if _m and _m != _n:
+            ADJ.add(tuple(sorted((_c, _q))))
 JNUM = {}
 for net in NETS:
     for j in res['jumpers'][net]:
@@ -174,6 +194,12 @@ def board(ax, mirror, top):
                 ax.plot([cx_ - uy * 0.38, cx_ + uy * 0.38], [cy_ - ux * 0.38, cy_ + ux * 0.38], color='black', lw=4,
                         zorder=6, solid_capstyle='butt')
     if not top:
+        for (a, b) in ADJ:
+            mx, my = (X(a[0]) + X(b[0])) / 2, (a[1] + b[1]) / 2
+            if a[0] == b[0]:
+                ax.plot([mx - 0.22, mx + 0.22], [my, my], color='#e00000', lw=2.2, zorder=12)
+            else:
+                ax.plot([mx, mx], [my - 0.22, my + 0.22], color='#e00000', lw=2.2, zorder=12)
         for (net, s), k in SEGNUM.items():
             a, b = s
             mx, my = (X(a[0]) + X(b[0])) / 2, (a[1] + b[1]) / 2
@@ -194,13 +220,13 @@ with PdfPages(f'{OUTBASE}.pdf') as pdf:
         ax.set_anchor('N')
         board(ax, mirror=not top, top=top)
         t = ('ВИГЛЯД З БОКУ ДЕТАЛЕЙ (зверху)' if top else 'ВИГЛЯД ЗНИЗУ — ДОРІЖКИ (дзеркально!)')
-        fig.text(0.5, 0.975, f'ДМРВ — макетка PY-10×10, дротяні доріжки, {VER} (схема v0.16) — {t}',
+        fig.text(0.5, 0.975, f'ДМРВ — макетка PY-10×10, дротяні доріжки, {VER} (схема v0.17) — {t}',
                  ha='center', va='top', fontsize=10.5, weight='bold')
-        sub = ('Зверху — лише деталі й гнізда модулів. Доріжки й ізольовані перемички «П» — знизу (показані блідо).' if top else
-               'Голий луджений дріт 0,5–0,6 мм по рядах отворів (паяти до кожного 2–3-го отвору); «П» — ізольований дріт поверх доріжок.\n'
+        sub = ('Зверху — лише деталі, тумблер і гнізда модулів. Усі доріжки — знизу (тут показані блідо).' if top else
+               'Голий луджений дріт 0,5–0,6 мм по рядах отворів (паяти до кожного 2–3-го отвору).\n'
                'Стовпці йдуть справа наліво!')
-        fig.text(0.5, 0.952, sub + f'\nКоординати як на макетці: рядок — літера, стовпець — число. '
-                 f'Доріжок {len(SEGNUM)}, ізольованих перемичок знизу {len(JNUM)}.', ha='center', va='top', fontsize=8.5)
+        fig.text(0.5, 0.952, sub + f'\nКоординати як на макетці: рядок — літера, стовпець — число. ' +
+                 (f'Доріжок {len(SEGNUM)}, перемичок немає. ' + ('Червона рисочка — доріжки різних кіл у сусідніх отворах.' if not top else '') if not JNUM else f'Доріжок {len(SEGNUM)}, ізольованих перемичок знизу {len(JNUM)}.'), ha='center', va='top', fontsize=8.5)
         # легенда кіл
         hs = [plt.Line2D([0], [0], color=NETCOL[n], lw=4, label=NETNAME[n]) for n in NETS]
         fig.legend(handles=hs, loc='lower center', ncol=4, fontsize=7.5, frameon=False, bbox_to_anchor=(0.5, 0.0))
@@ -209,7 +235,7 @@ with PdfPages(f'{OUTBASE}.pdf') as pdf:
         plt.close(fig)
     # таблиці
     fig = plt.figure(figsize=A4)
-    fig.text(0.05, 0.97, f'Доріжки й ізольовані перемички (усе знизу), {VER}', fontsize=13, weight='bold', va='top')
+    fig.text(0.05, 0.97, f'Доріжки (усе знизу), {VER}', fontsize=13, weight='bold', va='top')
     y = 0.935
     col = 0
     xs = (0.05, 0.53)
@@ -255,8 +281,8 @@ with PdfPages(f'{OUTBASE}.pdf') as pdf:
         fig.text(0.07, y, f'{lab:<22} {hole(pos[k]["1"])}', fontsize=10, family='DejaVu Sans Mono')
         y -= 0.021
     y -= 0.02
-    for line in ['Порядок: резистори, діод, тумблер, гнізда модулів → доріжки знизу → ізольовані перемички «П» знизу → модулі в гнізда.',
-                 'Між доріжками різних кіл завжди є вільний отвір — після паяння продзвонити сусідні доріжки.',
+    for line in ['Порядок: резистори, діод, тумблер, гнізда модулів → доріжки знизу → модулі в гнізда.',
+                 'Де доріжки різних кіл ідуть у сусідніх отворах (червоні рисочки на виді знизу) — паяти малою краплею, потім продзвонити.',
                  'SA1: 1 — ДМРВ → ЕБУ (байпас); середнє — ЕБУ від\'єднано; 3 — ЦАП → ЕБУ (лише після стенду).',
                  'Перемикати SA1 лише при заглушеному двигуні. F1 0,5 А — на дроті +12 В.',
                  'На MCP4725 випаяти підтяжки SDA/SCL; перемичку ADDR не замикати. Смуга на VD1 — катод.']:

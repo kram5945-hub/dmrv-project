@@ -7,7 +7,7 @@ import random
 
 _argv = sys.argv
 sys.argv = [sys.argv[0]]
-exec(open('/home/claude/wire_route.py').read().split("if __name__ == '__main__':")[0])
+exec(open(os.environ.get('ROUTER', '/home/claude/wire_route.py')).read().split("if __name__ == '__main__':")[0])
 sys.argv = _argv
 SEED = int(os.environ.get('SEED', 1))
 ITERS = int(os.environ.get('ITERS', 1500))
