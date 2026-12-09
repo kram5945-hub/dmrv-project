@@ -22,6 +22,7 @@ constexpr bool     STATUS_LED_ENABLED     = true;
 constexpr uint8_t  PIN_STATUS_LED         = 2;
 constexpr bool     STATUS_LED_ACTIVE_HIGH = true;
 constexpr uint32_t STATUS_LED_BLINK_MS    = 250;  // півперіод блимання при помилці
+constexpr uint32_t STATUS_LED_CHECK_MS    = 3000; // як часто перевіряти помилки (рішення власника)
 // Вихід G19 — зовнішній ЦАП MCP4725 на тій самій шині I²C, що й ADS1115 (схема v0.9; у v0.12 без змін).
 // Вбудований DAC ESP32 (GPIO25) більше не використовується. Лише стенд, НЕ до ЕБУ.
 // Адреса залежить від модуля: прошивка шукає спершу першу, потім другу.

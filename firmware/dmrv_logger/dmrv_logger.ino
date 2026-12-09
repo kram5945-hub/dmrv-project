@@ -262,10 +262,10 @@ void setup() {
 void loop() {
   pollSerial();
   web::loop();
-  // Ті самі помилки й попередження, що в блоці на веб-сторінці (перевірка раз на 200 мс).
+  // Ті самі помилки й попередження, що в блоці на веб-сторінці (перевірка раз на STATUS_LED_CHECK_MS).
   static uint32_t led_check_ms = 0;
   static bool led_err = false;
-  if (millis() - led_check_ms >= 200) { led_check_ms = millis(); led_err = web::hasProblems(); }
+  if (millis() - led_check_ms >= STATUS_LED_CHECK_MS) { led_check_ms = millis(); led_err = web::hasProblems(); }
   status_led::update(web::running(), led_err);
 
   if (g_live && millis() - g_last_live >= LIVE_INTERVAL_MS) {
