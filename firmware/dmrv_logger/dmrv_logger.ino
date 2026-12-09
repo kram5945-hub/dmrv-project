@@ -262,9 +262,10 @@ void setup() {
 void loop() {
   pollSerial();
   web::loop();
-  // Помилки, через які запис не йде (ті самі, що червоні у вебі).
-  const bool led_err = !g_ads_ok || !flash::mounted() ||
-      (capture::allowed() && !capture::active() && !capture::userPaused());
+  // Ті самі помилки й попередження, що в блоці на веб-сторінці (перевірка раз на 200 мс).
+  static uint32_t led_check_ms = 0;
+  static bool led_err = false;
+  if (millis() - led_check_ms >= 200) { led_check_ms = millis(); led_err = web::hasProblems(); }
   status_led::update(web::running(), led_err);
 
   if (g_live && millis() - g_last_live >= LIVE_INTERVAL_MS) {

@@ -25,6 +25,43 @@ uint32_t g_last_check_ms = 0;
 bool g_ads_ok_ref = false;
 bool g_flash_ok_ref = false;
 
+// Перелік помилок і попереджень — спільний для блоку на сторінці та синього світлодіода.
+// cls: "bad" — запис не йде; "warn" — попередження; "muted" — довідка (не помилка).
+template <typename F>
+void forEachProblem(F item) {
+  char buf[192];
+  if (!g_ads_ok_ref)
+    item("bad", "ADS1115 не відповідає: запис заблоковано до перезапуску. Перевірте живлення, SDA/SCL.");
+  if (!flash::mounted()) item("bad", "Пам'ять для логів недоступна — див. кнопку форматування вище.");
+  if (capture::allowed() && flash::mounted() && !capture::active() && !capture::userPaused())
+    item("bad", "Запис не йде: не вдалося відкрити файл логу (бракує місця?).");
+  if (capture::droppedTotal()) {
+    snprintf(buf, sizeof(buf), "Відкинуто %lu записів: черга запису переповнилась (flash не встигає).",
+             static_cast<unsigned long>(capture::droppedTotal()));
+    item("warn", buf);
+  }
+  if (capture::active() && capture::currentFileOverruns()) {
+    snprintf(buf, sizeof(buf), "У поточному файлі %lu запізнень циклу (найдовше вимірювання %lu мкс).",
+             static_cast<unsigned long>(capture::currentFileOverruns()),
+             static_cast<unsigned long>(capture::currentFileMaxCycleUs()));
+    item("warn", buf);
+  }
+  if (capture::active() && capture::currentFileAdsErrors()) {
+    snprintf(buf, sizeof(buf), "У поточному файлі %lu помилок читання ADS1115.",
+             static_cast<unsigned long>(capture::currentFileAdsErrors()));
+    item("warn", buf);
+  }
+  const rpm::Snapshot rs = rpm::read();
+  if (rs.rejected_pulses) {
+    snprintf(buf, sizeof(buf), "Відкинуто %lu імпульсів RPM як завади (ближче %lu мкс один до одного).",
+             static_cast<unsigned long>(rs.rejected_pulses), static_cast<unsigned long>(RPM_MIN_PULSE_GAP_US));
+    item("warn", buf);
+  }
+  if (!g19::present()) item("warn", "ЦАП MCP4725 (вихід G19) не знайдено — тест виходу недоступний.");
+  if (flash::autoFormatted())
+    item("muted", "Пам'ять для логів була порожня і відформатована автоматично при цьому старті.");
+}
+
 // ---------------------------------------------------------------------------
 // Print-адаптер: буферизує байти і відправляє їх шматками через chunked HTTP,
 // щоб не тримати весь CSV/HTML у пам'яті одразу.
@@ -166,42 +203,11 @@ void handleRoot() {
   // --- Помилки й попередження: усе, що раніше було видно лише в Serial ---
   {
     int n = 0;
-    char buf[192];
-    auto item = [&](const char* cls, const char* text) {
+    forEachProblem([&](const char* cls, const char* text) {
       if (!n) out.print("<h2>Помилки й попередження</h2><div class=card>");
       out.printf("<div class=row><span class=%s>%s</span></div>", cls, text);
       n++;
-    };
-    if (!g_ads_ok_ref)
-      item("bad", "ADS1115 не відповідає: запис заблоковано до перезапуску. Перевірте живлення, SDA/SCL.");
-    if (!flash::mounted()) item("bad", "Пам'ять для логів недоступна — див. кнопку форматування вище.");
-    if (capture::allowed() && flash::mounted() && !capture::active() && !capture::userPaused())
-      item("bad", "Запис не йде: не вдалося відкрити файл логу (бракує місця?).");
-    if (capture::droppedTotal()) {
-      snprintf(buf, sizeof(buf), "Відкинуто %lu записів: черга запису переповнилась (flash не встигає).",
-               static_cast<unsigned long>(capture::droppedTotal()));
-      item("warn", buf);
-    }
-    if (capture::active() && capture::currentFileOverruns()) {
-      snprintf(buf, sizeof(buf), "У поточному файлі %lu запізнень циклу (найдовше вимірювання %lu мкс).",
-               static_cast<unsigned long>(capture::currentFileOverruns()),
-               static_cast<unsigned long>(capture::currentFileMaxCycleUs()));
-      item("warn", buf);
-    }
-    if (capture::active() && capture::currentFileAdsErrors()) {
-      snprintf(buf, sizeof(buf), "У поточному файлі %lu помилок читання ADS1115.",
-               static_cast<unsigned long>(capture::currentFileAdsErrors()));
-      item("warn", buf);
-    }
-    const rpm::Snapshot rs = rpm::read();
-    if (rs.rejected_pulses) {
-      snprintf(buf, sizeof(buf), "Відкинуто %lu імпульсів RPM як завади (ближче %lu мкс один до одного).",
-               static_cast<unsigned long>(rs.rejected_pulses), static_cast<unsigned long>(RPM_MIN_PULSE_GAP_US));
-      item("warn", buf);
-    }
-    if (!g19::present()) item("warn", "ЦАП MCP4725 (вихід G19) не знайдено — тест виходу недоступний.");
-    if (flash::autoFormatted())
-      item("muted", "Пам'ять для логів була порожня і відформатована автоматично при цьому старті.");
+    });
     if (n) out.print("</div>");
   }
 
@@ -495,6 +501,14 @@ void loop() {
 
 bool running() { return g_started; }
 bool autoOff() { return g_wifi_off; }
+
+bool hasProblems() {
+  bool any = false;
+  forEachProblem([&](const char* cls, const char*) {
+    if (cls[0] != 'm') any = true;   // "muted" — довідка, не помилка
+  });
+  return any;
+}
 
 const char* apIp() {
   static char buf[16];
