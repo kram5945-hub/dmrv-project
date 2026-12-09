@@ -50,7 +50,7 @@ void printHelp() {
       "#   list            збережені файли\n"
       "#   del N | delall  видалити файл N / усі закриті файли\n"
       "#   format YES      відформатувати flash (стирає ВСІ логи; лише якщо пам'ять пошкоджена)\n"
-      "#   dac MV | dac off  стендовий тест виходу G19 (MCP4725; НЕ підключати до ЕБУ)\n"
+      "#   dac MV | dac off  стендовий тест виходу G19 (MCP4725); off — безпечні 0,35 В\n"
       "# Веб: підключіться до Wi-Fi DMRV-logger і відкрийте http://192.168.4.1/"));
 }
 
@@ -176,7 +176,8 @@ void handleCommand(char* line) {
     if (!DAC_TEST_ENABLED) { Serial.println("# тест DAC вимкнений у config.h"); return; }
     if (!g19::present()) { Serial.println("# MCP4725 не знайдено (адреси 0x60/0x62)"); return; }
     if (arg && !strcmp(arg, "off")) {
-      Serial.println(g19::off() ? "# вихід G19 вимкнено (500 кОм на масу)" : "# помилка I2C");
+      if (g19::toSafe()) Serial.printf("# вихід G19: безпечні %u мВ\n", G19_SAFE_MV);
+      else Serial.println("# помилка I2C");
       return;
     }
     if (!parseUint(arg, 0, MCP4725_VREF_MV, v)) {
@@ -209,8 +210,8 @@ void pollSerial() {
 }  // namespace
 
 void setup() {
-  // Насамперед шина I²C і вихід G19 у режим вимкнення (до цього MCP4725 видає
-  // значення зі своєї EEPROM — перемичка JP2 до стенду розімкнена).
+  // Насамперед шина I²C і безпечна напруга на виході G19 (до цього MCP4725 видає
+  // значення зі своєї EEPROM — прошивка записує туди те саме безпечне значення).
   Wire.begin(static_cast<int>(PIN_I2C_SDA), static_cast<int>(PIN_I2C_SCL), I2C_CLOCK_HZ);
   Wire.setTimeOut(5);
   const bool dac_ok = g19::begin(Wire);
@@ -218,7 +219,9 @@ void setup() {
   Serial.begin(SERIAL_BAUD);
   delay(300);
   Serial.printf("\n# DMRV logger %s\n", FW_VERSION);
-  if (dac_ok) Serial.printf("# MCP4725 (вихід G19) знайдено: 0x%02X, вихід вимкнено\n", g19::address());
+  if (dac_ok)
+    Serial.printf("# MCP4725 (вихід G19) знайдено: 0x%02X, безпечні %u мВ%s\n", g19::address(), G19_SAFE_MV,
+                  g19::eepromUpdated() ? " (EEPROM оновлено)" : "");
   else Serial.println("# MCP4725 (вихід G19) не знайдено — тест DAC недоступний; на збір даних не впливає");
 
   g_ads_ok = g_ads.begin(Wire, ADS1115_ADDR);
