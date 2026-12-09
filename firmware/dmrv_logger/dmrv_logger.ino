@@ -23,6 +23,7 @@
 #include "g19_output.h"
 #include "capture_control.h"
 #include "web_server.h"
+#include "status_led.h"
 
 namespace {
 
@@ -210,6 +211,7 @@ void pollSerial() {
 }  // namespace
 
 void setup() {
+  status_led::begin();
   // Насамперед шина I²C і безпечна напруга на виході G19 (до цього MCP4725 видає
   // значення зі своєї EEPROM — прошивка записує туди те саме безпечне значення).
   Wire.begin(static_cast<int>(PIN_I2C_SDA), static_cast<int>(PIN_I2C_SCL), I2C_CLOCK_HZ);
@@ -260,6 +262,10 @@ void setup() {
 void loop() {
   pollSerial();
   web::loop();
+  // Помилки, через які запис не йде (ті самі, що червоні у вебі).
+  const bool led_err = !g_ads_ok || !flash::mounted() ||
+      (capture::allowed() && !capture::active() && !capture::userPaused());
+  status_led::update(web::running(), led_err);
 
   if (g_live && millis() - g_last_live >= LIVE_INTERVAL_MS) {
     g_last_live = millis();
