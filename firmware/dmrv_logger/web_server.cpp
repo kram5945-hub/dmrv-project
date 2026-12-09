@@ -63,6 +63,49 @@ void forEachProblem(F item) {
 }
 
 // ---------------------------------------------------------------------------
+// Графік: останні TREND_LEN точок у RAM, одна точка кожні TREND_STEP_MS (з loop(),
+// із останнього вимірювання; задачу збору не зачіпає). Напруги — у мВ на вході датчика.
+// ---------------------------------------------------------------------------
+struct TrendPt {
+  uint32_t t_ms;
+  uint16_t rpm;
+  uint16_t map_mv;
+  uint16_t ref_mv;
+  uint16_t out_mv;
+};
+constexpr uint16_t TREND_NA = 0xFFFF;   // немає значення (помилка каналу, ЦАП не знайдено)
+TrendPt g_trend[TREND_LEN];
+uint16_t g_trend_head = 0;
+uint16_t g_trend_count = 0;
+uint32_t g_trend_last_ms = 0;
+
+uint16_t toMv(float v) {
+  if (v <= 0.0f) return 0;
+  const float mv = v * 1000.0f + 0.5f;
+  return mv > 65534.0f ? 65534 : static_cast<uint16_t>(mv);
+}
+
+void trendTick() {
+  const uint32_t now = millis();
+  if (now - g_trend_last_ms < TREND_STEP_MS) return;
+  g_trend_last_ms = now;
+  Sample s;
+  if (!sampler::latest(s)) return;
+  const CaptureFixedMeta m = currentFixedMeta();
+  const float k = m.ads_fsr_v / 32768.0f;
+  TrendPt p;
+  p.t_ms = now;
+  const float r = rpm::periodToRpm(s.rpm_period_us, m.rpm_pulses_per_rev);
+  p.rpm = r > 65534.0f ? 65534 : static_cast<uint16_t>(r + 0.5f);
+  p.map_mv = (s.flags & FLAG_MAP_ADC_ERR) ? TREND_NA : toMv(s.map_adc * k * m.map_divider_ratio);
+  p.ref_mv = (s.flags & FLAG_REF_ADC_ERR) ? TREND_NA : toMv(s.ref_adc * k * m.ref_divider_ratio);
+  p.out_mv = g19::present() ? g19::lastMillivolts() : TREND_NA;   // задане значення, не виміряне
+  g_trend[g_trend_head] = p;
+  g_trend_head = (g_trend_head + 1) % TREND_LEN;
+  if (g_trend_count < TREND_LEN) g_trend_count++;
+}
+
+// ---------------------------------------------------------------------------
 // Print-адаптер: буферизує байти і відправляє їх шматками через chunked HTTP,
 // щоб не тримати весь CSV/HTML у пам'яті одразу.
 // ---------------------------------------------------------------------------
@@ -159,7 +202,10 @@ const char PAGE_CSS[] =
     "border:1px solid var(--line);border-radius:8px;padding:9px;font-size:15px}"
     "form .btn{grid-column:1/-1}"
     ".warn{color:var(--warn)}.bad{color:var(--bad)}"
-    "footer{margin:24px 4px 8px;line-height:1.5}";
+    "footer{margin:24px 4px 8px;line-height:1.5}"
+    "#tc{width:100%;height:240px;display:block}"
+    "label.lg{display:inline-flex;align-items:center;gap:6px;margin:0 14px 6px 0;font-size:13px;color:var(--text)}"
+    "label.lg i{width:16px;height:3px;border-radius:2px;display:inline-block}label.lg input{margin:0}";
 
 void handleRoot() {
   ChunkedPrint out(server);
@@ -231,6 +277,49 @@ void handleRoot() {
       "}).catch(()=>{document.getElementById('l_err').textContent='Немає зв’язку з платою';});}"
       "u();setInterval(u,1000);"
       "</script>");
+
+  // --- Графік: оберти, вхід ДМРВ, вихід G19, ДАД (останні TREND_LEN × TREND_STEP_MS) ---
+  out.printf("<h2>Графік · останні %lu с</h2><div class=card><div id=tl></div><canvas id=tc></canvas>"
+             "<p class=muted style='margin:8px 0 0'>Ліва шкала — вольти (вхід ДМРВ, ДАД, вихід G19), права — оберти. "
+             "Вихід G19 — задане значення ЦАП, не виміряне. Точка кожні %lu мс.</p></div>",
+             static_cast<unsigned long>(TREND_LEN * TREND_STEP_MS / 1000),
+             static_cast<unsigned long>(TREND_STEP_MS));
+  out.print(R"JS(<script>(()=>{
+const C=document.getElementById('tc'),X=C.getContext('2d'),L=document.getElementById('tl');
+const S=[{k:1,n:'Оберти',c:'#3b82f6',r:1},{k:3,n:'Вхід ДМРВ',c:'#f59e0b'},
+{k:4,n:'Вихід G19',c:'#22c55e',d:1},{k:2,n:'ДАД (MAP)',c:'#a855f7'}];
+let P=[],last=0,step=100,W=60000;
+S.forEach(s=>{const b=document.createElement('label');b.className='lg';
+b.innerHTML='<input type=checkbox checked><i style="background:'+s.c+'"></i>'+s.n;
+b.firstChild.onchange=e=>{s.off=!e.target.checked;draw();};L.appendChild(b);});
+function draw(){
+const dpr=window.devicePixelRatio||1,w=C.clientWidth,h=C.clientHeight;
+if(C.width!==Math.round(w*dpr)||C.height!==Math.round(h*dpr)){C.width=Math.round(w*dpr);C.height=Math.round(h*dpr);}
+X.setTransform(dpr,0,0,dpr,0,0);X.clearRect(0,0,w,h);
+const cs=getComputedStyle(document.documentElement);
+const mu=cs.getPropertyValue('--muted').trim()||'#888',ln=cs.getPropertyValue('--line').trim()||'#333';
+const l=34,r=44,t=8,b=20,pw=w-l-r,ph=h-t-b;if(pw<10)return;
+const now=P.length?P[P.length-1][0]:0;
+let rmax=1000;P.forEach(p=>{if(p[1]>rmax)rmax=p[1];});rmax=Math.ceil(rmax/1000)*1000;
+const vmax=5;X.font='11px system-ui,sans-serif';X.lineWidth=1;X.setLineDash([]);
+for(let v=0;v<=vmax;v++){const y=t+ph-v/vmax*ph;X.strokeStyle=ln;X.beginPath();X.moveTo(l,y);X.lineTo(l+pw,y);X.stroke();
+X.fillStyle=mu;X.textAlign='right';X.fillText(v+' В',l-4,y+4);X.textAlign='left';X.fillText(Math.round(rmax*v/vmax),l+pw+4,y+4);}
+X.textAlign='center';const ws=W/1000;
+for(let s=0;s<=ws;s+=ws/6){const x=l+pw-s/ws*pw;X.fillText(s?'−'+Math.round(s)+' с':'0',x,h-4);}
+S.forEach(s=>{if(s.off)return;X.strokeStyle=s.c;X.lineWidth=1.6;X.setLineDash(s.d?[5,3]:[]);X.beginPath();
+let pen=false,pt=0;
+P.forEach(p=>{const v=p[s.k],x=l+pw-(now-p[0])/W*pw;
+if(v===null||x<l){pen=false;return;}
+if(pen&&p[0]-pt>3*step)pen=false;
+const y=s.r?t+ph-Math.min(v,rmax)/rmax*ph:t+ph-Math.min(v/1000,vmax)/vmax*ph;
+if(pen)X.lineTo(x,y);else X.moveTo(x,y);pen=true;pt=p[0];});
+X.stroke();});X.setLineDash([]);}
+function poll(){fetch('/trend?since='+last).then(r=>r.json()).then(d=>{
+step=d.step;W=d.win;if(d.now<last){P=[];last=0;}
+if(d.p.length){P=P.concat(d.p);last=P[P.length-1][0];}
+while(P.length&&P[0][0]<last-W)P.shift();draw();}).catch(()=>{});}
+poll();setInterval(poll,1000);window.addEventListener('resize',draw);
+})();</script>)JS");
 
   // --- Логування ---
   out.print("<h2>Логування</h2><div class=card>");
@@ -376,6 +465,38 @@ void handleLive() {
   server.send(200, "application/json; charset=utf-8", json);
 }
 
+// Точки графіка, новіші за ?since=<t_ms>, у JSON: {"now","step","win","p":[[t,rpm,map,ref,out],...]}.
+// Напруги в мВ; null — немає значення. Клієнт кожну секунду забирає лише нові точки.
+void printMv(Print& out, uint16_t v) {
+  if (v == TREND_NA) out.print("null");
+  else out.print(v);
+}
+
+void handleTrend() {
+  const uint32_t since = static_cast<uint32_t>(strtoul(server.arg("since").c_str(), nullptr, 10));
+  server.sendHeader("Cache-Control", "no-store");
+  beginChunked("application/json");
+  ChunkedPrint out(server);
+  out.printf("{\"now\":%lu,\"step\":%lu,\"win\":%lu,\"p\":[",
+             static_cast<unsigned long>(millis()), static_cast<unsigned long>(TREND_STEP_MS),
+             static_cast<unsigned long>(TREND_LEN * TREND_STEP_MS));
+  const uint16_t count = g_trend_count;
+  const uint16_t start = (g_trend_head + TREND_LEN - count) % TREND_LEN;
+  bool first = true;
+  for (uint16_t i = 0; i < count; i++) {
+    const TrendPt& p = g_trend[(start + i) % TREND_LEN];
+    if (p.t_ms <= since) continue;
+    if (!first) out.print(',');
+    first = false;
+    out.printf("[%lu,%u,", static_cast<unsigned long>(p.t_ms), p.rpm);
+    printMv(out, p.map_mv); out.print(',');
+    printMv(out, p.ref_mv); out.print(',');
+    printMv(out, p.out_mv); out.print(']');
+  }
+  out.print("]}");
+  out.finish();
+}
+
 // --- Оновлення прошивки (OTA через завантаження файлу) ---
 // Записується в другий слот прошивки; поточна прошивка не чіпається, доки новий образ
 // не записаний і не перевірений повністю. При будь-якій помилці стара прошивка лишається,
@@ -466,6 +587,7 @@ void begin() {
   server.on("/", handleRoot);
   server.on("/dl", handleDownload);
   server.on("/live", handleLive);
+  server.on("/trend", handleTrend);
   server.on("/start", handleStart);
   server.on("/stop", handleStop);
   server.on("/del", handleDelete);
@@ -480,6 +602,7 @@ void begin() {
 void loop() {
   if (!g_started) return;
   server.handleClient();
+  trendTick();
 
   // Автовимкнення точки доступу, якщо ніхто не підключений WIFI_IDLE_OFF_MS поспіль.
   if (WIFI_IDLE_OFF_MS == 0) return;
