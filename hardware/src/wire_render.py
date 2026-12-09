@@ -135,16 +135,17 @@ def board(ax, mirror, top):
         for (a, b) in segs:
             ax.plot([X(a[0]), X(b[0])], [a[1], b[1]], color=NETCOL[net], lw=4.5 if not top else 1.5,
                     alpha=1 if not top else 0.35, solid_capstyle='round', zorder=5)
-    # перемички зверху
-    for (net, (a, b)), k in JNUM.items():
-        ax.plot([X(a[0]), X(b[0])], [a[1], b[1]], color=NETCOL[net], lw=3 if top else 1.4,
-                ls='-' if top else (0, (2, 2)), zorder=7, alpha=1 if top else 0.7)
-        if top:
+    # ізольовані перемички — ЗНИЗУ, поверх доріжок (зверху лише деталі й гнізда)
+    if not top:
+        for (net, (a, b)), k in JNUM.items():
+            ax.plot([X(a[0]), X(b[0])], [a[1], b[1]], color='white', lw=7.5, zorder=6.8, solid_capstyle='round')
+            ax.plot([X(a[0]), X(b[0])], [a[1], b[1]], color=NETCOL[net], lw=3.2, zorder=6.9,
+                    ls=(0, (4, 1.6)), dash_capstyle='round')
             mx, my = (X(a[0]) + X(b[0])) / 2, (a[1] + b[1]) / 2
-            ax.text(mx, my, f'П{k}', ha='center', va='center', fontsize=7.5, weight='bold', zorder=9,
+            ax.text(mx, my, f'П{k}', ha='center', va='center', fontsize=8, weight='bold', zorder=11,
                     bbox=dict(boxstyle='round,pad=0.15', fc='#ffff99', ec='black', lw=0.8))
-        for p in (a, b):
-            ax.add_patch(Circle((X(p[0]), p[1]), 0.22, fc='white', ec=NETCOL[net], lw=1.6, zorder=8))
+            for p in (a, b):
+                ax.add_patch(Circle((X(p[0]), p[1]), 0.24, fc='white', ec=NETCOL[net], lw=1.8, zorder=7))
     # виводи
     for ref, kind in parts.items():
         for pn, p in pos[ref].items():
@@ -189,17 +190,17 @@ A4 = (8.27, 11.69)
 with PdfPages(f'{OUTBASE}.pdf') as pdf:
     for top in (True, False):
         fig = plt.figure(figsize=A4)
-        ax = fig.add_axes([0.03, 0.06, 0.94, 0.86])
+        ax = fig.add_axes([0.03, 0.06, 0.94, 0.845])
         ax.set_anchor('N')
         board(ax, mirror=not top, top=top)
         t = ('ВИГЛЯД З БОКУ ДЕТАЛЕЙ (зверху)' if top else 'ВИГЛЯД ЗНИЗУ — ДОРІЖКИ (дзеркально!)')
         fig.text(0.5, 0.975, f'ДМРВ — макетка PY-10×10, дротяні доріжки, {VER} (схема v0.16) — {t}',
                  ha='center', va='top', fontsize=10.5, weight='bold')
-        sub = ('Деталі, виводи, жовті «П» — ізольовані перемички зверху. Доріжки знизу показані блідо.' if top else
-               'Знизу: голий луджений дріт 0,5–0,6 мм по рядах отворів, паяти до кожного 2–3-го отвору. '
+        sub = ('Зверху — лише деталі й гнізда модулів. Доріжки й ізольовані перемички «П» — знизу (показані блідо).' if top else
+               'Голий луджений дріт 0,5–0,6 мм по рядах отворів (паяти до кожного 2–3-го отвору); «П» — ізольований дріт поверх доріжок.\n'
                'Стовпці йдуть справа наліво!')
         fig.text(0.5, 0.952, sub + f'\nКоординати як на макетці: рядок — літера, стовпець — число. '
-                 f'Доріжок {len(SEGNUM)}, перемичок зверху {len(JNUM)}.', ha='center', va='top', fontsize=8.5)
+                 f'Доріжок {len(SEGNUM)}, ізольованих перемичок знизу {len(JNUM)}.', ha='center', va='top', fontsize=8.5)
         # легенда кіл
         hs = [plt.Line2D([0], [0], color=NETCOL[n], lw=4, label=NETNAME[n]) for n in NETS]
         fig.legend(handles=hs, loc='lower center', ncol=4, fontsize=7.5, frameon=False, bbox_to_anchor=(0.5, 0.0))
@@ -208,7 +209,7 @@ with PdfPages(f'{OUTBASE}.pdf') as pdf:
         plt.close(fig)
     # таблиці
     fig = plt.figure(figsize=A4)
-    fig.text(0.05, 0.97, f'Доріжки (знизу) і перемички (зверху), {VER}', fontsize=13, weight='bold', va='top')
+    fig.text(0.05, 0.97, f'Доріжки й ізольовані перемички (усе знизу), {VER}', fontsize=13, weight='bold', va='top')
     y = 0.935
     col = 0
     xs = (0.05, 0.53)
@@ -225,7 +226,7 @@ with PdfPages(f'{OUTBASE}.pdf') as pdf:
             fig.text(xs[col] + 0.01, y, f'{k:3d}.  {hole(a):>4} — {hole(b):<4}', fontsize=9, family='DejaVu Sans Mono')
             y -= 0.018
         for k, (a, b) in js:
-            fig.text(xs[col] + 0.01, y, f'П{k:<2}.  {hole(a):>4} — {hole(b):<4} (зверху, ізольований)',
+            fig.text(xs[col] + 0.01, y, f'П{k:<2}.  {hole(a):>4} — {hole(b):<4} (знизу, ізольований дріт)',
                      fontsize=9, family='DejaVu Sans Mono', weight='bold')
             y -= 0.018
         y -= 0.006
@@ -254,7 +255,7 @@ with PdfPages(f'{OUTBASE}.pdf') as pdf:
         fig.text(0.07, y, f'{lab:<22} {hole(pos[k]["1"])}', fontsize=10, family='DejaVu Sans Mono')
         y -= 0.021
     y -= 0.02
-    for line in ['Порядок: доріжки знизу → резистори, діод → гнізда модулів → перемички зверху → модулі.',
+    for line in ['Порядок: резистори, діод, тумблер, гнізда модулів → доріжки знизу → ізольовані перемички «П» знизу → модулі в гнізда.',
                  'Між доріжками різних кіл завжди є вільний отвір — після паяння продзвонити сусідні доріжки.',
                  'SA1: 1 — ДМРВ → ЕБУ (байпас); середнє — ЕБУ від\'єднано; 3 — ЦАП → ЕБУ (лише після стенду).',
                  'Перемикати SA1 лише при заглушеному двигуні. F1 0,5 А — на дроті +12 В.',

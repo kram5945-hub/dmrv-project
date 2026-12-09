@@ -56,12 +56,12 @@ def valid(pl):
 def evaluate(pl, orders):
     best = None
     for o in orders:
-        r = route(pl, o)
+        r = route_adapt(pl, o, passes=3)
         if r is None:
             return None
         s = score(r)
         if best is None or s < best[0]:
-            best = (s, o, r)
+            best = (s, r['order'], r)
     return best
 
 

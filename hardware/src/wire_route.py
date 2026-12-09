@@ -2,6 +2,7 @@
 Правило: між доріжками різних кіл — щонайменше один вільний отвір (не сусідні по горизонталі/вертикалі).
 Де розвести не вдається — ізольована перемичка зверху (стрибок по прямій)."""
 import heapq
+import math
 import json
 import os
 import random
@@ -60,6 +61,9 @@ NETS = {
 
 DIRS = [(1, 0), (-1, 0), (0, 1), (0, -1)]
 JUMP_MIN, JUMP_MAX, JUMP_COST, BEND = 2, 7, 40, 2
+ESC_PEN = 0
+# Перемички — ізольований дріт ЗНИЗУ (поверх доріжок): зверху лише деталі й гнізда.
+JUMP_BOTTOM = True
 
 
 def positions(place):
@@ -103,6 +107,14 @@ def route(place, order, rnd=None):
         if not (0 <= p[0] < NC and 0 <= p[1] < NR):
             return None
     pinset = set(owner)
+    undermod = set()
+    for ref_, k_ in parts.items():
+        if k_ in ('ESP', 'ADS', 'MCP', 'U'):
+            bb = bodies[ref_]
+            for x_ in range(int(math.floor(bb[0])), int(math.ceil(bb[2])) + 1):
+                for y_ in range(int(math.floor(bb[1])), int(math.ceil(bb[3])) + 1):
+                    if bb[0] - 0.3 < x_ < bb[2] + 0.3 and bb[1] - 0.3 < y_ < bb[3] + 0.3:
+                        undermod.add((x_, y_))
 
     def ok(c, net):
         if not (0 <= c[0] < NC and 0 <= c[1] < NR):
@@ -118,11 +130,25 @@ def route(place, order, rnd=None):
                 return False
         return True
 
+    # штраф за займання виходів ще не розведених чужих виводів (щоб не замуровувати їх)
+    esc = {}
+    for net_, pl_ in NETS.items():
+        for (r_, p_) in pl_:
+            p = pos[r_][p_]
+            for d in DIRS:
+                e = (p[0] + d[0], p[1] + d[1])
+                if e in owner:
+                    continue
+                for c2 in [e] + [(e[0] + dd[0], e[1] + dd[1]) for dd in DIRS]:
+                    esc.setdefault(c2, set()).add(net_)
+    routed = set()
+    failed_nets = []
     traces = {n: [] for n in NETS}   # (a, b) суміжні клітинки — дріт знизу
     jumps = {n: [] for n in NETS}    # (a, b) — ізольована перемичка зверху
     fails = 0
     total = 0
     for net in order:
+        routed_mark = routed.add
         terms = [pos[r_][p_] for (r_, p_) in NETS[net]]
         tree = {terms[0]}
         rest = set(terms[1:]) - tree
@@ -149,9 +175,11 @@ def route(place, order, rnd=None):
                         if not ok(n_, net):
                             continue
                         if L > 1 and any((c[0] + d[0] * k, c[1] + d[1] * k) in pinset for k in range(1, L)):
-                            break   # перемичка зверху не може йти над виводами/гніздами
+                            break   # ізольована перемичка знизу не лягає на пайки чужих виводів
                         if L == 1:
                             cost = 1 + (BEND if nd != di and c not in tree else 0)
+                            if n_ in esc and any(m != net and m not in routed for m in esc[n_]):
+                                cost += ESC_PEN
                         else:
                             if c not in tree and owner.get(c) != net and False:
                                 pass
@@ -166,6 +194,7 @@ def route(place, order, rnd=None):
                             heapq.heappush(pq, (ng + h, ng, n_, nd, None))
             if not found:
                 fails += 1
+                failed_nets.append(net)
                 rest.pop()
                 continue
             # відновити шлях
@@ -188,8 +217,27 @@ def route(place, order, rnd=None):
                 tree.add(b)
             rest.discard(found[0])
             tree.add(found[0])
+        routed.add(net)
     nj = sum(len(v) for v in jumps.values())
-    return dict(fails=fails, jumps=nj, length=total, traces=traces, jumpers=jumps, pos=pos, bodies=bodies)
+    return dict(fails=fails, jumps=nj, length=total, traces=traces, jumpers=jumps, pos=pos, bodies=bodies,
+                failed=failed_nets, order=list(order))
+
+
+def route_adapt(place, order, passes=6):
+    """Повторна розводка: кола, що не розвелися, переносяться на початок черги."""
+    best = None
+    order = list(order)
+    for _ in range(passes):
+        r = route(place, order)
+        if r is None:
+            return None
+        if best is None or score(r) < score(best):
+            best = r
+        if not r['failed']:
+            break
+        f = [n for n in order if n in set(r['failed'])]
+        order = f + [n for n in order if n not in set(r['failed'])]
+    return best
 
 
 def score(r):
@@ -204,7 +252,7 @@ if __name__ == '__main__':
     base = sorted(nets, key=lambda n: -len(NETS[n]))
     for t in range(tries):
         order = base[:] if t == 0 else random.sample(nets, len(nets))
-        r = route(PLACE, order)
+        r = route_adapt(PLACE, order)
         if r is None:
             print('placement invalid')
             break
@@ -212,6 +260,7 @@ if __name__ == '__main__':
             best = (r, order)
             print(t, 'fails', r['fails'], 'jumps', r['jumps'], 'len', r['length'], flush=True)
     r, order = best
+    order = r['order']
     out = os.environ.get('OUT', '/tmp/wr_best.json')
     json.dump(dict(place={k: list(v) for k, v in PLACE.items()}, order=order,
                    fails=r['fails'], jumps=r['jumps'], length=r['length']), open(out, 'w'), ensure_ascii=False)
