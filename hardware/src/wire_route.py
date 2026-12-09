@@ -11,6 +11,13 @@ exec(open('/home/claude/layout_opt4.py').read().split('# ---------- початк
      .replace("NC, NR = int(os.environ.get('NC', 18)), int(os.environ.get('NR', 24))", 'NC, NR = int(os.environ.get("WNC", 34)), int(os.environ.get("WNR", 32))'))
 
 FP['PAD'] = dict(pins={'1': (0, 0)}, body=(-0.4, -0.4, 0.4, 0.4))
+# DC-DC U1: модуль на MP1584EN (HW-133A~F), вид зверху: вхід ліворуч, вихід праворуч, «−» угорі, «+» унизу;
+# кожен контакт — 2 отвори (внутрішньо з'єднані), контакти розставлено по сітці 2,54 мм (перевірено фото на макетці)
+FP['U'] = dict(pins={'IN-': (0, 0), 'IN-2': (0, 1), 'IN+': (0, 6), 'IN+2': (0, 5),
+                     'OUT-': (8, 0), 'OUT-2': (8, 1), 'OUT+': (8, 6), 'OUT+2': (8, 5)},
+               body=(-0.45, -0.45, 8.45, 6.45))
+TWIN = {('U1', 'IN-2'): ('U1', 'IN-'), ('U1', 'IN+2'): ('U1', 'IN+'),
+        ('U1', 'OUT-2'): ('U1', 'OUT-'), ('U1', 'OUT+2'): ('U1', 'OUT+')}
 PADS = {  # зовнішні дроти: окремі отвори-контакти на лівому краю
     'P12': ('+12 В (через F1)', 1), 'PGE': ('Маса датчиків ЕБУ', 4), 'PM5': ('MAP: +5 В', 6),
     'PMS': ('MAP: сигнал', 8), 'PMG': ('MAP: маса', 10), 'PDM': ('ДМРВ: сигнал', 16),
@@ -90,6 +97,8 @@ def route(place, order, rnd=None):
     for net, pl in NETS.items():
         for (r_, p_) in pl:
             owner[pos[r_][p_]] = net
+    for (r_, p_), main in TWIN.items():
+        owner[pos[r_][p_]] = owner[pos[main[0]][main[1]]]
     for p in owner:
         if not (0 <= p[0] < NC and 0 <= p[1] < NR):
             return None

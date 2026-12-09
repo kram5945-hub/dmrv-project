@@ -36,7 +36,7 @@ with schemdraw.Drawing(show=False) as d:
     d.config(bgcolor='white', margin=1.5)
 
     d += elm.Label().at((-16, 40)).label(
-        'ДМРВ — повна схема підключення, v1.6 (за схемою v0.15)', fontsize=16.1, halign='left')
+        'ДМРВ — повна схема підключення, v1.7 (за схемою v0.16)', fontsize=16.1, halign='left')
 
     # ---------- Живлення ----------
     conn(d, (0, 36.5), 'X1:3  маса датчиків ЕБУ')
@@ -52,7 +52,7 @@ with schemdraw.Drawing(show=False) as d:
                 size=(6.0, 3.0), pinfontsize=11).anchor('VIN')
     d += u1
     c = u1.center
-    d += elm.Label().at((c[0], c[1] + 1.9)).label('U1  DC-DC 12–15 → 5 В, ≥1 А', fontsize=10.9, valign='bottom')
+    d += elm.Label().at((c[0], c[1] + 1.9)).label('U1  DC-DC MP1584EN (HW-133A), 5,0 В', fontsize=10.9, valign='bottom')
     gnd(d, u1.GND)
 
     vl = elm.Line().at(u1.VOUT).right().length(3.0)
@@ -197,6 +197,6 @@ with schemdraw.Drawing(show=False) as d:
     conn(d, la.end, 'X1:6  → вхід G19 ЕБУ', side='right')
 
     for ext in ('svg', 'pdf'):
-        d.save(f'/home/claude/out/DMRV wiring v1.6 print.{ext}')
-    d.save('/home/claude/out/DMRV wiring v1.6 print.png', dpi=110)
+        d.save(f'/home/claude/out/DMRV wiring v1.7 print.{ext}')
+    d.save('/home/claude/out/DMRV wiring v1.7 print.png', dpi=110)
 print('ok')

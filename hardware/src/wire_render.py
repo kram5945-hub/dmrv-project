@@ -80,7 +80,7 @@ def merge(segs):
 
 
 SEGS = {n: merge(v) for n, v in res['traces'].items()}
-used_pins = {pos[r_][p_] for pl in NETS.values() for (r_, p_) in pl}
+used_pins = {pos[r_][p_] for pl in NETS.values() for (r_, p_) in pl} | {pos[r_][p_] for (r_, p_) in TWIN}
 num = 0
 SEGNUM = {}
 for net in NETS:
@@ -121,7 +121,7 @@ def board(ax, mirror, top):
             ax.add_patch(Rectangle((x0, bb[1]), x1 - x0, bb[3] - bb[1], fc='none', ec='#999999', lw=0.8,
                                    ls=(0, (3, 2)), zorder=2))
         cx, cy = (x0 + x1) / 2, (bb[1] + bb[3]) / 2
-        name = {'ESP': 'A1 ESP32 DevKit V1 (30)', 'ADS': 'A2 ADS1115', 'MCP': 'A3 MCP4725', 'U': 'U1 DC-DC 12→5',
+        name = {'ESP': 'A1 ESP32 DevKit V1 (30)', 'ADS': 'A2 ADS1115', 'MCP': 'A3 MCP4725', 'U': 'U1 MP1584 → 5,0 В',
                 'SW': 'SA1'}.get(kind, LABEL.get(ref, ref))
         vert = (bb[3] - bb[1]) > (bb[2] - bb[0]) and kind in ('R', 'D', 'SW')
         if kind == 'ESP':
@@ -162,7 +162,7 @@ def board(ax, mirror, top):
                 dx = 0.42 if (inner != mirror) else -0.42
                 ax.text(X(p[0]) + dx, p[1], ESPN[pn], ha='left' if dx > 0 else 'right', va='center', fontsize=7.5,
                         weight='bold', zorder=9, bbox=dict(fc='white', ec='none', pad=0.2, alpha=0.85))
-            elif kind in ('ADS', 'MCP', 'U', 'SW') and on:
+            elif kind in ('ADS', 'MCP', 'U', 'SW') and on and not pn.endswith('2') or (kind == 'MCP' and pn == 'GND2'):
                 ax.text(X(p[0]) + (-0.4 if not mirror else 0.4), p[1] - 0.05, pn.replace('GND2', 'GND'),
                         ha='right' if not mirror else 'left', va='center', fontsize=6.5, zorder=9,
                         weight='bold', bbox=dict(fc='white', ec='none', pad=0.2, alpha=0.8))
@@ -193,7 +193,7 @@ with PdfPages(f'{OUTBASE}.pdf') as pdf:
         ax.set_anchor('N')
         board(ax, mirror=not top, top=top)
         t = ('ВИГЛЯД З БОКУ ДЕТАЛЕЙ (зверху)' if top else 'ВИГЛЯД ЗНИЗУ — ДОРІЖКИ (дзеркально!)')
-        fig.text(0.5, 0.975, f'ДМРВ — макетка PY-10×10, дротяні доріжки, {VER} (схема v0.15) — {t}',
+        fig.text(0.5, 0.975, f'ДМРВ — макетка PY-10×10, дротяні доріжки, {VER} (схема v0.16) — {t}',
                  ha='center', va='top', fontsize=10.5, weight='bold')
         sub = ('Деталі, виводи, жовті «П» — ізольовані перемички зверху. Доріжки знизу показані блідо.' if top else
                'Знизу: голий луджений дріт 0,5–0,6 мм по рядах отворів, паяти до кожного 2–3-го отвору. '

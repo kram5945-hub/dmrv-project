@@ -51,11 +51,11 @@ def build(src_pdf, png, pages, out_pdf, landscape=True, max_scale=1.4):
     w.write(out_pdf)
 
 
-# Принципова схема v0.15 — по 1–2 розділи на сторінку
-build(f'{OUT}/DMRV schema v0.15.pdf', f'{OUT}/DMRV schema v0.15.png', [
+# Принципова схема v0.16 — по 1–2 розділи на сторінку
+build(f'{OUT}/DMRV schema v0.16.pdf', f'{OUT}/DMRV schema v0.16.png', [
     [(0.0, 0.02, 0.45, 0.25), (0.0, 0.34, 0.45, 0.59)],      # 1 Живлення, 4 MAP
     [(0.0, 0.60, 0.45, 0.76), (0.0, 0.77, 0.56, 0.97)],      # 5 ДМРВ, 6 RPM
     [(0.50, 0.02, 1.0, 0.19), (0.58, 0.27, 1.0, 0.51)],      # 2 Контролер, 3 АЦП
     [(0.58, 0.59, 1.0, 0.82), (0.58, 0.82, 1.0, 0.93)],      # 7 Вихід G19 + SA1, примітки
-], f'{OUT}/DMRV schema v0.15 A4.pdf')
+], f'{OUT}/DMRV schema v0.16 A4.pdf')
 

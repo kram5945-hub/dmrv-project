@@ -49,7 +49,7 @@ with schemdraw.Drawing(show=False) as d:
                       elm.IcPin(name='VOUT', side='right')],
                 size=(3.4, 2.0)).anchor('VIN')
     d += u1
-    ic_title(d, u1, 2.0, 'U1  DC-DC\n12–15 В → 5 В, ≥1 А')
+    ic_title(d, u1, 2.0, 'U1  DC-DC MP1584EN\n(модуль HW-133A), вихід 5,0 В')
     gnd(d, u1.GND)
     d += elm.Line().at(u1.VOUT).right().length(1.2)
     dc_out = d.here
@@ -236,10 +236,11 @@ with schemdraw.Drawing(show=False) as d:
         '3. Усі маси — одна точка: маса датчиків ЕБУ (X1:3), не кузов.\n'
         '4. D21 = GPIO21 (SDA), D22 = GPIO22 (SCL), D34 = GPIO34 (RPM) — збігаються з config.h прошивки.\n    +5V — на вивід VIN. DAC ESP32 (GPIO25) не використовується.\n'
         '5. G42 до схеми не підключається; його штатна проводка не змінюється. JP2 замінено тумблером SA1.\n'
-        '6. Схема попередня; на стенді й на автомобілі не перевірена.',
+        '6. U1 — регульований модуль: ДО підключення плати виставити підстроювальним резистором 5,0 В на виході\n    (без навантаження, від 12 В) і перевірити мультиметром.\n'
+        '7. Схема попередня; на стенді й на автомобілі не перевірена.',
         halign='left', fontsize=10)
 
     for ext in ('svg', 'pdf'):
-        d.save(f'/home/claude/out/DMRV schema v0.15.{ext}')
-    d.save('/home/claude/out/DMRV schema v0.15.png', dpi=110)
+        d.save(f'/home/claude/out/DMRV schema v0.16.{ext}')
+    d.save('/home/claude/out/DMRV schema v0.16.png', dpi=110)
 print('ok')
