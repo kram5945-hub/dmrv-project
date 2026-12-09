@@ -1,0 +1,15 @@
+# Дані вимірювань і логи — зберігаються окремо, не в Git
+*.csv
+*.bin
+logs/
+data/
+
+# Збірки Arduino / PlatformIO
+build/
+.pio/
+*.elf
+*.hex
+
+# Системні файли
+.DS_Store
+Thumbs.db

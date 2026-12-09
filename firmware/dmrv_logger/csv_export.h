@@ -1,0 +1,16 @@
+// csv_export.h — перетворення сирих записів у CSV.
+#pragma once
+#include <Arduino.h>
+#include "sample_store.h"
+
+namespace csv {
+
+// Службові рядки починаються з '#': у pandas читати з comment='#'.
+void printBegin(Print& out, const CaptureFixedMeta& m, const CaptureStats& st, const char* source);
+void printRow(Print& out, const CaptureFixedMeta& m, const Sample& s);
+void printEnd(Print& out, uint32_t rows);
+
+// Короткий рядок для режиму live (не CSV).
+void printLive(Print& out, const CaptureFixedMeta& m, const Sample& s);
+
+}  // namespace csv

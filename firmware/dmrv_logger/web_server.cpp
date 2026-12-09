@@ -1,0 +1,668 @@
+#include "web_server.h"
+#include "config.h"
+#include "sampler.h"
+#include "sample_store.h"
+#include "flash_store.h"
+#include "csv_export.h"
+#include "capture_control.h"
+#include "rpm_counter.h"
+#include "g19_output.h"
+
+#include <WiFi.h>
+#include <WebServer.h>
+#include <Update.h>
+
+namespace web {
+namespace {
+
+WebServer server(WEB_PORT);
+bool g_started = false;
+bool g_wifi_off = false;          // вимкнено автоматично через відсутність підключень
+uint32_t g_last_client_ms = 0;    // коли востаннє був підключений хоч один клієнт
+uint32_t g_last_check_ms = 0;
+
+// Статус ADS1115/flash передається один раз із setup() через setStatusRefs().
+bool g_ads_ok_ref = false;
+bool g_flash_ok_ref = false;
+
+// Перелік помилок і попереджень — спільний для блоку на сторінці та синього світлодіода.
+// cls: "bad" — запис не йде; "warn" — попередження; "muted" — довідка (не помилка).
+template <typename F>
+void forEachProblem(F item) {
+  char buf[192];
+  if (!g_ads_ok_ref)
+    item("bad", "ADS1115 не відповідає: запис заблоковано до перезапуску. Перевірте живлення, SDA/SCL.");
+  if (!flash::mounted()) item("bad", "Пам'ять для логів недоступна — див. кнопку форматування вище.");
+  if (capture::allowed() && flash::mounted() && !capture::active() && !capture::userPaused())
+    item("bad", "Запис не йде: не вдалося відкрити файл логу (бракує місця?).");
+  if (capture::droppedTotal()) {
+    snprintf(buf, sizeof(buf), "Відкинуто %lu записів: черга запису переповнилась (flash не встигає).",
+             static_cast<unsigned long>(capture::droppedTotal()));
+    item("warn", buf);
+  }
+  if (capture::active() && capture::currentFileOverruns()) {
+    snprintf(buf, sizeof(buf), "У поточному файлі %lu запізнень циклу (найдовше вимірювання %lu мкс).",
+             static_cast<unsigned long>(capture::currentFileOverruns()),
+             static_cast<unsigned long>(capture::currentFileMaxCycleUs()));
+    item("warn", buf);
+  }
+  if (capture::active() && capture::currentFileAdsErrors()) {
+    snprintf(buf, sizeof(buf), "У поточному файлі %lu помилок читання ADS1115.",
+             static_cast<unsigned long>(capture::currentFileAdsErrors()));
+    item("warn", buf);
+  }
+  const rpm::Snapshot rs = rpm::read();
+  if (rs.rejected_pulses) {
+    snprintf(buf, sizeof(buf), "Відкинуто %lu імпульсів RPM як завади (ближче %lu мкс один до одного).",
+             static_cast<unsigned long>(rs.rejected_pulses), static_cast<unsigned long>(RPM_MIN_PULSE_GAP_US));
+    item("warn", buf);
+  }
+  if (!g19::present()) item("warn", "ЦАП MCP4725 (вихід G19) не знайдено — тест виходу недоступний.");
+  if (flash::autoFormatted())
+    item("muted", "Пам'ять для логів була порожня і відформатована автоматично при цьому старті.");
+}
+
+// ---------------------------------------------------------------------------
+// Графік: останні TREND_LEN точок у RAM, одна точка кожні TREND_STEP_MS (з loop(),
+// із останнього вимірювання; задачу збору не зачіпає). Напруги — у мВ на вході датчика.
+// ---------------------------------------------------------------------------
+struct TrendPt {
+  uint32_t t_ms;
+  uint16_t rpm;
+  uint16_t map_mv;
+  uint16_t ref_mv;
+  uint16_t out_mv;
+};
+constexpr uint16_t TREND_NA = 0xFFFF;   // немає значення (помилка каналу, ЦАП не знайдено)
+TrendPt g_trend[TREND_LEN];
+uint16_t g_trend_head = 0;
+uint16_t g_trend_count = 0;
+uint32_t g_trend_last_ms = 0;
+
+uint16_t toMv(float v) {
+  if (v <= 0.0f) return 0;
+  const float mv = v * 1000.0f + 0.5f;
+  return mv > 65534.0f ? 65534 : static_cast<uint16_t>(mv);
+}
+
+void trendTick() {
+  const uint32_t now = millis();
+  if (now - g_trend_last_ms < TREND_STEP_MS) return;
+  g_trend_last_ms = now;
+  Sample s;
+  if (!sampler::latest(s)) return;
+  const CaptureFixedMeta m = currentFixedMeta();
+  const float k = m.ads_fsr_v / 32768.0f;
+  TrendPt p;
+  p.t_ms = now;
+  const float r = rpm::periodToRpm(s.rpm_period_us, m.rpm_pulses_per_rev);
+  p.rpm = r > 65534.0f ? 65534 : static_cast<uint16_t>(r + 0.5f);
+  p.map_mv = (s.flags & FLAG_MAP_ADC_ERR) ? TREND_NA : toMv(s.map_adc * k * m.map_divider_ratio);
+  p.ref_mv = (s.flags & FLAG_REF_ADC_ERR) ? TREND_NA : toMv(s.ref_adc * k * m.ref_divider_ratio);
+  p.out_mv = g19::present() ? g19::lastMillivolts() : TREND_NA;   // задане значення, не виміряне
+  g_trend[g_trend_head] = p;
+  g_trend_head = (g_trend_head + 1) % TREND_LEN;
+  if (g_trend_count < TREND_LEN) g_trend_count++;
+}
+
+// ---------------------------------------------------------------------------
+// Print-адаптер: буферизує байти і відправляє їх шматками через chunked HTTP,
+// щоб не тримати весь CSV/HTML у пам'яті одразу.
+// ---------------------------------------------------------------------------
+class ChunkedPrint : public Print {
+public:
+  explicit ChunkedPrint(WebServer& s) : server_(s) {}
+
+  size_t write(uint8_t c) override {
+    buf_[len_++] = c;
+    if (len_ >= sizeof(buf_)) flush();
+    return 1;
+  }
+  size_t write(const uint8_t* data, size_t size) override {
+    size_t done = 0;
+    while (done < size) {
+      const size_t room = sizeof(buf_) - len_;
+      const size_t take = (size - done < room) ? size - done : room;
+      memcpy(buf_ + len_, data + done, take);
+      len_ += take;
+      done += take;
+      if (len_ >= sizeof(buf_)) flush();
+    }
+    return size;
+  }
+  void finish() {
+    flush();
+    server_.sendContent("");   // порожній чанк = кінець відповіді
+  }
+
+private:
+  void flush() {
+    if (len_) {
+      server_.sendContent(reinterpret_cast<const char*>(buf_), len_);
+      len_ = 0;
+    }
+  }
+  WebServer& server_;
+  uint8_t buf_[512];
+  size_t len_ = 0;
+};
+
+void beginChunked(const char* contentType) {
+  server.setContentLength(CONTENT_LENGTH_UNKNOWN);
+  server.send(200, contentType, "");
+}
+
+// Стилі сторінки. Лише вбудований CSS: телефон підключений до точки доступу плати
+// і не має інтернету, тож зовнішні шрифти/бібліотеки не завантажаться.
+const char PAGE_CSS[] =
+    ":root{--bg:#0f1115;--card:#181b22;--line:#262a33;--text:#e8eaf0;--muted:#8a90a0;"
+    "--accent:#3b82f6;--ok:#22c55e;--warn:#f59e0b;--bad:#ef4444}"
+    "@media(prefers-color-scheme:light){:root{--bg:#f3f4f7;--card:#fff;--line:#e3e5ea;"
+    "--text:#14161b;--muted:#6b7180}}"
+    "*{box-sizing:border-box}"
+    "body{font-family:-apple-system,system-ui,'Segoe UI',Roboto,Arial,sans-serif;background:var(--bg);"
+    "color:var(--text);margin:0 auto;padding:16px;max-width:560px;font-variant-numeric:tabular-nums}"
+    "header{display:flex;align-items:center;justify-content:space-between;margin:4px 0 16px}"
+    "h1{font-size:20px;margin:0}h1 small{font-size:12px;color:var(--muted);font-weight:400;margin-left:6px}"
+    "h2{font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:22px 4px 8px}"
+    ".card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}"
+    ".pill{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;"
+    "font-size:13px;font-weight:600}"
+    ".pill:before{content:'';width:8px;height:8px;border-radius:50%;background:currentColor}"
+    ".pill.ok{color:var(--ok);background:rgba(34,197,94,.13)}"
+    ".pill.warn{color:var(--warn);background:rgba(245,158,11,.14)}"
+    ".pill.bad{color:var(--bad);background:rgba(239,68,68,.14)}"
+    ".chips{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}"
+    ".bar{height:6px;background:var(--line);border-radius:3px;overflow:hidden;margin-top:6px}"
+    ".bar i{display:block;height:100%;background:var(--accent)}"
+    ".tiles{display:grid;grid-template-columns:1fr 1fr;gap:10px}"
+    ".tile{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}"
+    ".tile .k{font-size:12px;color:var(--muted)}"
+    ".tile .v{font-size:26px;font-weight:650;margin-top:4px;white-space:nowrap}"
+    ".tile.big{grid-column:1/-1}.tile.big .v{font-size:40px}"
+    ".row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;"
+    "font-size:15px;border-bottom:1px solid var(--line)}"
+    ".row:last-child{border-bottom:0}"
+    ".muted{color:var(--muted);font-size:13px}"
+    ".btn{display:inline-block;background:var(--accent);color:#fff;text-decoration:none;border:0;"
+    "padding:10px 16px;border-radius:10px;font-size:15px;font-weight:600;cursor:pointer;text-align:center}"
+    ".btn.full{display:block;width:100%;margin-top:12px}"
+    ".btn.danger{background:var(--bad)}"
+    ".btn.ghost{background:transparent;color:var(--bad);border:1px solid var(--line);padding:8px 12px}"
+    ".btn.sm{padding:8px 14px;font-size:14px}"
+    ".file{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;"
+    "border-bottom:1px solid var(--line)}"
+    ".file:last-child{border-bottom:0}"
+    ".file b{font-size:16px}.file .acts{display:flex;gap:8px}"
+    ".tag{font-size:11px;font-weight:600;padding:2px 7px;border-radius:6px;margin-left:6px;"
+    "color:var(--warn);background:rgba(245,158,11,.14)}"
+    "form{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}"
+    "label{font-size:12px;color:var(--muted)}"
+    "input[type=number]{width:100%;margin-top:4px;background:var(--bg);color:var(--text);"
+    "border:1px solid var(--line);border-radius:8px;padding:9px;font-size:15px}"
+    "form .btn{grid-column:1/-1}"
+    ".warn{color:var(--warn)}.bad{color:var(--bad)}"
+    "footer{margin:24px 4px 8px;line-height:1.5}"
+    "#tc{width:100%;height:240px;display:block}"
+    "label.lg{display:inline-flex;align-items:center;gap:6px;margin:0 14px 6px 0;font-size:13px;color:var(--text)}"
+    "label.lg i{width:16px;height:3px;border-radius:2px;display:inline-block}label.lg input{margin:0}";
+
+void handleRoot() {
+  ChunkedPrint out(server);
+  beginChunked("text/html; charset=utf-8");
+
+  // Стан логування — у шапці, щоб було видно одразу.
+  const char* pill_cls = capture::active() ? "ok" : (!capture::allowed() ? "bad" : "warn");
+  const char* pill_txt = capture::active() ? "Запис" : (!capture::allowed() ? "Заблоковано" : "Пауза");
+
+  out.printf(
+      "<!doctype html><html><head><meta charset=utf-8>"
+      "<meta name=viewport content='width=device-width,initial-scale=1'>"
+      "<title>ДМРВ logger</title><style>%s</style></head><body>"
+      "<header><h1>ДМРВ logger<small>v%s</small></h1><span class='pill %s'>%s</span></header>",
+      PAGE_CSS, FW_VERSION, pill_cls, pill_txt);
+
+  // --- Стан системи ---
+  const size_t total = flash::totalBytes();
+  const size_t free_b = flash::freeBytes();
+  const unsigned used_pct = total ? static_cast<unsigned>((total - free_b) * 100 / total) : 0;
+  out.printf(
+      "<div class=chips><span class='pill %s'>ADS1115 %s</span><span class='pill %s'>Flash %s</span></div>"
+      "<div class=card><div class=row style='border:0;padding:0'><span>Пам'ять для логів</span>"
+      "<span class=muted>вільно %u з %u КБ</span></div>"
+      "<div class=bar><i style='width:%u%%'></i></div></div>",
+      g_ads_ok_ref ? "ok" : "bad", g_ads_ok_ref ? "OK" : "немає",
+      flash::mounted() ? "ok" : "bad", flash::mounted() ? "OK" : "помилка",
+      static_cast<unsigned>(free_b / 1024), static_cast<unsigned>(total / 1024), used_pct);
+
+  // Пам'ять для логів пошкоджена (порожня нова плата форматується сама при старті).
+  if (!flash::mounted()) {
+    out.print(
+        "<div class=card style='margin-top:10px'><p class=bad style='margin:0 0 10px'>Пам'ять для логів "
+        "пошкоджена. Автоматично не форматується, щоб не стерти логи, які ще можна відновити.</p>"
+        "<form action=/format method=post style='display:block;margin:0' "
+        "onsubmit=\"return confirm('Відформатувати пам\\'ять? Усі логи буде стерто.')\">"
+        "<input class='btn danger full' style='margin-top:0' type=submit value='Відформатувати пам&#39;ять'>"
+        "</form></div>");
+  }
+
+  // --- Помилки й попередження: усе, що раніше було видно лише в Serial ---
+  {
+    int n = 0;
+    forEachProblem([&](const char* cls, const char* text) {
+      if (!n) out.print("<h2>Помилки й попередження</h2><div class=card>");
+      out.printf("<div class=row><span class=%s>%s</span></div>", cls, text);
+      n++;
+    });
+    if (n) out.print("</div>");
+  }
+
+  // --- Поточні значення (оновлюються з /live раз на секунду) ---
+  out.printf(
+      "<h2>Наживо</h2><div class=tiles>"
+      "<div class='tile big'><div class=k>RPM · %.0f імп/об</div><div class=v id=l_rpm>—</div></div>"
+      "<div class=tile><div class=k>MAP</div><div class=v id=l_map>—</div></div>"
+      "<div class=tile><div class=k>ДМРВ</div><div class=v id=l_ref>—</div></div>"
+      "<div class=tile><div class=k>Частота імпульсів</div><div class=v id=l_hz>—</div></div>"
+      "<div class=tile><div class=k>Стан</div><div class=v style='font-size:15px;white-space:normal'>"
+      "<span class='pill ok' id=l_flags>—</span></div></div>"
+      "</div><div class=muted id=l_err style='margin:8px 4px'></div>",
+      RPM_PULSES_PER_REV);
+  out.print(
+      "<script>"
+      "function u(){fetch('/live').then(r=>r.json()).then(d=>{"
+      "for(const k in d){const e=document.getElementById('l_'+k);if(e)e.textContent=d[k];}"
+      "document.getElementById('l_flags').className='pill '+(d.flags==='OK'?'ok':'warn');"
+      "document.getElementById('l_err').textContent='';"
+      "}).catch(()=>{document.getElementById('l_err').textContent='Немає зв’язку з платою';});}"
+      "u();setInterval(u,1000);"
+      "</script>");
+
+  // --- Графік: оберти, вхід ДМРВ, вихід G19, ДАД (останні TREND_LEN × TREND_STEP_MS) ---
+  out.printf("<h2>Графік · останні %lu с</h2><div class=card><div id=tl></div><canvas id=tc></canvas>"
+             "<p class=muted style='margin:8px 0 0'>Ліва шкала — вольти (вхід ДМРВ, ДАД, вихід G19), права — оберти. "
+             "Вихід G19 — задане значення ЦАП, не виміряне. Точка кожні %lu мс.</p></div>",
+             static_cast<unsigned long>(TREND_LEN * TREND_STEP_MS / 1000),
+             static_cast<unsigned long>(TREND_STEP_MS));
+  out.print(R"JS(<script>(()=>{
+const C=document.getElementById('tc'),X=C.getContext('2d'),L=document.getElementById('tl');
+const S=[{k:1,n:'Оберти',c:'#3b82f6',r:1},{k:3,n:'Вхід ДМРВ',c:'#f59e0b'},
+{k:4,n:'Вихід G19',c:'#22c55e',d:1},{k:2,n:'ДАД (MAP)',c:'#a855f7'}];
+let P=[],last=0,step=100,W=60000;
+S.forEach(s=>{const b=document.createElement('label');b.className='lg';
+b.innerHTML='<input type=checkbox checked><i style="background:'+s.c+'"></i>'+s.n;
+b.firstChild.onchange=e=>{s.off=!e.target.checked;draw();};L.appendChild(b);});
+function draw(){
+const dpr=window.devicePixelRatio||1,w=C.clientWidth,h=C.clientHeight;
+if(C.width!==Math.round(w*dpr)||C.height!==Math.round(h*dpr)){C.width=Math.round(w*dpr);C.height=Math.round(h*dpr);}
+X.setTransform(dpr,0,0,dpr,0,0);X.clearRect(0,0,w,h);
+const cs=getComputedStyle(document.documentElement);
+const mu=cs.getPropertyValue('--muted').trim()||'#888',ln=cs.getPropertyValue('--line').trim()||'#333';
+const l=34,r=44,t=8,b=20,pw=w-l-r,ph=h-t-b;if(pw<10)return;
+const now=P.length?P[P.length-1][0]:0;
+let rmax=1000;P.forEach(p=>{if(p[1]>rmax)rmax=p[1];});rmax=Math.ceil(rmax/1000)*1000;
+const vmax=5;X.font='11px system-ui,sans-serif';X.lineWidth=1;X.setLineDash([]);
+for(let v=0;v<=vmax;v++){const y=t+ph-v/vmax*ph;X.strokeStyle=ln;X.beginPath();X.moveTo(l,y);X.lineTo(l+pw,y);X.stroke();
+X.fillStyle=mu;X.textAlign='right';X.fillText(v+' В',l-4,y+4);X.textAlign='left';X.fillText(Math.round(rmax*v/vmax),l+pw+4,y+4);}
+X.textAlign='center';const ws=W/1000;
+for(let s=0;s<=ws;s+=ws/6){const x=l+pw-s/ws*pw;X.fillText(s?'−'+Math.round(s)+' с':'0',x,h-4);}
+S.forEach(s=>{if(s.off)return;X.strokeStyle=s.c;X.lineWidth=1.6;X.setLineDash(s.d?[5,3]:[]);X.beginPath();
+let pen=false,pt=0;
+P.forEach(p=>{const v=p[s.k],x=l+pw-(now-p[0])/W*pw;
+if(v===null||x<l){pen=false;return;}
+if(pen&&p[0]-pt>3*step)pen=false;
+const y=s.r?t+ph-Math.min(v,rmax)/rmax*ph:t+ph-Math.min(v/1000,vmax)/vmax*ph;
+if(pen)X.lineTo(x,y);else X.moveTo(x,y);pen=true;pt=p[0];});
+X.stroke();});X.setLineDash([]);}
+function poll(){fetch('/trend?since='+last).then(r=>r.json()).then(d=>{
+step=d.step;W=d.win;if(d.now<last){P=[];last=0;}
+if(d.p.length){P=P.concat(d.p);last=P[P.length-1][0];}
+while(P.length&&P[0][0]<last-W)P.shift();draw();}).catch(()=>{});}
+poll();setInterval(poll,1000);window.addEventListener('resize',draw);
+})();</script>)JS");
+
+  // --- Логування ---
+  out.print("<h2>Логування</h2><div class=card>");
+  if (capture::active()) {
+    out.printf(
+        "<div class=row><span>Файл</span><b>#%u</b></div>"
+        "<div class=row><span>У файлі</span><span>%lu записів · %.0f с</span></div>"
+        "<div class=row><span>Період</span><span>%u мс · %.0f Гц</span></div>"
+        "<div class=row><span>Mode</span><span>%u</span></div>"
+        "<a class='btn danger full' href=/stop>Пауза</a>"
+        "<p class=muted style='margin:10px 0 0'>Поточний файл можна завантажити після паузи. "
+        "Новий файл відкривається кожні %lu с.</p>",
+        capture::currentFileIndex(), static_cast<unsigned long>(capture::currentFileRecords()),
+        capture::currentFileElapsedMs() / 1000.0f, sampler::periodMs(), 1000.0f / sampler::periodMs(),
+        sampler::mode(), static_cast<unsigned long>(CAPTURE_FILE_DURATION_MS / 1000));
+  } else if (!capture::allowed()) {
+    out.print("<p class=bad style='margin:0'>Запис заблоковано: ADS1115 не ініціалізувався при старті. "
+              "Перевірте підключення і перезапустіть плату.</p>");
+  } else {
+    out.printf(
+        "<span class=muted>Логування на паузі</span>"
+        "<form action=/start method=get>"
+        "<label>Період, мс<input name=period value=%u min=%u max=%u type=number></label>"
+        "<label>Mode<input name=mode value=%u min=0 max=255 type=number></label>"
+        "<input class=btn type=submit value='Продовжити запис'></form>",
+        sampler::periodMs(), MIN_PERIOD_MS, MAX_PERIOD_MS, sampler::mode());
+  }
+  out.print("</div>");
+
+  // --- Закриті файли у flash, новіші зверху ---
+  out.print("<h2>Збережені записи</h2><div class=card style='padding:4px 14px'>");
+  const uint16_t last = flash::lastIndex();
+  const uint16_t open_idx = flash::currentOpenIndex();
+  bool any = false;
+  for (uint16_t i = last; i >= 1; --i) {
+    if (i == open_idx) continue;
+    flash::Reader r;
+    if (!r.open(i)) continue;
+    const CaptureStats st = r.stats();
+    r.close();
+    any = true;
+    const float seconds = st.duration_ms / 1000.0f;
+    const char* tag = !st.stats_known                    ? "<span class=tag>обірвано</span>"
+                      : (st.overruns || st.ads_errors) ? "<span class=tag>є помилки</span>"
+                                                         : "";
+    out.printf(
+        "<div class=file><div><b>#%u</b>%s<div class=muted>%lu записів · %.0f с</div></div>"
+        "<div class=acts><a class='btn sm' href='/dl?i=%u'>CSV</a>"
+        "<a class='btn ghost' href='/del?i=%u' onclick=\"return confirm('Видалити файл %u?')\">✕</a></div>"
+        "</div>",
+        i, tag, static_cast<unsigned long>(st.count), seconds, i, i, i);
+  }
+  if (!any) out.print("<p class=muted style='margin:10px 0'>Немає закритих файлів</p>");
+  out.print("</div>");
+  if (any)
+    out.print("<a class='btn ghost full' href=/delall onclick=\"return confirm('Видалити всі закриті файли?')\">"
+              "Видалити всі файли</a>");
+
+  // --- Оновлення прошивки файлом .bin ---
+  out.print(
+      "<h2>Оновлення прошивки</h2><div class=card>"
+      "<p class=muted style='margin:0 0 10px'>Лише при заглушеному двигуні. Логування стане на паузу, "
+      "<b>перед прошивкою всі логи буде видалено</b>, після оновлення плата перезапуститься. "
+      "Файл: Arduino IDE → Скетч → Експортувати скомпільований бінарний файл → "
+      "<b>dmrv_logger.ino.bin</b> (не merged/bootloader).</p>"
+      "<input type=file id=fw accept='.bin' style='width:100%;margin-bottom:10px'>"
+      "<button class='btn full' style='margin-top:0' onclick='upd()'>Оновити прошивку</button>"
+      "<div class=muted id=fwst style='margin-top:8px'></div></div>"
+      "<script>"
+      "function upd(){const f=document.getElementById('fw').files[0],s=document.getElementById('fwst');"
+      "if(!f){s.textContent='Оберіть файл .bin';return;}"
+      "if(!confirm('Оновити прошивку файлом '+f.name+'? Перед прошивкою всі логи буде ВИДАЛЕНО. Двигун має бути заглушений.'))return;"
+      "const d=new FormData();d.append('fw',f);const x=new XMLHttpRequest();"
+      "x.upload.onprogress=e=>{if(e.lengthComputable)s.textContent='Завантаження '+Math.round(e.loaded*100/e.total)+'%';};"
+      "x.onload=()=>{s.textContent=x.responseText;if(x.status==200)setTimeout(()=>location.reload(),15000);};"
+      "x.onerror=()=>{s.textContent='Зв’язок обірвався. Якщо плата перезапускається — оновіть сторінку за 15 с';};"
+      "x.open('POST','/update');x.send(d);s.textContent='Завантаження 0%';}"
+      "</script>");
+
+  out.printf("<footer class=muted>Коли бракує місця, найстаріші файли видаляються автоматично.<br>"
+             "Wi-Fi %s · %s</footer></body></html>",
+             AP_SSID, apIp());
+  out.finish();
+}
+
+void handleDownload() {
+  if (!server.hasArg("i")) { server.send(400, "text/plain", "missing ?i="); return; }
+  const uint16_t idx = static_cast<uint16_t>(server.arg("i").toInt());
+  if (idx && idx == flash::currentOpenIndex()) {
+    server.send(409, "text/plain; charset=utf-8", "Файл ще пишеться. Натисніть Пауза, потім завантажте.");
+    return;
+  }
+  flash::Reader r;
+  if (!r.open(idx)) { server.send(404, "text/plain", "file not found"); return; }
+
+  char hdr[48];
+  snprintf(hdr, sizeof(hdr), "attachment; filename=dmrv_%03u.csv", idx);
+  server.sendHeader("Content-Disposition", hdr);
+  char src[16];
+  snprintf(src, sizeof(src), "flash:%u", idx);
+
+  ChunkedPrint out(server);
+  beginChunked("text/csv");
+  csv::printBegin(out, r.fixedMeta(), r.stats(), src);
+  Sample s;
+  uint32_t rows = 0;
+  while (r.next(s)) {
+    csv::printRow(out, r.fixedMeta(), s);
+    rows++;
+  }
+  csv::printEnd(out, rows);
+  out.finish();
+}
+
+// Останнє вимірювання у JSON для блоку «Наживо». Значення вже відформатовані як текст.
+void handleLive() {
+  Sample s;
+  if (!sampler::latest(s)) {
+    server.send(200, "application/json", "{\"flags\":\"ще немає вимірювань\"}");
+    return;
+  }
+  const CaptureFixedMeta m = currentFixedMeta();
+  const float k = m.ads_fsr_v / 32768.0f;
+
+  char map_txt[24] = "помилка";
+  char ref_txt[24] = "помилка";
+  if (!(s.flags & FLAG_MAP_ADC_ERR)) snprintf(map_txt, sizeof(map_txt), "%.3f В", s.map_adc * k * m.map_divider_ratio);
+  if (!(s.flags & FLAG_REF_ADC_ERR)) snprintf(ref_txt, sizeof(ref_txt), "%.3f В", s.ref_adc * k * m.ref_divider_ratio);
+
+  char flags_txt[96] = "";
+  if (s.flags & FLAG_MAP_ADC_ERR) strlcat(flags_txt, "MAP не читається; ", sizeof(flags_txt));
+  if (s.flags & FLAG_REF_ADC_ERR) strlcat(flags_txt, "ДМРВ не читається; ", sizeof(flags_txt));
+  if (s.flags & FLAG_RPM_NO_SIGNAL) strlcat(flags_txt, "немає імпульсів RPM; ", sizeof(flags_txt));
+  if (s.flags & FLAG_LATE_SAMPLE) strlcat(flags_txt, "запізнення циклу; ", sizeof(flags_txt));
+  if (!flags_txt[0]) strlcpy(flags_txt, "OK", sizeof(flags_txt));
+
+  char json[320];
+  snprintf(json, sizeof(json),
+           "{\"rpm\":\"%.0f\",\"hz\":\"%.1f Гц\",\"map\":\"%s\",\"ref\":\"%s\",\"flags\":\"%s\"}",
+           rpm::periodToRpm(s.rpm_period_us, m.rpm_pulses_per_rev), rpm::periodToHz(s.rpm_period_us),
+           map_txt, ref_txt, flags_txt);
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json; charset=utf-8", json);
+}
+
+// Точки графіка, новіші за ?since=<t_ms>, у JSON: {"now","step","win","p":[[t,rpm,map,ref,out],...]}.
+// Напруги в мВ; null — немає значення. Клієнт кожну секунду забирає лише нові точки.
+void printMv(Print& out, uint16_t v) {
+  if (v == TREND_NA) out.print("null");
+  else out.print(v);
+}
+
+void handleTrend() {
+  const uint32_t since = static_cast<uint32_t>(strtoul(server.arg("since").c_str(), nullptr, 10));
+  server.sendHeader("Cache-Control", "no-store");
+  beginChunked("application/json");
+  ChunkedPrint out(server);
+  out.printf("{\"now\":%lu,\"step\":%lu,\"win\":%lu,\"p\":[",
+             static_cast<unsigned long>(millis()), static_cast<unsigned long>(TREND_STEP_MS),
+             static_cast<unsigned long>(TREND_LEN * TREND_STEP_MS));
+  const uint16_t count = g_trend_count;
+  const uint16_t start = (g_trend_head + TREND_LEN - count) % TREND_LEN;
+  bool first = true;
+  for (uint16_t i = 0; i < count; i++) {
+    const TrendPt& p = g_trend[(start + i) % TREND_LEN];
+    if (p.t_ms <= since) continue;
+    if (!first) out.print(',');
+    first = false;
+    out.printf("[%lu,%u,", static_cast<unsigned long>(p.t_ms), p.rpm);
+    printMv(out, p.map_mv); out.print(',');
+    printMv(out, p.ref_mv); out.print(',');
+    printMv(out, p.out_mv); out.print(']');
+  }
+  out.print("]}");
+  out.finish();
+}
+
+// --- Оновлення прошивки (OTA через завантаження файлу) ---
+// Записується в другий слот прошивки; поточна прошивка не чіпається, доки новий образ
+// не записаний і не перевірений повністю. При будь-якій помилці стара прошивка лишається,
+// перезапуску немає, логування відновлюється.
+String g_update_err;
+bool g_update_resume = false;   // чи відновлювати логування, якщо оновлення не вдалося
+
+void handleUpdateUpload() {
+  HTTPUpload& up = server.upload();
+  if (up.status == UPLOAD_FILE_START) {
+    g_update_err = "";
+    g_update_resume = capture::active();
+    capture::stop(nullptr);   // штатно закрити поточний файл логу перед записом прошивки
+    // За вказівкою власника всі логи видаляються ПЕРЕД записом прошивки
+    // (і тоді, якщо оновлення потім не вдасться).
+    flash::removeAll();
+    if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) g_update_err = Update.errorString();
+  } else if (up.status == UPLOAD_FILE_WRITE) {
+    // Update сам перевіряє заголовок образу ESP32 і відхиляє не-прошивку.
+    if (g_update_err.isEmpty() && Update.write(up.buf, up.currentSize) != up.currentSize)
+      g_update_err = Update.errorString();
+  } else if (up.status == UPLOAD_FILE_END) {
+    if (g_update_err.isEmpty() && !Update.end(true)) g_update_err = Update.errorString();
+  } else if (up.status == UPLOAD_FILE_ABORTED) {
+    g_update_err = "завантаження перервано";
+  }
+}
+
+void handleUpdateDone() {
+  if (g_update_err.isEmpty() && !Update.isFinished()) g_update_err = "файл не отримано";
+  if (!g_update_err.isEmpty()) {
+    if (Update.isRunning()) Update.abort();
+    if (g_update_resume) capture::start(nullptr);
+    server.send(500, "text/plain; charset=utf-8",
+                "Помилка оновлення: " + g_update_err + ". Стара прошивка працює далі.");
+    return;
+  }
+  server.send(200, "text/plain; charset=utf-8", "Прошивку оновлено. Плата перезапускається…");
+  delay(500);   // дати відповіді дійти до телефона
+  ESP.restart();
+}
+
+void redirectHome() {
+  server.sendHeader("Location", "/");
+  server.send(303);
+}
+
+void handleStart() {
+  if (!capture::active()) {
+    if (server.hasArg("period")) sampler::setPeriodMs(static_cast<uint16_t>(server.arg("period").toInt()));
+    if (server.hasArg("mode")) sampler::setMode(static_cast<uint8_t>(server.arg("mode").toInt()));
+    capture::start(nullptr);
+  }
+  redirectHome();
+}
+
+void handleStop() {
+  capture::stop(nullptr);
+  redirectHome();
+}
+
+void handleDelete() {
+  if (server.hasArg("i")) flash::remove(static_cast<uint16_t>(server.arg("i").toInt()));
+  redirectHome();
+}
+
+// Явне форматування пошкодженої пам'яті з веб-сторінки (замість Serial "format YES").
+void handleFormat() {
+  if (!flash::mounted()) {
+    capture::stop(nullptr);
+    if (flash::format()) capture::start(nullptr);   // запис продовжиться, якщо ADS1115 у порядку
+  }
+  redirectHome();
+}
+
+void handleDeleteAll() {
+  flash::removeAll();
+  redirectHome();
+}
+
+}  // namespace
+
+bool g_routes = false;   // маршрути реєструються один раз; точка доступу може вмикатися знову
+
+void startAp() {
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP(AP_SSID, AP_PASSWORD);
+  if (!g_routes) {
+    server.on("/", handleRoot);
+    server.on("/dl", handleDownload);
+    server.on("/live", handleLive);
+    server.on("/trend", handleTrend);
+    server.on("/start", handleStart);
+    server.on("/stop", handleStop);
+    server.on("/del", handleDelete);
+    server.on("/delall", handleDeleteAll);
+    server.on("/format", HTTP_POST, handleFormat);
+    server.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
+    g_routes = true;
+  }
+  server.begin();
+  g_started = true;
+  g_wifi_off = false;
+  g_last_client_ms = millis();   // відлік автовимкнення — заново
+}
+
+void stopAp(bool automatic) {
+  server.stop();
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_OFF);
+  g_started = false;
+  g_wifi_off = automatic;
+}
+
+void begin() {
+  if (!WEB_ENABLED) return;
+  startAp();
+}
+
+bool setWifi(bool on) {
+  if (!WEB_ENABLED) return false;
+  if (on && !g_started) startAp();
+  else if (!on && g_started) stopAp(false);
+  return g_started;
+}
+
+void loop() {
+  if (!g_started) return;
+  server.handleClient();
+  trendTick();
+
+  // Автовимкнення точки доступу, якщо ніхто не підключений WIFI_IDLE_OFF_MS поспіль.
+  if (WIFI_IDLE_OFF_MS == 0) return;
+  const uint32_t now = millis();
+  if (now - g_last_check_ms < 1000) return;   // кількість клієнтів перевіряємо раз на секунду
+  g_last_check_ms = now;
+  if (WiFi.softAPgetStationNum() > 0) {
+    g_last_client_ms = now;
+  } else if (now - g_last_client_ms >= WIFI_IDLE_OFF_MS) {
+    stopAp(true);
+    Serial.printf("# Wi-Fi вимкнено: %lu хв без підключень. Увімкнути — кнопка BOOT або перезапуск\n",
+                  static_cast<unsigned long>(WIFI_IDLE_OFF_MS / 60000UL));
+  }
+}
+
+bool running() { return g_started; }
+bool autoOff() { return g_wifi_off; }
+
+bool hasProblems() {
+  bool any = false;
+  forEachProblem([&](const char* cls, const char*) {
+    if (cls[0] != 'm') any = true;   // "muted" — довідка, не помилка
+  });
+  return any;
+}
+
+const char* apIp() {
+  static char buf[16];
+  IPAddress ip = WiFi.softAPIP();
+  snprintf(buf, sizeof(buf), "%u.%u.%u.%u", ip[0], ip[1], ip[2], ip[3]);
+  return buf;
+}
+
+void setStatusRefs(bool ads_ok, bool flash_ok) {
+  g_ads_ok_ref = ads_ok;
+  g_flash_ok_ref = flash_ok;
+}
+
+}  // namespace web

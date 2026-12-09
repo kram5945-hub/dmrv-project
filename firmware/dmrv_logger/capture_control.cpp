@@ -1,0 +1,210 @@
+#include "capture_control.h"
+#include "config.h"
+#include "flash_store.h"
+
+// Дві задачі:
+//  - задача збору (sampler, ядро 1) викликає onSample(): лише кладе запис у чергу,
+//    ніколи не чекає на flash — період вимірювання не залежить від запису;
+//  - задача запису (writer, ядро 0, нижчий пріоритет) забирає записи з черги,
+//    складає пакети, пише у flash, робить ротацію файлів.
+// Стан файлу змінюють writer і loop() (start/stop з Serial або веб) — під м'ютексом.
+
+namespace capture {
+namespace {
+
+struct Item {
+  Sample s;
+  uint32_t measure_us;
+};
+
+SemaphoreHandle_t g_lock = nullptr;
+QueueHandle_t g_queue = nullptr;
+TaskHandle_t g_writer = nullptr;
+
+bool g_allowed = false;
+bool g_user_paused = false;   // логування зупинене командою stop / кнопкою «Пауза»
+volatile bool g_active = false;
+volatile uint16_t g_file_index = 0;
+uint32_t g_file_open_ms = 0;
+volatile uint32_t g_file_records = 0;
+uint32_t g_overruns = 0;
+uint32_t g_ads_errors = 0;
+volatile uint32_t g_max_cycle_us = 0;
+uint32_t g_last_flush_ms = 0;
+
+// Лише для задачі збору.
+bool g_drop_pending = false;
+uint32_t g_last_idle_ms = 0;
+volatile uint32_t g_dropped_total = 0;
+
+struct Lock {
+  Lock() { xSemaphoreTake(g_lock, portMAX_DELAY); }
+  ~Lock() { xSemaphoreGive(g_lock); }
+};
+
+void openNewFileLocked() {
+  batch::clear();
+  g_file_records = 0;
+  g_overruns = 0;
+  g_ads_errors = 0;
+  g_max_cycle_us = 0;
+  g_file_index = flash::openNewCapture(currentFixedMeta());
+  g_file_open_ms = millis();
+  g_last_flush_ms = g_file_open_ms;
+  g_active = g_file_index != 0;
+}
+
+void flushBatchLocked() {
+  if (batch::count()) {
+    // Якщо запис не вдався навіть після чистки місця — пакет втрачається,
+    // але збір триває: зависати через лог під час руху не можна.
+    flash::appendRecords(batch::data(), batch::count());
+    batch::clear();
+  }
+  flash::flushOpen();
+  g_last_flush_ms = millis();
+}
+
+void appendLocked(const Item& it) {
+  const Sample& s = it.s;
+  if (s.flags & FLAG_LATE_SAMPLE) g_overruns++;
+  if (s.flags & (FLAG_MAP_ADC_ERR | FLAG_REF_ADC_ERR)) g_ads_errors++;
+  if (it.measure_us > g_max_cycle_us) g_max_cycle_us = it.measure_us;
+
+  if (!batch::push(s)) {
+    flushBatchLocked();
+    batch::push(s);
+  }
+  g_file_records = g_file_records + 1;
+  if (batch::count() >= batch::CAPACITY) flushBatchLocked();
+}
+
+void closeFileLocked() {
+  flushBatchLocked();
+  CaptureStats st;
+  st.count = g_file_records;
+  st.overruns = g_overruns;
+  st.ads_errors = g_ads_errors;
+  st.max_cycle_us = g_max_cycle_us;
+  st.stats_known = true;
+  flash::closeCurrent(st);
+  g_file_index = 0;
+  g_active = false;
+}
+
+// Забрати з черги все, що вже є, у поточний файл (без очікування).
+void drainLocked() {
+  Item it;
+  while (xQueueReceive(g_queue, &it, 0) == pdTRUE) {
+    if (g_active) appendLocked(it);
+  }
+}
+
+void writerTask(void*) {
+  Item it;
+  for (;;) {
+    // Чекаємо запис не довше 100 мс, щоб скидання за часом і ротація працювали
+    // і тоді, коли записів мало (двигун не працює — 1 запис на секунду).
+    const bool got = xQueueReceive(g_queue, &it, pdMS_TO_TICKS(100)) == pdTRUE;
+    Lock l;
+    if (got && g_active) appendLocked(it);
+    if (got) drainLocked();
+    if (!g_active) continue;
+
+    const uint32_t now = millis();
+    if (now - g_last_flush_ms >= FORCE_FLUSH_INTERVAL_MS) flushBatchLocked();
+    if (now - g_file_open_ms >= CAPTURE_FILE_DURATION_MS) {
+      closeFileLocked();
+      openNewFileLocked();   // ротація: новий відрізок логу
+    }
+  }
+}
+
+}  // namespace
+
+bool begin(bool ads_ok) {
+  if (!g_lock) g_lock = xSemaphoreCreateMutex();
+  g_allowed = ads_ok;
+  if (!g_allowed) return false;
+  if (!g_queue) g_queue = xQueueCreate(CAPTURE_QUEUE_LEN, sizeof(Item));
+  if (!g_queue) {
+    g_allowed = false;   // без черги писати нікуди
+    return false;
+  }
+  if (!g_writer) xTaskCreatePinnedToCore(writerTask, "writer", 8192, nullptr, 3, &g_writer, 0);  // ядро 0: ядро 1 — збір
+  Lock l;
+  openNewFileLocked();
+  return g_active;
+}
+
+void onSample(const Sample& sample, uint32_t measure_us) {
+  if (!g_active || !g_queue) return;
+
+  // Двигун не працює (немає імпульсів RPM) — пишемо рідше.
+  const uint32_t now = millis();
+  if (sample.flags & FLAG_RPM_NO_SIGNAL) {
+    if (now - g_last_idle_ms < IDLE_LOG_INTERVAL_MS) return;
+    g_last_idle_ms = now;
+  } else {
+    g_last_idle_ms = now - IDLE_LOG_INTERVAL_MS;   // перший запис після зупинки двигуна — одразу
+  }
+
+  Item it{sample, measure_us};
+  if (g_drop_pending) it.s.flags |= FLAG_DROPPED_BEFORE;
+  if (xQueueSend(g_queue, &it, 0) == pdTRUE) {
+    g_drop_pending = false;
+  } else {
+    g_drop_pending = true;
+    g_dropped_total = g_dropped_total + 1;
+  }
+}
+
+bool allowed() { return g_allowed; }
+bool active() { return g_active; }
+
+bool start(Print* out) {
+  if (!g_lock) return false;
+  if (!g_allowed) {
+    if (out) out->println("# запис заблоковано: ADS1115 не ініціалізувався при старті");
+    return false;
+  }
+  Lock l;
+  if (g_active) {
+    if (out) out->println("# логування вже йде");
+    return false;
+  }
+  xQueueReset(g_queue);   // прибрати записи, що могли потрапити в чергу під час паузи
+  g_user_paused = false;
+  openNewFileLocked();
+  if (out) {
+    if (g_active) out->printf("# логування продовжено, файл %u\n", g_file_index);
+    else out->println("# не вдалося відкрити файл (flash?)");
+  }
+  return g_active;
+}
+
+void stop(Print* out) {
+  if (!g_lock) return;
+  Lock l;
+  g_user_paused = true;
+  if (!g_active) {
+    if (out) out->println("# логування вже на паузі");
+    return;
+  }
+  drainLocked();   // дописати все, що вже в черзі, у поточний файл
+  const uint16_t idx = g_file_index;
+  const uint32_t n = g_file_records;
+  closeFileLocked();
+  if (out) out->printf("# пауза: файл %u закрито, %lu записів\n", idx, static_cast<unsigned long>(n));
+}
+
+uint16_t currentFileIndex() { return g_file_index; }
+uint32_t currentFileRecords() { return g_file_records; }
+uint32_t currentFileElapsedMs() { return g_active ? millis() - g_file_open_ms : 0; }
+uint32_t currentFileMaxCycleUs() { return g_max_cycle_us; }
+uint32_t droppedTotal() { return g_dropped_total; }
+uint32_t currentFileOverruns() { return g_overruns; }
+uint32_t currentFileAdsErrors() { return g_ads_errors; }
+bool userPaused() { return g_user_paused; }
+
+}  // namespace capture
