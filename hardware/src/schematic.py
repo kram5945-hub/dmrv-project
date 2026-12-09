@@ -178,16 +178,16 @@ with schemdraw.Drawing(show=False) as d:
     # ===== 7. Вихід G19 (лише стенд) =====
     ox, oy = 27, -26
     header(d, (ox - 2, oy + 4.0), '7. Вихідний каскад G19 (ЛИШЕ СТЕНД)')
-    a3 = elm.Ic(pins=[elm.IcPin(name='VCC', side='left', slot='5/5'),
-                      elm.IcPin(name='GND', side='left', slot='4/5'),
+    a3 = elm.Ic(pins=[elm.IcPin(name='GND', side='left', slot='5/5'),
+                      elm.IcPin(name='VCC', side='left', slot='4/5'),
                       elm.IcPin(name='SDA', side='left', slot='3/5'),
                       elm.IcPin(name='SCL', side='left', slot='2/5'),
-                      elm.IcPin(name='A0', side='left', slot='1/5'),
+                      elm.IcPin(name='GND ', side='left', slot='1/5'),
                       elm.IcPin(name='OUT', side='right', slot='3/5')],
                 size=(3.6, 4.0)).anchor('center').at((ox + 3.0, oy))
     d += a3
     ic_title(d, a3, 4.0, 'A3  модуль MCP4725 (ЦАП 12 біт, I²C)')
-    for pin, n in [('VCC', '+5V'), ('SDA', 'SDA'), ('SCL', 'SCL'), ('A0', 'GND')]:
+    for pin, n in [('VCC', '+5V'), ('SDA', 'SDA'), ('SCL', 'SCL'), ('GND ', 'GND')]:
         d += elm.Line().at(a3[pin]).left().length(1.2)
         net(d, d.here, n, 'left')
     d += elm.Line().at(a3.GND).left().length(2.8)
@@ -197,8 +197,8 @@ with schemdraw.Drawing(show=False) as d:
     d += elm.Switch().right().label('JP2\nрозімкнено', loc='top')
     conn(d, d.here, 'X1:6  вихід G19 → ЕБУ', side='right')
     note(d, (ox - 2, oy - 3.6),
-         'A3 на спільній шині I²C з ADS1115. A0 → GND: адреса 0x60 (на модулях\n'
-         'з MCP4725A1 — 0x62); перевірити скануванням I²C. Конфлікту з ADS1115 (0x48) немає.\n'
+         'A3 на спільній шині I²C з ADS1115. Виводи — як на модулі: GND, VCC, SDA, SCL, GND, OUT.\n'
+         'Адреса — перемичкою ADDR на модулі (не замикати): 0x60, з MCP4725A1 — 0x62. Конфлікту з 0x48 немає.\n'
          'Живлення +5V: вихід 0–5 В — покриває 0,35–4,71 В ДМРВ.\n'
          'ОБОВ\'ЯЗКОВО: випаяти підтяжки SDA/SCL на модулі MCP4725 (інакше 5 В на GPIO ESP32).\n'
          'Рівень «1» I²C = 3,3 В < 0,7·VDD = 3,5 В — поза специфікацією; перевірити на стенді.\n'
@@ -214,12 +214,12 @@ with schemdraw.Drawing(show=False) as d:
         '2. Конденсаторів немає; єдиний діод — VD1 на вході RPM. Немає захисту від\n'
         '    переплутаної полярності живлення; фільтрацію шуму виконує прошивка.\n'
         '3. Усі маси — одна точка: маса датчиків ЕБУ (X1:3), не кузов.\n'
-        '4. GPIO21/22/34 звірити з конфігурацією прошивки. Вбудований DAC (GPIO25) не використовується.\n'
+        '4. GPIO21 (SDA), GPIO22 (SCL), GPIO34 (RPM) збігаються з config.h прошивки. DAC ESP32 (GPIO25) не використовується.\n'
         '5. G42 до схеми не підключається; його штатна проводка не змінюється.\n'
         '6. Схема попередня; на стенді й на автомобілі не перевірена.',
         halign='left', fontsize=10)
 
     for ext in ('svg', 'pdf'):
-        d.save(f'/home/claude/out/DMRV schema v0.12.{ext}')
-    d.save('/home/claude/out/DMRV schema v0.12.png', dpi=110)
+        d.save(f'/home/claude/out/DMRV schema v0.13.{ext}')
+    d.save('/home/claude/out/DMRV schema v0.13.png', dpi=110)
 print('ok')

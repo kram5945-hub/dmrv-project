@@ -36,7 +36,7 @@ with schemdraw.Drawing(show=False) as d:
     d.config(bgcolor='white', margin=1.5)
 
     d += elm.Label().at((-16, 40)).label(
-        'ДМРВ — повна схема підключення, v1.3 (за схемою v0.12)', fontsize=14, halign='left')
+        'ДМРВ — повна схема підключення, v1.4 (за схемою v0.13)', fontsize=14, halign='left')
 
     # ---------- Живлення ----------
     conn(d, (0, 36.5), 'X1:3  маса датчиків ЕБУ')
@@ -76,8 +76,10 @@ with schemdraw.Drawing(show=False) as d:
                        elm.IcPin(name='SCL', side='top', slot='3/3'),
                        elm.IcPin(name='A0', side='left', slot='3/4'),
                        elm.IcPin(name='A1', side='left', slot='2/4'),
-                       elm.IcPin(name='GND', side='bottom', slot='1/2'),
-                       elm.IcPin(name='ADDR', side='bottom', slot='2/2')],
+                       elm.IcPin(name='GND', side='bottom', slot='1/4'),
+                       elm.IcPin(name='ADDR', side='bottom', slot='2/4'),
+                       elm.IcPin(name='A2', side='bottom', slot='3/4'),
+                       elm.IcPin(name='A3', side='bottom', slot='4/4')],
                  size=(5.0, 6.0)).anchor('center').at((33, 10))
     d += ads
     title(d, ads, 5, 6, 'A2  ADS1115\n(адреса 0x48)')
@@ -96,11 +98,11 @@ with schemdraw.Drawing(show=False) as d:
                        elm.IcPin(name='SDA', side='top', slot='2/3'),
                        elm.IcPin(name='SCL', side='top', slot='3/3'),
                        elm.IcPin(name='GND', side='bottom', slot='1/2'),
-                       elm.IcPin(name='A0', side='bottom', slot='2/2'),
+                       elm.IcPin(name='GND ', side='bottom', slot='2/2'),
                        elm.IcPin(name='OUT', side='right')],
                  size=(5.0, 6.0)).anchor('center').at((62, 10))
     d += mcp
-    title(d, mcp, 5, 6, 'A3  MCP4725\n(адреса 0x60/0x62)')
+    title(d, mcp, 5, 6, 'A3  MCP4725 (виводи: GND,VCC,SDA,SCL,GND,OUT)\n(адреса 0x60/0x62 — перемичкою ADDR)')
 
     # підключення до шин
     up_to(d, ads.VDD, Y33)
@@ -113,7 +115,7 @@ with schemdraw.Drawing(show=False) as d:
     up_to(d, mcp.VCC, Y5)
     up_to(d, mcp.SDA, YSDA)
     up_to(d, mcp.SCL, YSCL)
-    for p in (ads.GND, ads.ADDR, esp.GND, mcp.GND, mcp.A0):
+    for p in (ads.GND, ads.ADDR, ads.A2, ads.A3, esp.GND, mcp.GND, mcp['GND ']):
         gnd(d, p)
 
     # ---------- Датчик MAP ----------
@@ -182,11 +184,11 @@ with schemdraw.Drawing(show=False) as d:
         '    інакше шина I²C підтягується до 5 В і пошкоджує ESP32. Рівень «1» 3,3 В нижче 0,7·VDD MCP4725 — перевірити на стенді.\n'
         '5. JP2 не замикати, доки вихід не перевірено на стенді. Коли JP2 замкнено, вихід безконтактного ДМРВ\n'
         '    від входу G19 ЕБУ від\'єднати — два джерела на одному вході неприпустимі.\n'
-        '6. GPIO21/22/34 звірити з конфігурацією прошивки. G42 до схеми не підключається.\n'
+        '6. GPIO21/22/34 збігаються з config.h прошивки. ALRT ADS1115 не підключається. G42 до схеми не підключається.\n'
         '7. Схема попередня; на стенді й на автомобілі не перевірена.',
         halign='left', valign='top', fontsize=12)
 
     for ext in ('svg', 'pdf'):
-        d.save(f'/home/claude/out/DMRV wiring v1.3.{ext}')
-    d.save('/home/claude/out/DMRV wiring v1.3.png', dpi=110)
+        d.save(f'/home/claude/out/DMRV wiring v1.4.{ext}')
+    d.save('/home/claude/out/DMRV wiring v1.4.png', dpi=110)
 print('ok')
