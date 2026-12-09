@@ -3,7 +3,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FW_VERSION "0.1.0"
+#define FW_VERSION "0.2.0-beta"
 
 // ---------------------------------------------------------------------------
 // Піни ESP32 DevKitC V4 (пропозиція, можна змінити під монтаж)
