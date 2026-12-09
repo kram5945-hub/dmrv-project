@@ -60,7 +60,7 @@ with schemdraw.Drawing(show=False) as d:
     v5 = dcl.end
     d += elm.Vdd().at(v5).label('+5V', fontsize=10)
     d += elm.Line().at(v5).right().length(1.5)
-    net(d, d.here, '→ A1 «5V»')
+    net(d, d.here, '→ A1 «VIN»')
     note(d, (0, -2.6),
          '+5V — лише від U1 (окреме живлення 12 В через перетворювач).\n'
          'Опорні 5 В ЕБУ не використовуються; X1:2 не підключається.')
@@ -71,23 +71,23 @@ with schemdraw.Drawing(show=False) as d:
     # ===== 2. ESP32 =====
     ex, ey = 31, -1.0
     header(d, (ex - 6, 2.6), '2. Контролер')
-    a1 = elm.Ic(pins=[elm.IcPin(name='5V', side='left', slot='3/3'),
+    a1 = elm.Ic(pins=[elm.IcPin(name='VIN', side='left', slot='3/3'),
                       elm.IcPin(name='3V3', side='left', slot='2/3'),
                       elm.IcPin(name='GND', side='left', slot='1/3'),
-                      elm.IcPin(name='GPIO21 (SDA)', side='right', slot='3/3'),
-                      elm.IcPin(name='GPIO22 (SCL)', side='right', slot='2/3'),
-                      elm.IcPin(name='GPIO34 (RPM)', side='right', slot='1/3')],
+                      elm.IcPin(name='D21 (SDA)', side='right', slot='3/3'),
+                      elm.IcPin(name='D22 (SCL)', side='right', slot='2/3'),
+                      elm.IcPin(name='D34 (RPM)', side='right', slot='1/3')],
                 size=(5.6, 4.4)).anchor('center').at((ex, ey))
     d += a1
-    ic_title(d, a1, 4.4, 'A1  ESP32 DevKitC V4 (ESP32-WROOM-32E)')
-    d += elm.Line().at(a1['5V']).left().length(0.8)
+    ic_title(d, a1, 4.4, 'A1  ESP32 DevKit V1, 30 виводів (ESP-WROOM-32)')
+    d += elm.Line().at(a1['VIN']).left().length(0.8)
     net(d, d.here, '+5V', 'left')
     d += elm.Line().at(a1['3V3']).left().length(0.8)
     net(d, d.here, '+3V3 (вихід стабілізатора плати)', 'left')
     d += elm.Line().at(a1['GND']).left().length(0.8)
     gnd(d, d.here)
-    for pin, n in [('GPIO21 (SDA)', 'SDA'), ('GPIO22 (SCL)', 'SCL'),
-                   ('GPIO34 (RPM)', 'RPM')]:
+    for pin, n in [('D21 (SDA)', 'SDA'), ('D22 (SCL)', 'SCL'),
+                   ('D34 (RPM)', 'RPM')]:
         d += elm.Line().at(a1[pin]).right().length(0.8)
         net(d, d.here, n)
 
@@ -147,8 +147,8 @@ with schemdraw.Drawing(show=False) as d:
     d += elm.Line().at((mx, my - 5.4)).right().length(1.2)
     gnd(d, d.here)
 
-    divider(0, -25, '5. Вхід навчального сигналу (безконтактний ДМРВ)',
-            'X1:5  сигнал ДМРВ\n(паралельно, до ЕБУ\nне розривати)',
+    divider(0, -25, '5. Вхід сигналу безконтактного ДМРВ (також байпас через SA1)',
+            'X1:5  сигнал ДМРВ\n(провід ДМРВ→ЕБУ розрізано:\nвід ДМРВ сюди, до ЕБУ — X1:6)',
             'R3', 'R4', '→ A2 «A1» (REF)')
 
     # ===== 6. RPM: лише дільник =====
@@ -167,7 +167,7 @@ with schemdraw.Drawing(show=False) as d:
     d += elm.Diode().at(k).up().label('VD1\n1N5819', loc='bottom')
     d += elm.Vdd().label('+3V3', fontsize=10)
     d += elm.Line().at(k).right().length(2.0)
-    net(d, d.here, 'RPM → A1 «GPIO34»')
+    net(d, d.here, 'RPM → A1 «D34»')
     note(d, (px + 12, py - 1.6),
          'Коефіцієнт 10/(22+4,7+10) = 0,27:\n'
          'низький рівень 0,5 В → 0,14 В; 10 В → 2,7 В; 12 В → 3,3 В —\n'
@@ -193,16 +193,36 @@ with schemdraw.Drawing(show=False) as d:
     d += elm.Line().at(a3.GND).left().length(2.8)
     gnd(d, d.here)
     d += elm.Line().at(a3.OUT).right().length(0.6)
-    d += elm.Resistor().right().label('R8\n1 кОм*')
-    d += elm.Switch().right().label('JP2\nрозімкнено', loc='top')
-    conn(d, d.here, 'X1:6  вихід G19 → ЕБУ', side='right')
+    r8 = elm.Resistor().right().label('R8\n1 кОм*')
+    d += r8
+    X = r8.end[0] + 1.4
+    y0 = r8.end[1]
+    t3 = (X, y0)
+    t1 = (X, y0 + 1.8)
+    cc = (X + 2.4, y0 + 0.9)
+    d += elm.Line().at(r8.end).to(t3)
+    for p in (t1, t3, cc):
+        d += elm.Dot(open=True, radius=0.12).at(p)
+    d += elm.Line().at(cc).to((X + 0.45, y0 + 0.95)).linewidth(1.6)      # важіль у середньому положенні
+    d += elm.Label().at((X - 0.15, y0 - 0.25)).label('3', fontsize=9, halign='right', valign='top')
+    d += elm.Label().at((X - 0.15, y0 + 2.05)).label('1', fontsize=9, halign='right', valign='bottom')
+    d += elm.Label().at((cc[0] + 0.1, cc[1] + 0.35)).label('2', fontsize=9, halign='left')
+    d += elm.Label().at((X + 1.2, y0 + 2.6)).label('SA1  ON-OFF-ON', fontsize=10)
+    lb = elm.Line().at(t1).left().length(2.2)
+    d += lb
+    net(d, lb.end, 'ДМРВ (X1:5)', 'left')
+    la = elm.Line().at(cc).right().length(1.2)
+    d += la
+    conn(d, la.end, 'X1:6  → вхід G19 ЕБУ', side='right')
     note(d, (ox - 2, oy - 3.6),
          'A3 на спільній шині I²C з ADS1115. Виводи — як на модулі: GND, VCC, SDA, SCL, GND, OUT.\n'
          'Адреса — перемичкою ADDR на модулі (не замикати): 0x60, з MCP4725A1 — 0x62. Конфлікту з 0x48 немає.\n'
          'Живлення +5V: вихід 0–5 В — покриває 0,35–4,71 В ДМРВ.\n'
          'ОБОВ\'ЯЗКОВО: випаяти підтяжки SDA/SCL на модулі MCP4725 (інакше 5 В на GPIO ESP32).\n'
          'Рівень «1» I²C = 3,3 В < 0,7·VDD = 3,5 В — поза специфікацією; перевірити на стенді.\n'
-         'JP2 не замикати до перевірки виходу на стенді (ТЗ, «Режим 3»).')
+         'SA1 (тумблер ON-OFF-ON): 1 — ДМРВ → ЕБУ напряму (байпас); середнє — ЕБУ від\'єднано;\n'
+         '3 — ЦАП → ЕБУ. До перевірки виходу на стенді — лише 1 або середнє (ТЗ, «Режим 3»).\n'
+         'Перемикати лише при заглушеному двигуні.')
 
     # ===== Примітки =====
     d += elm.Label().at((25, -33)).label(
@@ -214,12 +234,12 @@ with schemdraw.Drawing(show=False) as d:
         '2. Конденсаторів немає; єдиний діод — VD1 на вході RPM. Немає захисту від\n'
         '    переплутаної полярності живлення; фільтрацію шуму виконує прошивка.\n'
         '3. Усі маси — одна точка: маса датчиків ЕБУ (X1:3), не кузов.\n'
-        '4. GPIO21 (SDA), GPIO22 (SCL), GPIO34 (RPM) збігаються з config.h прошивки. DAC ESP32 (GPIO25) не використовується.\n'
-        '5. G42 до схеми не підключається; його штатна проводка не змінюється.\n'
+        '4. D21 = GPIO21 (SDA), D22 = GPIO22 (SCL), D34 = GPIO34 (RPM) — збігаються з config.h прошивки.\n    +5V — на вивід VIN. DAC ESP32 (GPIO25) не використовується.\n'
+        '5. G42 до схеми не підключається; його штатна проводка не змінюється. JP2 замінено тумблером SA1.\n'
         '6. Схема попередня; на стенді й на автомобілі не перевірена.',
         halign='left', fontsize=10)
 
     for ext in ('svg', 'pdf'):
-        d.save(f'/home/claude/out/DMRV schema v0.13.{ext}')
-    d.save('/home/claude/out/DMRV schema v0.13.png', dpi=110)
+        d.save(f'/home/claude/out/DMRV schema v0.15.{ext}')
+    d.save('/home/claude/out/DMRV schema v0.15.png', dpi=110)
 print('ok')

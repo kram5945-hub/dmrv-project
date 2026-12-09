@@ -5,7 +5,8 @@ import random
 import json
 import sys
 
-NC, NR = 24, 30
+import os
+NC, NR = int(os.environ.get('NC', 18)), int(os.environ.get('NR', 24))
 SEED = int(sys.argv[1]) if len(sys.argv) > 1 else 1
 ITERS = int(sys.argv[2]) if len(sys.argv) > 2 else 60000
 random.seed(SEED)
@@ -21,48 +22,58 @@ FP['ADS'] = dict(pins={n: (i, 0) for i, n in enumerate(['VDD', 'GND', 'SCL', 'SD
 FP['MCP'] = dict(pins={n: (i, 0) for i, n in enumerate(['GND', 'VCC', 'SDA', 'SCL', 'GND2', 'OUT'])},
                  body=(-0.6, -0.5, 6.6, 5.5))
 # клемник 3×5,08 мм: виводи через 2 отвори, корпус виходить "назовні" (вісь -x до повороту)
+# SA1: тумблер ON-OFF-ON, 3 виводи з кроком 2 отвори (≈5 мм), 1 — ДМРВ, 2 — спільний (до ЕБУ), 3 — ЦАП
+FP['SW'] = dict(pins={'1': (0, 0), '2': (2, 0), '3': (4, 0)}, body=(-0.8, -1.4, 4.8, 1.4))
 FP['T'] = dict(pins={'1': (0, 0), '2': (0, 2), '3': (0, 4)}, body=(-2.1, -1.0, 0.9, 5.0))  # вхід дроту з боку +x
 
-J2 = ['3V3', 'EN', 'VP', 'VN', 'IO34', 'IO35', 'IO32', 'IO33', 'IO25', 'IO26', 'IO27',
-      'IO14', 'IO12', 'GND', 'IO13', 'D2', 'D3', 'CMD', '5V']
-J3 = ['GND', 'IO23', 'IO22', 'TX', 'RX', 'IO21', 'GND', 'IO19', 'IO18', 'IO5', 'IO17',
-      'IO16', 'IO4', 'IO0', 'IO2', 'IO15', 'D1', 'D0', 'CLK']
+# ESP32 DevKit V1, 30 виводів (WROOM-32), вид з боку деталей, антена вгорі, USB унизу; ряди через 25,4 мм (за замовчуванням)
+J2 = ['EN', 'VP', 'VN', 'D34', 'D35', 'D32', 'D33', 'D25', 'D26', 'D27', 'D14', 'D12', 'D13', 'GND', 'VIN']
+J3 = ['D23', 'D22', 'TX0', 'RX0', 'D21', 'D19', 'D18', 'D5', 'TX2', 'RX2', 'D4', 'D2', 'D15', 'GND', '3V3']
+ROWW = int(os.environ.get('ROWW', 10))
 esp_pins = {}
 for i, n in enumerate(J2):
     esp_pins[f'L{i+1}'] = (0, i)
 for i, n in enumerate(J3):
-    esp_pins[f'R{i+1}'] = (10, i)
-# корпус: антена ~2,1 отвору за L1, USB ~1,3 отвору за L19
-FP['ESP'] = dict(pins=esp_pins, body=(-0.6, -2.1, 10.6, 19.3))
+    esp_pins[f'R{i+1}'] = (ROWW, i)
+# корпус 51,5×28,3 мм: антена ≈2,5 кроку за L1, USB ≈3,8 кроку за L15
+FP['ESP'] = dict(pins=esp_pins, body=(-0.6 - (10 - ROWW) * 0.0, -2.5, ROWW + 0.6, 17.8))
 
 parts = {
     'A1': 'ESP', 'A2': 'ADS', 'A3': 'MCP', 'U1': 'U',
-    'X1a': 'T', 'X2': 'T', 'X1b': 'T',
     'R1': 'R', 'R2': 'R', 'R3': 'R', 'R4': 'R', 'R5': 'R', 'R6': 'R', 'R7': 'R', 'R8': 'R',
-    'VD1': 'D', 'JP2': 'JP',
+    'VD1': 'D', 'SA1': 'SW',
 }
 
 NETS = {
-    '+12V': [('X1a', '1'), ('U1', 'IN+')],
-    'GND': [('X1a', '3'), ('U1', 'IN-'), ('U1', 'OUT-'), ('A1', 'L14'), ('A1', 'R1'),
+    'GND': [('U1', 'IN-'), ('U1', 'OUT-'), ('A1', 'L14'),
             ('A2', 'GND'), ('A2', 'ADDR'), ('A2', 'A2'), ('A2', 'A3'), ('A3', 'GND'), ('A3', 'GND2'),
-            ('X2', '2'), ('R2', 'b'), ('R4', 'b'), ('R7', 'b')],
-    '+5V': [('U1', 'OUT+'), ('A1', 'L19'), ('A3', 'VCC'), ('X2', '1')],
-    '+3V3': [('A1', 'L1'), ('A2', 'VDD'), ('VD1', 'K')],
-    'SDA': [('A1', 'R6'), ('A2', 'SDA'), ('A3', 'SDA')],
-    'SCL': [('A1', 'R3'), ('A2', 'SCL'), ('A3', 'SCL')],
-    'MAP_IN': [('X2', '3'), ('R1', 'a')],
+            ('R2', 'b'), ('R4', 'b'), ('R7', 'b')],
+    '+5V': [('U1', 'OUT+'), ('A1', 'L15'), ('A3', 'VCC')],
+    '+3V3': [('A1', 'R15'), ('A2', 'VDD'), ('VD1', 'K')],
+    'SDA': [('A1', 'R5'), ('A2', 'SDA'), ('A3', 'SDA')],
+    'SCL': [('A1', 'R2'), ('A2', 'SCL'), ('A3', 'SCL')],
     'MAP': [('R1', 'b'), ('R2', 'a'), ('A2', 'A0')],
-    'REF_IN': [('X1b', '2'), ('R3', 'a')],
     'REF': [('R3', 'b'), ('R4', 'a'), ('A2', 'A1')],
-    'RPM_IN': [('X1b', '1'), ('R5', 'a')],
+    'DMRV': [('SA1', '1'), ('R3', 'a')],
     'RPM_MID': [('R5', 'b'), ('R6', 'a')],
-    'RPM': [('R6', 'b'), ('R7', 'a'), ('VD1', 'A'), ('A1', 'L5')],
+    'RPM': [('R6', 'b'), ('R7', 'a'), ('VD1', 'A'), ('A1', 'L4')],
     'DAC_OUT': [('A3', 'OUT'), ('R8', 'a')],
-    'G19_R': [('R8', 'b'), ('JP2', '1')],
-    'G19': [('JP2', '2'), ('X1b', '3')],
+    'G19_R': [('R8', 'b'), ('SA1', '3')],
 }
-# клемник X1a: 1 +12В, 2 н/п, 3 GND; X1b: 1 RPM, 2 ДМРВ, 3 G19 (X1:4–6); X2: 1 +5V, 2 GND, 3 MAP
+# Зовнішні дроти: припаюються у вільний отвір поруч із ніжкою і з'єднуються з нею краплею припою.
+EXT = [
+    ('+12 В (через F1)', 'U1', 'IN+'),
+    ('Маса датчиків ЕБУ', 'U1', 'IN-'),
+    ('MAP: +5 В', 'U1', 'OUT+'),
+    ('MAP: маса', 'U1', 'OUT-'),
+    ('MAP: сигнал', 'R1', 'a'),
+    ('ДМРВ: сигнал', 'SA1', '1'),
+    ('RPM', 'R5', 'a'),
+    ('G19 → ЕБУ', 'SA1', '2'),
+]
+
+
+NBR = ((1, 0), (-1, 0), (0, 1), (0, -1), (2, 0), (-2, 0), (0, 2), (0, -2))  # 2 — через проміжний отвір
 
 
 def rot(p, r):
@@ -100,7 +111,25 @@ def usb_ok(st):
     return (r == 0 and bb[3] >= NR - 1.0) or (r == 2 and bb[1] <= 0.0)
 
 
+PIN_NET = {(r, p): net for net, pl in NETS.items() for (r, p) in pl}
+
+
+def _pd(a, b, c):
+    bx, by = c[0] - b[0], c[1] - b[1]
+    L = bx * bx + by * by
+    t = 0 if L == 0 else max(0.0, min(1.0, ((a[0] - b[0]) * bx + (a[1] - b[1]) * by) / L))
+    return math.hypot(a[0] - b[0] - t * bx, a[1] - b[1] - t * by)
+
+
+def _sd(p, q, r, s):
+    return min(_pd(p, r, s), _pd(q, r, s), _pd(r, p, q), _pd(s, p, q))
+
+
+ST_ROT = {}
+
+
 def segs_for(st):
+    ST_ROT['SA1'] = st['SA1'][2]
     pos = {}
     bodies = {}
     for ref in parts:
@@ -108,8 +137,10 @@ def segs_for(st):
         pos[ref] = p
         bodies[ref] = bb
     segs = []
+    allp = [(pos[r][p], PIN_NET.get((r, p))) for r in parts for p in pos[r]]
     for net, pl in NETS.items():
         pts = [pos[r][p] for r, p in pl]
+        foreign = [q for q, nn in allp if nn != net]
         # MST (Прим) за евклідовою відстанню
         inT = [0]
         rest = list(range(1, len(pts)))
@@ -118,6 +149,7 @@ def segs_for(st):
             for i in inT:
                 for j in rest:
                     d = math.dist(pts[i], pts[j])
+                    d += 15 * sum(1 for q in foreign if q not in (pts[i], pts[j]) and _pd(q, pts[i], pts[j]) < 0.45)
                     if best is None or d < best[0]:
                         best = (d, i, j)
             _, i, j = best
@@ -158,11 +190,75 @@ def seg_hits_pin(seg, pins_all):
     return n
 
 
-PIN_NET = {(r, p): net for net, pl in NETS.items() for (r, p) in pl}
+
+
+UNDER = ('R', 'D')
+
+
+def choose_ext(pos, bodies):
+    occ = {p for r in parts for p in pos[r].values()}
+    out = []
+    # SA1: дроти ДМРВ і ЕБУ — паралельно, з одного боку тумблера, через отвір (відступ 2)
+    sa = {}
+    for (lab, r_, p_) in EXT:
+        if r_ == 'SA1':
+            sa[p_] = pos['SA1'][p_]
+    sa_q = {}
+    if sa:
+        best_s = None
+        for side in (1, -1):
+            dd = rot((0, 2 * side), ST_ROT.get('SA1', 0))
+            qs_ = {k: (v[0] + dd[0], v[1] + dd[1]) for k, v in sa.items()}
+            mids = [(v[0] + dd[0] // 2, v[1] + dd[1] // 2) for v in sa.values()]
+            if any(not (0 <= q[0] < NC and 0 <= q[1] < NR) or q in occ for q in qs_.values()):
+                continue
+            if any(m in occ for m in mids):
+                continue
+            if any(any(bb[0] < q[0] < bb[2] and bb[1] < q[1] < bb[3] for bb in bodies.values()) for q in qs_.values()):
+                continue
+            de = sum(min(q[0], NC - 1 - q[0], q[1], NR - 1 - q[1]) for q in qs_.values())
+            if best_s is None or de < best_s[0]:
+                best_s = (de, qs_)
+        if best_s:
+            sa_q = best_s[1]
+            occ.update(sa_q.values())
+    for (lab, r_, p_) in EXT:
+        x, y = pos[r_][p_]
+        if r_ == 'SA1':
+            out.append(sa_q.get(p_))
+            continue
+        best = None
+        for (dx, dy) in NBR:
+            q = (x + dx, y + dy)
+            if not (0 <= q[0] < NC and 0 <= q[1] < NR) or q in occ:
+                continue
+            if any(bb[0] < q[0] < bb[2] and bb[1] < q[1] < bb[3] for bb in bodies.values()):
+                continue
+            if abs(dx) + abs(dy) == 2 and (x + dx // 2, y + dy // 2) in occ:
+                continue
+            dedge = min(q[0], NC - 1 - q[0], q[1], NR - 1 - q[1]) + (5 if abs(dx) + abs(dy) == 2 else 0)
+            if best is None or dedge < best[0]:
+                best = (dedge, q)
+        q = best[1] if best else None
+        if q:
+            occ.add(q)
+        out.append(q)
+    return out
+
+
+def esp_inner(pos):
+    xs = [p[0] for p in pos['A1'].values()]
+    ys = [p[1] for p in pos['A1'].values()]
+    return (min(xs) + 0.6, min(ys) - 0.4, max(xs) - 0.6, max(ys) + 0.4)
+
+
+def inside(bb, z):
+    return bb[0] >= z[0] and bb[1] >= z[1] and bb[2] <= z[2] and bb[3] <= z[3]
 
 
 def cost(st, detail=False):
     segs, pos, bodies = segs_for(st)
+    zin = esp_inner(pos)
     pen = 0.0
     # межі плати та перекриття корпусів
     refs = list(parts)
@@ -189,7 +285,12 @@ def cost(st, detail=False):
             ox = min(a[2], b[2]) - max(a[0], b[0])
             oy = min(a[3], b[3]) - max(a[1], b[1])
             if ox > -0.15 and oy > -0.15:
-                pen += 30 + 5 * (ox + oy)
+                pair = {refs[i], refs[j]}
+                other = (pair - {'A1'}).pop() if 'A1' in pair else None
+                if other and parts[other] in UNDER and inside(bodies[other], zin):
+                    pass
+                else:
+                    pen += 30 + 5 * (ox + oy)
             # чужі виводи під корпусом
         for jref in refs:
             if jref == refs[i]:
@@ -197,6 +298,8 @@ def cost(st, detail=False):
             bb = bodies[refs[i]]
             for (x, y) in pos[jref].values():
                 if bb[0] < x < bb[2] and bb[1] < y < bb[3]:
+                    if refs[i] == 'A1' and parts[jref] in UNDER and inside(bodies[jref], zin):
+                        continue
                     pen += 30
     # усі виводи в різних отворах
     seen = set()
@@ -205,6 +308,23 @@ def cost(st, detail=False):
             if p in seen:
                 pen += 50
             seen.add(p)
+    occupied = set()
+    for ref in refs:
+        for p in pos[ref].values():
+            occupied.add(p)
+    ext_pen = 0.0
+    qs = choose_ext(pos, bodies)
+    for (lab, r_, p_), q in zip(EXT, qs):
+        x, y = pos[r_][p_]
+        if q is None:
+            pen += 25
+            q = (x, y)
+        elif math.dist(q, (x, y)) > 1.5:
+            ext_pen += 3
+        ext_pen += min(q[0], NC - 1 - q[0], q[1], NR - 1 - q[1])
+    qd = dict(zip([e[0] for e in EXT], qs))
+    if qd.get('ДМРВ: сигнал') and qd.get('G19 → ЕБУ'):
+        ext_pen += 0
     nx = 0
     for i in range(len(segs)):
         for j in range(i + 1, len(segs)):
@@ -212,22 +332,40 @@ def cost(st, detail=False):
                 nx += 1
     pins_all = [(pos[r][p], PIN_NET.get((r, p))) for r in refs for p in pos[r]]
     hit = sum(seg_hits_pin(s, pins_all) for s in segs)
+    near = 0
+    for i in range(len(segs)):
+        a_ = segs[i]
+        for j in range(i + 1, len(segs)):
+            b_ = segs[j]
+            if a_[0] == b_[0] or ({a_[1], a_[2]} & {b_[1], b_[2]}):
+                continue
+            if cross((a_[1], a_[2]), (b_[1], b_[2])):
+                continue
+            if _sd(a_[1], a_[2], b_[1], b_[2]) < 0.6:
+                near += 1
+    nearpin = 0
+    for s_ in segs:
+        for p_, net_ in pins_all:
+            if net_ == s_[0] or p_ in (s_[1], s_[2]):
+                continue
+            if _pd(p_, s_[1], s_[2]) < 0.45:
+                nearpin += 1
     length = sum(math.dist(s[1], s[2]) for s in segs)
-    c = 1000 * pen + 100 * nx + 120 * hit + length
+    c = 1000 * pen + 150 * nx + 120 * hit + 45 * near + 35 * nearpin + length + 2 * ext_pen
     if detail:
-        return c, dict(pen=pen, crossings=nx, through_pins=hit, length=round(length, 1))
+        return c, dict(pen=pen, crossings=nx, through_pins=hit, near_pairs=near, near_pins=nearpin, length=round(length, 1), ext_edge=round(ext_pen, 1))
     return c
 
 
-# ---------- початковий стан: компонування v1.1 ----------
-st = {
-    'A1': (1, 10, 0), 'A2': (13, 1, 0), 'A3': (13, 10, 0), 'U1': (1, 4, 0),
-    'X1a': (1, 0, 3), 'X2': (23, 10, 0), 'X1b': (23, 18, 0),
-    'R1': (13, 17, 0), 'R2': (13, 19, 0), 'R3': (13, 21, 0), 'R4': (13, 23, 0),
-    'R5': (13, 25, 0), 'R6': (13, 27, 0), 'R7': (20, 23, 1), 'R8': (14, 15, 0),
-    'VD1': (19, 22, 3), 'JP2': (20, 15, 0),
-}
+# ---------- початковий стан: випадковий ----------
+st = {'A1': (0, 2, 0)}
+for r_ in parts:
+    if r_ != 'A1':
+        st[r_] = (random.randint(0, NC - 1), random.randint(0, NR - 1), random.randint(0, 3))
 import os
+if os.environ.get('HAND'):
+    st.update({'A1': (0, 8, 0), 'A2': (19, 8, 1), 'A3': (19, 20, 1), 'U1': (0, 1, 0), 'SA1': (9, 1, 0)})
+FIX = set(os.environ.get('FIX', '').split(',')) - {''}
 if os.environ.get('INIT'):
     st = {k: tuple(v) for k, v in json.load(open(os.environ['INIT']))['state'].items()}
 if os.environ.get('T0'):
@@ -237,7 +375,7 @@ print('start', cost(st, True)[1])
 cur = cost(st)
 best, best_st = cur, dict(st)
 T0, T1 = float(os.environ.get('T0', 400.0)), 2.0
-refs = list(parts)
+refs = [r_ for r_ in parts if r_ not in FIX]
 for it in range(ITERS):
     T = T0 * (T1 / T0) ** (it / ITERS)
     ref = random.choice(refs)
@@ -246,9 +384,12 @@ for it in range(ITERS):
     m = random.random()
     if ref == 'A1':
         # ESP32: зсув колонки/рядків і поворот на 0 або 180° (USB до краю)
-        st[ref] = (random.randint(0, 13), random.randint(1, 10), random.choice([0, 2]))
-        if st[ref][2] == 2:
-            st[ref] = (st[ref][0] + 10, st[ref][1] + 18, 2)
+        if random.random() < 0.5:
+            st[ref] = (old[0] + random.randint(-2, 2), old[1] + random.randint(-2, 2), old[2])
+        else:
+            st[ref] = (random.randint(0, NC - 11), random.randint(3, max(3, NR - 18)), random.choice([0, 2]))
+            if st[ref][2] == 2:
+                st[ref] = (st[ref][0] + ROWW, st[ref][1] + 14, 2)
     elif m < 0.6:
         st[ref] = (old[0] + random.randint(-3, 3), old[1] + random.randint(-3, 3), old[2])
     elif m < 0.8:
@@ -264,9 +405,11 @@ for it in range(ITERS):
         cur = new
         if new < best:
             best, best_st = new, dict(st)
+            if it % 50 == 0 or True:
+                json.dump(dict(state=best_st, detail=None), open(f'/tmp/lay4_{NC}x{NR}_{SEED}.json', 'w'))
     else:
         st = save
 
 c, d = cost(best_st, True)
 print('best', d)
-json.dump(dict(state=best_st, detail=d), open(f'/tmp/lay_{SEED}.json', 'w'))
+json.dump(dict(state=best_st, detail=d), open(f'/tmp/lay4_{NC}x{NR}_{SEED}.json', 'w'))
