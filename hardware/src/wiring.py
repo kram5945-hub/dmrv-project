@@ -36,7 +36,7 @@ with schemdraw.Drawing(show=False) as d:
     d.config(bgcolor='white', margin=1.5)
 
     d += elm.Label().at((-16, 40)).label(
-        'ДМРВ — повна схема підключення, v2.0 (за схемою v0.19)', fontsize=16.1, halign='left')
+        'ДМРВ — повна схема підключення, v2.1 (за схемою v0.20)', fontsize=16.1, halign='left')
 
     # ---------- Живлення ----------
     conn(d, (0, 36.5), 'X1:3  маса датчиків ЕБУ')
@@ -128,10 +128,10 @@ with schemdraw.Drawing(show=False) as d:
     gnd(d, d.here)
     conn(d, (0, 16.0), 'X2:B  сигнал датчика MAP')
     d += elm.Line().at((0, 16.0)).right().length(2.6)
-    d += elm.Resistor().right().label('R1\n22 кОм*')
+    d += elm.Resistor().right().label('R1\n47 кОм*')
     d += elm.Dot()
     n1 = d.here
-    d += elm.Resistor().at(n1).down().label('R2\n47к∥100к*', loc='bottom')
+    d += elm.Resistor().at(n1).down().label('R2\n100 кОм*', loc='bottom')
     gnd(d, d.here)
     l1 = elm.Line().at(n1).right().length(2.0)
     d += l1
@@ -145,10 +145,10 @@ with schemdraw.Drawing(show=False) as d:
     d += elm.Line().at(dm).up().length(2.4)
     d += elm.Label().at((dm[0], dm[1] + 2.45)).label('→ SA1:1 (байпас)', fontsize=11.5, color='#0b4f9c', valign='bottom')
     d += elm.Line().at(dm).right().length(1.3)
-    d += elm.Resistor().right().label('R3\n22 кОм*')
+    d += elm.Resistor().right().label('R3\n47 кОм*')
     d += elm.Dot()
     n2 = d.here
-    d += elm.Resistor().at(n2).down().label('R4\n47к∥100к*', loc='bottom')
+    d += elm.Resistor().at(n2).down().label('R4\n100 кОм*', loc='bottom')
     gnd(d, d.here)
     l2 = elm.Line().at(n2).right().length(2.0)
     d += l2
@@ -197,6 +197,6 @@ with schemdraw.Drawing(show=False) as d:
     conn(d, la.end, 'X1:6  → вхід G19 ЕБУ', side='right')
 
     for ext in ('svg', 'pdf'):
-        d.save(f'/home/claude/out/DMRV wiring v2.0 print.{ext}')
-    d.save('/home/claude/out/DMRV wiring v2.0 print.png', dpi=110)
+        d.save(f'/home/claude/out/DMRV wiring v2.1 print.{ext}')
+    d.save('/home/claude/out/DMRV wiring v2.1 print.png', dpi=110)
 print('ok')

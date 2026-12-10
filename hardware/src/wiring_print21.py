@@ -6,14 +6,14 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from pypdf import PdfReader, PdfWriter
 
-src, png = f'{OUT}/DMRV wiring v2.0 print.pdf', f'{OUT}/DMRV wiring v2.0 print.png'
+src, png = f'{OUT}/DMRV wiring v2.1 print.pdf', f'{OUT}/DMRV wiring v2.1 print.png'
 build(src, png, [[(0, 0, 1, 1)]], '/tmp/w_over.pdf')
 build(src, png, [[(0.0, 0.0, 0.53, 0.52)], [(0.47, 0.0, 1.0, 0.52)],
                  [(0.0, 0.48, 0.53, 1.0)], [(0.47, 0.48, 1.0, 1.0)]], '/tmp/w_tiles.pdf', do_trim=False)
 
 fig = plt.figure(figsize=(11.69, 8.27))
 notes = [
-    'ДМРВ — схема підключення v2.0 (за схемою v0.19): примітки',
+    'ДМРВ — схема підключення v2.1 (за схемою v0.20): примітки',
     '',
     'Аркуш 1 — уся схема на одному аркуші (огляд). Аркуші 2–5 — та сама схема великим шрифтом, 2×2:',
     '   2 — ліва верхня частина, 3 — права верхня, 4 — ліва нижня, 5 — права нижня. Краї перекриваються ≈6 %.',
@@ -30,7 +30,7 @@ notes = [
     '7. U1 (MP1584EN) — регульований: до підключення плати виставити 5,0 В на виході і перевірити мультиметром.',
     '8. A2, A3 ADS1115 і другий GND MCP4725 не підключаються.',
     '9. MAP — Delphi 16137039; розпіновка попередня: A — маса, B — сигнал, C — +5 В (підтвердити).',
-    '10. R2, R4 — 47 кОм і 100 кОм паралельно (≈32 кОм; 33 кОм немає): дільник 0,592, 5 В → 2,96 В.',
+    '10. Дільники MAP і ДМРВ: R1, R3 = 47 кОм; R2, R4 = 100 кОм (коефіцієнт 0,680; 5 В → 3,40 В, 4,7 В → 3,20 В).',
     '11. Схема попередня; на стенді й на автомобілі не перевірена.',
 ]
 for i, t in enumerate(notes):
@@ -40,4 +40,4 @@ w = PdfWriter()
 for f in ('/tmp/w_over.pdf', '/tmp/w_tiles.pdf', '/tmp/w_notes.pdf'):
     for p in PdfReader(f).pages:
         w.add_page(p)
-w.write(f'{OUT}/DMRV wiring v2.0 A4.pdf')
+w.write(f'{OUT}/DMRV wiring v2.1 A4.pdf')

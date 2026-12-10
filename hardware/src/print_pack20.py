@@ -51,11 +51,11 @@ def build(src_pdf, png, pages, out_pdf, landscape=True, max_scale=1.4):
     w.write(out_pdf)
 
 
-# Принципова схема v0.19 — по 1–2 розділи на сторінку
-build(f'{OUT}/DMRV schema v0.19.pdf', f'{OUT}/DMRV schema v0.19.png', [
+# Принципова схема v0.20 — по 1–2 розділи на сторінку
+build(f'{OUT}/DMRV schema v0.20.pdf', f'{OUT}/DMRV schema v0.20.png', [
     [(0.0, 0.02, 0.45, 0.244), (0.0, 0.332, 0.45, 0.576)],
     [(0.0, 0.585, 0.45, 0.741), (0.0, 0.751, 0.56, 0.946)],
     [(0.5, 0.02, 1.0, 0.185), (0.58, 0.263, 1.0, 0.498)],
     [(0.56, 0.59, 1.0, 0.81), (0.58, 0.85, 1.0, 0.99)],      # 7 Вихід G19 + SA1, примітки
-], f'{OUT}/DMRV schema v0.19 A4.pdf')
+], f'{OUT}/DMRV schema v0.20 A4.pdf')
 
