@@ -132,7 +132,7 @@ with schemdraw.Drawing(show=False) as d:
         d += elm.Resistor().at((x0, y0)).right().label(f'{ra}\n22 кОм*')
         d += elm.Dot()
         n1 = d.here
-        d += elm.Resistor().down().label(f'{rb}\n33 кОм*', loc='bottom')
+        d += elm.Resistor().down().label(f'{rb}\n47к ∥ 100к*\n(≈32 кОм)', loc='bottom')
         gnd(d, d.here)
         d += elm.Line().at(n1).right().length(2.0)
         net(d, d.here, out)
@@ -225,11 +225,12 @@ with schemdraw.Drawing(show=False) as d:
          'Перемикати лише при заглушеному двигуні.')
 
     # ===== Примітки =====
-    d += elm.Label().at((25, -33)).label(
+    d += elm.Label().at((25, -35.5)).label(
         'Примітки\n'
         '1. * — попередні номінали.\n'
-        '    R1/R2, R3/R4: 5 В на вході → 3,0 В на вході АЦП (≤ живлення ADS1115 3,3 В).\n'
-        '    ДМРВ (виміряно 0,35–4,71 В) → 0,21–2,83 В на A1. Навантаження лінії ДМРВ 55 кОм —\n'
+        '    R2, R4 = 47 кОм ∥ 100 кОм ≈ 31,97 кОм (33 кОм немає в наявності; два резистори паралельно в тих самих отворах).\n'
+        '    Коефіцієнт дільника 0,592: 5 В на вході → 2,96 В на вході АЦП (≤ живлення ADS1115 3,3 В).\n'
+        '    ДМРВ (виміряно 0,35–4,71 В) → 0,21–2,79 В на A1. Навантаження лінії ДМРВ ≈54 кОм —\n'
         '    перевірити, що сигнал на ЕБУ не змінюється (до/після підключення).\n'
         '2. Конденсаторів немає; єдиний діод — VD1 на вході RPM. Немає захисту від\n'
         '    переплутаної полярності живлення; фільтрацію шуму виконує прошивка.\n'
@@ -243,6 +244,6 @@ with schemdraw.Drawing(show=False) as d:
         halign='left', fontsize=10)
 
     for ext in ('svg', 'pdf'):
-        d.save(f'/home/claude/out/DMRV schema v0.18.{ext}')
-    d.save('/home/claude/out/DMRV schema v0.18.png', dpi=110)
+        d.save(f'/home/claude/out/DMRV schema v0.19.{ext}')
+    d.save('/home/claude/out/DMRV schema v0.19.png', dpi=110)
 print('ok')
