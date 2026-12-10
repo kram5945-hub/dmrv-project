@@ -40,7 +40,7 @@ ESPN.update({f'R{i+1}': n for i, n in enumerate(J3)})
 LABEL = {'R1': 'R1 22к', 'R2': 'R2 33к', 'R3': 'R3 22к', 'R4': 'R4 33к', 'R5': 'R5 22к', 'R6': 'R6 4,7к',
          'R7': 'R7 10к', 'R8': 'R8 1к', 'VD1': 'VD1 1N5819'}
 PADN = {k: v[0] for k, v in PADS.items()}
-PADS_SHORT = {'P12': '+12 В', 'PGE': 'МАСА ЕБУ', 'PM5': 'MAP +5', 'PMS': 'MAP сиг.', 'PMG': 'MAP GND',
+PADS_SHORT = {'P12': '+12 В', 'PGE': 'МАСА ЕБУ', 'PM5': 'MAP C +5', 'PMS': 'MAP B сиг.', 'PMG': 'MAP A GND',
               'PDM': 'ДМРВ', 'PEC': 'ЕБУ G19', 'PRP': 'RPM'}
 
 
@@ -220,7 +220,7 @@ with PdfPages(f'{OUTBASE}.pdf') as pdf:
         ax.set_anchor('N')
         board(ax, mirror=not top, top=top)
         t = ('ВИГЛЯД З БОКУ ДЕТАЛЕЙ (зверху)' if top else 'ВИГЛЯД ЗНИЗУ — ДОРІЖКИ (дзеркально!)')
-        fig.text(0.5, 0.975, f'ДМРВ — макетка PY-10×10, дротяні доріжки, {VER} (схема v0.17) — {t}',
+        fig.text(0.5, 0.975, f'ДМРВ — макетка PY-10×10, дротяні доріжки, {VER} (схема v0.18) — {t}',
                  ha='center', va='top', fontsize=10.5, weight='bold')
         sub = ('Зверху — лише деталі, тумблер і гнізда модулів. Усі доріжки — знизу (тут показані блідо).' if top else
                'Голий луджений дріт 0,5–0,6 мм по рядах отворів (паяти до кожного 2–3-го отвору).\n'

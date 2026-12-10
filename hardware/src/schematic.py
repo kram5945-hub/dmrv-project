@@ -138,12 +138,12 @@ with schemdraw.Drawing(show=False) as d:
         net(d, d.here, out)
 
     mx, my = 0, -14
-    divider(mx, my, '4. Вхід MAP (AUTLOG AS4954)', 'X2:3  вихід MAP',
+    divider(mx, my, '4. Вхід MAP (Delphi / GM 16137039)', 'X2:B  сигнал MAP',
             'R1', 'R2', '→ A2 «A0» (MAP)')
-    conn(d, (mx, my - 4.2), 'X2:1  живлення MAP')
+    conn(d, (mx, my - 4.2), 'X2:C  живлення MAP +5 В')
     d += elm.Line().at((mx, my - 4.2)).right().length(1.2)
     net(d, d.here, '+5V')
-    conn(d, (mx, my - 5.4), 'X2:2  маса MAP')
+    conn(d, (mx, my - 5.4), 'X2:A  маса MAP')
     d += elm.Line().at((mx, my - 5.4)).right().length(1.2)
     gnd(d, d.here)
 
@@ -238,10 +238,11 @@ with schemdraw.Drawing(show=False) as d:
         '5. G42 до схеми не підключається; його штатна проводка не змінюється. JP2 замінено тумблером SA1.\n'
         '6. U1 — регульований модуль: ДО підключення плати виставити підстроювальним резистором 5,0 В на виході\n    (без навантаження, від 12 В) і перевірити мультиметром.\n'
         '7. A2, A3 ADS1115 і другий GND MCP4725 не підключаються (другий GND з\'єднаний на самому модулі).\n'
-        '8. Схема попередня; на стенді й на автомобілі не перевірена.',
+        '8. Датчик MAP — Delphi 16137039 (AS4954 виключено з проєкту 10.12.2026). Розпіновка попередня:\n    A — маса, B — сигнал, C — +5 В; перед підключенням підтвердити на екземплярі.\n'
+        '9. Схема попередня; на стенді й на автомобілі не перевірена.',
         halign='left', fontsize=10)
 
     for ext in ('svg', 'pdf'):
-        d.save(f'/home/claude/out/DMRV schema v0.17.{ext}')
-    d.save('/home/claude/out/DMRV schema v0.17.png', dpi=110)
+        d.save(f'/home/claude/out/DMRV schema v0.18.{ext}')
+    d.save('/home/claude/out/DMRV schema v0.18.png', dpi=110)
 print('ok')
