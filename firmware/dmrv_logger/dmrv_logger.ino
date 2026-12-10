@@ -6,7 +6,7 @@
 // одразу у flash пакетами, тож вимкнення запалювання втрачає не більше ~1 с даних.
 // Коли бракує місця, найстаріші файли видаляються автоматично.
 //
-// Плата: ESP32 Dev Module (ESP32 DevKitC V4, ESP32-WROOM-32E).
+// Плата: ESP32 Dev Module (ESP32 DevKit V1, 30 виводів, ESP-WROOM-32).
 // Partition Scheme: "Default 4MB with spiffs" (розділ даних використовується як LittleFS).
 // Serial Monitor: 921600 бод, закінчення рядка — "Newline" або "Both NL & CR".
 // Веб: точка доступу DMRV-logger, http://192.168.4.1/

@@ -6,7 +6,7 @@
 #define FW_VERSION "0.2.0-beta"
 
 // ---------------------------------------------------------------------------
-// Піни ESP32 DevKitC V4 (пропозиція, можна змінити під монтаж)
+// Піни ESP32 DevKit V1, 30 виводів (за принциповою схемою v0.20)
 // ---------------------------------------------------------------------------
 constexpr uint8_t PIN_I2C_SDA = 21;   // ADS1115 SDA
 constexpr uint8_t PIN_I2C_SCL = 22;   // ADS1115 SCL
@@ -14,7 +14,7 @@ constexpr uint8_t PIN_I2C_SCL = 22;   // ADS1115 SCL
 // коефіцієнт 0,27; VD1 1N5819 на +3V3; без формувача).
 // GPIO34 лише вхідний і без внутрішньої підтяжки — рівень задає дільник. ТІЛЬКИ 0..3,3 В!
 constexpr uint8_t PIN_RPM     = 34;
-// Синій світлодіод на платі (на DevKitC-сумісних платах зазвичай GPIO2, світить при HIGH).
+// Синій світлодіод на платі (на ESP32 DevKit V1 — GPIO2, світить при HIGH).
 // Горить — Wi-Fi увімкнено, не горить — вимкнено. Є помилка/попередження (як у вебі) —
 // поверх цього 3 короткі спалахи, пауза 1 с.
 // GPIO2 — strapping-пін: зовні до нього нічого не підключати.
@@ -66,7 +66,7 @@ constexpr uint32_t RPM_MIN_PULSE_GAP_US = 1000;     // ближчі імпуль
 // ---------------------------------------------------------------------------
 constexpr uint32_t I2C_CLOCK_HZ = 400000;
 constexpr uint8_t  ADS1115_ADDR = 0x48;   // вивід ADDR -> GND
-constexpr uint8_t  ADS_CH_MAP   = 0;      // AIN0: MAP AS4954
+constexpr uint8_t  ADS_CH_MAP   = 0;      // AIN0: MAP (Delphi/GM 16137039, схема v0.20)
 constexpr uint8_t  ADS_CH_REF   = 1;      // AIN1: навчальний сигнал безконтактного ДМРВ
 
 // Діапазон PGA ±4,096 В (1 LSB = 125 мкВ). Біти і число мають відповідати одне одному.
@@ -78,15 +78,15 @@ constexpr uint16_t ADS_DR_BITS  = 0x00E0; // 860 SPS — найшвидший р
 constexpr uint32_t ADS_FIRST_POLL_US   = 1000;  // пауза перед першою перевіркою готовності
 constexpr uint32_t ADS_CONV_TIMEOUT_US = 3000;  // далі — помилка каналу
 
-// Вхідні дільники за принциповою схемою (Notion, «Апаратна частина»; v0.5, у v0.12 без змін):
+// Вхідні дільники за принциповою схемою v0.20 (10.12.2026: 33 кОм у власника немає → 47к/100к):
 // MAP — R1 (верхній) / R2 (нижній), ДМРВ — R3 / R4. На АЦП приходить R_низ/(R_верх+R_низ)
-// від напруги датчика (22к/33к → 0,6). Прошивка множить напругу на АЦП на зворотне
-// значення: U_датчика = U_на_вході_ADS * RATIO = U_АЦП * (R_верх+R_низ)/R_низ ≈ 1,667.
+// від напруги датчика (47к/100к → 0,680; MAP 5 В → 3,40 В на вході ADS1115). Прошивка множить
+// напругу на АЦП на зворотне значення: U_датчика = U_АЦП * (R_верх+R_низ)/R_низ ≈ 1,47.
 // ПОПЕРЕДНІ номінали — після вимірювань змінити тут лише опори.
-constexpr float MAP_R_TOP_OHM = 22000.0f;   // R1
-constexpr float MAP_R_BOT_OHM = 33000.0f;   // R2
-constexpr float REF_R_TOP_OHM = 22000.0f;   // R3
-constexpr float REF_R_BOT_OHM = 33000.0f;   // R4
+constexpr float MAP_R_TOP_OHM = 47000.0f;   // R1
+constexpr float MAP_R_BOT_OHM = 100000.0f;  // R2
+constexpr float REF_R_TOP_OHM = 47000.0f;   // R3
+constexpr float REF_R_BOT_OHM = 100000.0f;  // R4
 constexpr float MAP_DIVIDER_RATIO = (MAP_R_TOP_OHM + MAP_R_BOT_OHM) / MAP_R_BOT_OHM;
 constexpr float REF_DIVIDER_RATIO = (REF_R_TOP_OHM + REF_R_BOT_OHM) / REF_R_BOT_OHM;
 
