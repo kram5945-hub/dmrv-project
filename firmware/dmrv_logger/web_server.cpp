@@ -334,7 +334,14 @@ setInterval(()=>{if(D.open)poll();},1000);window.addEventListener('resize',draw)
 })();</script>)JS");
 
   // --- Логування ---
-  out.print("<h2>Логування</h2><div class=card>");
+  // Стан — у заголовку спойлера, щоб було видно й у згорнутому вигляді.
+  if (capture::active())
+    out.printf("<details class=sp id=sp-log><summary>Логування<span class=cnt>#%u · %.0f Гц</span></summary>",
+               capture::currentFileIndex(), 1000.0f / sampler::periodMs());
+  else
+    out.printf("<details class=sp id=sp-log><summary>Логування<span class=cnt>%s</span></summary>",
+               capture::allowed() ? "пауза" : "заблоковано");
+  out.print("<div class=card>");
   if (capture::active()) {
     out.printf(
         "<div class=row><span>Файл</span><b>#%u</b></div>"
@@ -359,7 +366,7 @@ setInterval(()=>{if(D.open)poll();},1000);window.addEventListener('resize',draw)
         "<input class=btn type=submit value='Продовжити запис'></form>",
         sampler::periodMs(), MIN_PERIOD_MS, MAX_PERIOD_MS, sampler::mode());
   }
-  out.print("</div>");
+  out.print("</div></details>");
 
   // --- Закриті файли у flash, новіші зверху ---
   // Кількість закритих файлів — для заголовка спойлера (до самого списку).
