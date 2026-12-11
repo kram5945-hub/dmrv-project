@@ -7,6 +7,9 @@
 #include "capture_control.h"
 #include "rpm_counter.h"
 #include "g19_output.h"
+#include "settings.h"
+#include "home_net.h"
+#include "nas_upload.h"
 
 #include <WiFi.h>
 #include <WebServer.h>
@@ -58,6 +61,13 @@ void forEachProblem(F item) {
     item("warn", buf);
   }
   if (!g19::present()) item("warn", "ЦАП MCP4725 (вихід G19) не знайдено — тест виходу недоступний.");
+  if (settings::get().upload_on && settings::ftpConfigured()) {
+    const nas::Status ns = nas::status();
+    if (ns.last_err[0]) {
+      snprintf(buf, sizeof(buf), "NAS: %s", ns.last_err);
+      item("warn", buf);
+    }
+  }
   if (flash::autoFormatted())
     item("muted", "Пам'ять для логів була порожня і відформатована автоматично при цьому старті.");
 }
@@ -200,6 +210,7 @@ const char PAGE_CSS[] =
     ".btn.danger{background:var(--bad)}"
     ".btn.ghost{background:transparent;color:var(--bad);border:1px solid var(--line);padding:8px 12px}"
     ".btn.sm{padding:8px 14px;font-size:14px}"
+    ".btn.sec{background:transparent;color:var(--text);border:1px solid var(--line)}"
     ".file{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;"
     "border-bottom:1px solid var(--line)}"
     ".file:last-child{border-bottom:0}"
@@ -229,7 +240,8 @@ void handleRoot() {
       "<!doctype html><html><head><meta charset=utf-8>"
       "<meta name=viewport content='width=device-width,initial-scale=1'>"
       "<title>ДМРВ logger</title><style>%s</style></head><body>"
-      "<header><h1>ДМРВ logger<small>v%s</small></h1><span class='pill %s'>%s</span></header>",
+      "<header><h1>ДМРВ logger<small>v%s</small></h1><span style='display:flex;gap:8px;align-items:center'>"
+      "<span class='pill %s'>%s</span><a class='btn sec sm' href=/settings title='Налаштування'>⚙</a></span></header>",
       PAGE_CSS, FW_VERSION, pill_cls, pill_txt);
 
   // --- Стан системи ---
@@ -370,6 +382,37 @@ setInterval(()=>{if(D.open)poll();},1000);window.addEventListener('resize',draw)
   out.print("</div></details>");
 
   // --- Закриті файли у flash, новіші зверху ---
+  // --- NAS: домашня мережа і відправка логів ---
+  {
+    const settings::Net n = settings::get();
+    const nas::Status ns = nas::status();
+    out.print("<h2>NAS</h2><div class=card>");
+    if (!n.sta_ssid[0] || !settings::ftpConfigured()) {
+      out.print("<div class=row style='border:0;padding:0'><span class=muted>Домашню мережу й NAS не налаштовано</span>"
+                "<a class='btn sm' href=/settings>Налаштувати</a></div>");
+    } else {
+      if (home_net::connected())
+        out.printf("<div class=row><span>Домашня мережа</span><span>%s · %s</span></div>", home_net::ssid(),
+                   home_net::ip());
+      else
+        out.printf("<div class=row><span>Домашня мережа</span><span class=muted>%s — не в зоні</span></div>",
+                   home_net::ssid());
+      out.printf("<div class=row><span>Стан</span><span>%s</span></div>", n.upload_on ? ns.state : "вимкнено");
+      if (ns.sent_count) {
+        char when[24] = "";
+        if (!home_net::formatLocal(ns.last_ok_ms, "%H:%M", when, sizeof(when)))
+          snprintf(when, sizeof(when), "%lu хв тому", static_cast<unsigned long>((millis() - ns.last_ok_uptime) / 60000UL));
+        out.printf("<div class=row><span>Відправлено</span><span>%lu файл(ів), останній о %s</span></div>"
+                   "<div class=muted style='margin-top:6px;word-break:break-all'>%s</div>",
+                   static_cast<unsigned long>(ns.sent_count), when, ns.last_name);
+      }
+      if (ns.last_err[0]) out.printf("<div class=warn style='margin-top:8px'>%s</div>", ns.last_err);
+      if (n.upload_on && home_net::connected())
+        out.print("<a class='btn sec full' href=/nas/now>Відправити зараз</a>");
+    }
+    out.print("</div>");
+  }
+
   // Пам'ять для логів — поруч зі списком файлів.
   out.printf(
       "<h2>Пам'ять для логів</h2><div class=card><div class=row style='border:0;padding:0'>"
@@ -440,9 +483,106 @@ setInterval(()=>{if(D.open)poll();},1000);window.addEventListener('resize',draw)
             "</script>");
 
   out.printf("<footer class=muted>Коли бракує місця, найстаріші файли видаляються автоматично.<br>"
-             "Wi-Fi %s · %s</footer></body></html>",
-             AP_SSID, apIp());
+             "Wi-Fi %s · %s%s%s%s</footer></body></html>",
+             AP_SSID, apIp(), home_net::connected() ? " · вдома: http://" : "",
+             home_net::connected() ? NET_HOSTNAME : "", home_net::connected() ? ".local/" : "");
   out.finish();
+}
+
+// --- Налаштування домашньої мережі й NAS (окрема сторінка /settings) ---
+// Друкує текст, безпечний для атрибута value='...'.
+void printAttr(Print& out, const char* v) {
+  for (; *v; ++v) {
+    switch (*v) {
+      case '&': out.print("&amp;"); break;
+      case '<': out.print("&lt;"); break;
+      case '>': out.print("&gt;"); break;
+      case '\'': out.print("&#39;"); break;
+      case '"': out.print("&quot;"); break;
+      default: out.write(static_cast<uint8_t>(*v));
+    }
+  }
+}
+
+void field(Print& out, const char* label, const char* name, const char* type, const char* value,
+           const char* hint) {
+  out.printf("<label style='display:block;margin-top:10px'>%s<input type=%s name=%s value='", label, type, name);
+  printAttr(out, value);
+  out.printf("' autocomplete=off autocapitalize=off style='width:100%%;margin-top:4px;background:var(--bg);"
+             "color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px;font-size:15px'></label>");
+  if (hint && hint[0]) out.printf("<div class=muted style='font-size:12px;margin-top:3px'>%s</div>", hint);
+}
+
+void handleSettings() {
+  const settings::Net n = settings::get();
+  ChunkedPrint out(server);
+  beginChunked("text/html; charset=utf-8");
+  out.printf(
+      "<!doctype html><html><head><meta charset=utf-8>"
+      "<meta name=viewport content='width=device-width,initial-scale=1'>"
+      "<title>Налаштування · ДМРВ logger</title><style>%s</style></head><body>"
+      "<header><h1>Налаштування<small>v%s</small></h1><a class='btn sec sm' href=/>← Назад</a></header>",
+      PAGE_CSS, FW_VERSION);
+  if (server.hasArg("ok"))
+    out.print("<div class=card style='margin-bottom:10px'><span class='pill ok'>Збережено</span></div>");
+
+  out.print("<form method=post action=/settings style='display:block;margin:0'>");
+
+  out.print("<h2>Домашня мережа Wi-Fi</h2><div class=card>");
+  out.print("<p class=muted style='margin:0'>Плата підключається до неї паралельно зі своєю точкою доступу. "
+            "Вдома сторінка відкривається як <b>http://dmrv.local/</b>.</p>");
+  field(out, "Назва мережі (SSID)", "ss", "text", n.sta_ssid, "Порожньо — не підключатися.");
+  field(out, "Пароль", "sp", "password", "", n.sta_pass[0] ? "Збережено. Залиште порожнім, щоб не змінювати." : "");
+  if (home_net::connected())
+    out.printf("<div class=row style='margin-top:10px'><span>Зараз</span><span>підключено · %s</span></div>",
+               home_net::ip());
+  out.print("</div>");
+
+  out.print("<h2>NAS (FTP)</h2><div class=card>");
+  out.print("<p class=muted style='margin:0'>Закриті логи відправляються як CSV і після підтвердження NAS "
+            "видаляються з плати. TrueNAS: System → Services → FTP, окремий користувач і dataset.</p>");
+  field(out, "Адреса NAS", "fh", "text", n.ftp_host, "IP, напр. 192.168.1.10");
+  char port[8];
+  snprintf(port, sizeof(port), "%u", n.ftp_port);
+  field(out, "Порт FTP", "fp", "number", port, "");
+  field(out, "Користувач", "fu", "text", n.ftp_user, "");
+  field(out, "Пароль", "fw", "password", "", n.ftp_pass[0] ? "Збережено. Залиште порожнім, щоб не змінювати." : "");
+  field(out, "Папка на NAS", "fd", "text", n.ftp_dir, "Відносно кореня FTP, напр. dmrv. Створиться, якщо немає.");
+  out.printf("<label style='display:flex;gap:8px;align-items:center;margin-top:12px;font-size:15px;color:var(--text)'>"
+             "<input type=checkbox name=on value=1%s> Відправляти логи на NAS</label>",
+             n.upload_on ? " checked" : "");
+  out.print("</div>");
+
+  out.print("<input class='btn full' type=submit value='Зберегти'></form>");
+  out.print("<footer class=muted>Паролі зберігаються лише в пам'яті плати й на сторінці не показуються.</footer>"
+            "</body></html>");
+  out.finish();
+}
+
+void handleSettingsSave() {
+  settings::Net n = settings::get();
+  strlcpy(n.sta_ssid, server.arg("ss").c_str(), sizeof(n.sta_ssid));
+  if (server.arg("sp").length()) strlcpy(n.sta_pass, server.arg("sp").c_str(), sizeof(n.sta_pass));
+  if (!n.sta_ssid[0]) n.sta_pass[0] = 0;
+  strlcpy(n.ftp_host, server.arg("fh").c_str(), sizeof(n.ftp_host));
+  const long port = server.arg("fp").toInt();
+  n.ftp_port = (port > 0 && port < 65536) ? static_cast<uint16_t>(port) : 21;
+  strlcpy(n.ftp_user, server.arg("fu").c_str(), sizeof(n.ftp_user));
+  if (server.arg("fw").length()) strlcpy(n.ftp_pass, server.arg("fw").c_str(), sizeof(n.ftp_pass));
+  strlcpy(n.ftp_dir, server.arg("fd").c_str(), sizeof(n.ftp_dir));
+  n.upload_on = server.hasArg("on");
+  const bool sta_changed = strcmp(n.sta_ssid, settings::get().sta_ssid) != 0 || server.arg("sp").length();
+  settings::set(n);
+  nas::requestNow();
+  server.sendHeader("Location", "/settings?ok=1");
+  server.send(303);
+  if (sta_changed) home_net::apply();   // після відповіді: телефон може на мить відключитися
+}
+
+void handleNasNow() {
+  nas::requestNow();
+  server.sendHeader("Location", "/");
+  server.send(303);
 }
 
 void handleDownload() {
@@ -636,8 +776,11 @@ void handleDeleteAll() {
 bool g_routes = false;   // маршрути реєструються один раз; точка доступу може вмикатися знову
 
 void startAp() {
-  WiFi.mode(WIFI_AP);
+  // З домашньою мережею — точка доступу й клієнт одночасно. Увага: точка доступу
+  // переходить на канал домашньої мережі, тож телефон на DMRV-logger на мить відключиться.
+  WiFi.mode(settings::staConfigured() ? WIFI_AP_STA : WIFI_AP);
   WiFi.softAP(AP_SSID, AP_PASSWORD);
+  home_net::radioOn();
   if (!g_routes) {
     server.on("/", handleRoot);
     server.on("/dl", handleDownload);
@@ -649,6 +792,9 @@ void startAp() {
     server.on("/delall", handleDeleteAll);
     server.on("/format", HTTP_POST, handleFormat);
     server.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
+    server.on("/settings", HTTP_GET, handleSettings);
+    server.on("/settings", HTTP_POST, handleSettingsSave);
+    server.on("/nas/now", handleNasNow);
     g_routes = true;
   }
   server.begin();
@@ -687,8 +833,8 @@ void loop() {
   const uint32_t now = millis();
   if (now - g_last_check_ms < 1000) return;   // кількість клієнтів перевіряємо раз на секунду
   g_last_check_ms = now;
-  if (WiFi.softAPgetStationNum() > 0) {
-    g_last_client_ms = now;
+  if (WiFi.softAPgetStationNum() > 0 || home_net::connected()) {
+    g_last_client_ms = now;   // вдома Wi-Fi не вимикаємо: потрібні dmrv.local і відправка на NAS
   } else if (now - g_last_client_ms >= WIFI_IDLE_OFF_MS) {
     stopAp(true);
     Serial.printf("# Wi-Fi вимкнено: %lu хв без підключень. Увімкнути — кнопка BOOT або перезапуск\n",

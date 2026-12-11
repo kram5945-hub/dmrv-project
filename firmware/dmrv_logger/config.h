@@ -167,6 +167,16 @@ constexpr bool     WEB_ENABLED   = true;
 constexpr uint32_t WIFI_IDLE_OFF_MS = 5UL * 60UL * 1000UL;
 // Графік на веб-сторінці: точка кожні TREND_STEP_MS, у RAM останні TREND_LEN точок
 // (600 × 100 мс = 60 с, ≈7 КБ RAM). Береться з останнього вимірювання, на запис не впливає.
+// Домашня мережа і NAS (рішення власника 11.12.2026). Реквізити — на сторінці /settings (NVS).
+// Плата тримає свою точку доступу і паралельно підключається до домашньої мережі;
+// там сторінка доступна як http://dmrv.local/. Закриті логи йдуть на NAS по FTP як CSV.
+constexpr char     NET_HOSTNAME[]       = "dmrv";                         // dmrv.local
+constexpr char     NET_TZ[]             = "EET-2EEST,M3.5.0/3,M10.5.0/4";  // Europe/Kyiv
+constexpr char     NET_NTP1[]           = "pool.ntp.org";
+constexpr char     NET_NTP2[]           = "time.google.com";
+constexpr uint32_t NAS_RETRY_MS         = 60UL * 1000UL;   // після помилки — повтор через хвилину
+constexpr uint32_t NAS_IO_TIMEOUT_MS    = 15000;           // тайм-аут відповіді FTP
+
 constexpr uint32_t TREND_STEP_MS = 100;
 constexpr uint16_t TREND_LEN     = 600;
 

@@ -24,6 +24,9 @@
 #include "capture_control.h"
 #include "web_server.h"
 #include "status_led.h"
+#include "settings.h"
+#include "home_net.h"
+#include "nas_upload.h"
 
 namespace {
 
@@ -271,7 +274,10 @@ void setup() {
   if (!sampler::begin(&g_ads)) Serial.println("# ПОМИЛКА: не вдалося створити задачу збору");
 
   web::setStatusRefs(g_ads_ok, g_flash_ok);
+  settings::begin();
+  home_net::begin();
   web::begin();
+  if (WEB_ENABLED) nas::begin();
   if (WEB_ENABLED) Serial.printf("# веб: http://%s/ (SSID %s, пароль %s)\n", web::apIp(), AP_SSID, AP_PASSWORD);
 
   if (g_flash_ok) flash::list(Serial);
@@ -282,6 +288,7 @@ void loop() {
   pollSerial();
   pollBootButton();
   web::loop();
+  home_net::loop();
   // Ті самі помилки й попередження, що в блоці на веб-сторінці (перевірка раз на STATUS_LED_CHECK_MS).
   static uint32_t led_check_ms = 0;
   static bool led_err = false;

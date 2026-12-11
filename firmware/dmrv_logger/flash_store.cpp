@@ -3,6 +3,7 @@
 #include <FS.h>
 #include <LittleFS.h>
 #include "esp_partition.h"
+#include <sys/time.h>
 
 namespace flash {
 namespace {
@@ -34,9 +35,33 @@ struct __attribute__((packed)) FileFooter {
 bool s_ok = false;
 File s_open_file;
 uint16_t s_open_index = 0;
+volatile uint16_t s_busy_index = 0;   // файл, що зараз відправляється на NAS — не видаляти
 
 void pathFor(uint16_t index, char* buf, size_t len) {
   snprintf(buf, len, "/cap_%03u.bin", static_cast<unsigned>(index));
+}
+
+// Поруч із логом — файл часу початку «/cap_NNN.t» (8 байт: мс від 1970 UTC), якщо на момент
+// запису плата знала реальний час (NTP через домашню мережу).
+void timePathFor(uint16_t index, char* buf, size_t len) {
+  snprintf(buf, len, "/cap_%03u.t", static_cast<unsigned>(index));
+}
+
+// Видаляє лог і його файл часу.
+bool removeFiles(uint16_t index) {
+  char path[24];
+  timePathFor(index, path, sizeof(path));
+  if (LittleFS.exists(path)) LittleFS.remove(path);
+  pathFor(index, path, sizeof(path));
+  return LittleFS.remove(path);
+}
+
+// Поточний реальний час у мс, або 0, якщо годинник ще не синхронізовано.
+int64_t nowEpochMs() {
+  struct timeval tv;
+  gettimeofday(&tv, nullptr);
+  if (tv.tv_sec < 1700000000) return 0;   // ще не синхронізовано (до листопада 2023)
+  return static_cast<int64_t>(tv.tv_sec) * 1000 + tv.tv_usec / 1000;
 }
 
 // Розбирає ім'я файлу ("cap_007.bin" або "/cap_007.bin") у номер; 0 — не наш файл.
@@ -58,7 +83,7 @@ uint16_t oldestClosedIndex() {
   if (!root) return 0;
   for (File f = root.openNextFile(); f; f = root.openNextFile()) {
     const uint16_t i = indexOf(f.name());
-    if (i && i != s_open_index && (best == 0 || i < best)) best = i;
+    if (i && i != s_open_index && i != s_busy_index && (best == 0 || i < best)) best = i;
   }
   return best;
 }
@@ -69,9 +94,7 @@ void makeRoom(size_t need_free) {
   while (s_ok && freeBytes() < need_free) {
     const uint16_t victim = oldestClosedIndex();
     if (!victim) break;
-    char path[24];
-    pathFor(victim, path, sizeof(path));
-    LittleFS.remove(path);
+    removeFiles(victim);
   }
 }
 
@@ -187,10 +210,36 @@ bool exists(uint16_t index) {
 }
 
 bool remove(uint16_t index) {
-  if (!s_ok || index == 0 || index == s_open_index) return false;
+  if (!s_ok || index == 0 || index == s_open_index || index == s_busy_index) return false;
+  return removeFiles(index);
+}
+
+uint16_t oldestClosed() { return oldestClosedIndex(); }
+
+void setBusy(uint16_t index) { s_busy_index = index; }
+
+bool setStartEpochMs(uint16_t index, int64_t epoch_ms) {
+  if (!s_ok || index == 0 || epoch_ms <= 0) return false;
   char path[24];
-  pathFor(index, path, sizeof(path));
-  return LittleFS.remove(path);
+  timePathFor(index, path, sizeof(path));
+  File f = LittleFS.open(path, FILE_WRITE);
+  if (!f) return false;
+  const bool ok = f.write(reinterpret_cast<const uint8_t*>(&epoch_ms), sizeof(epoch_ms)) == sizeof(epoch_ms);
+  f.close();
+  return ok;
+}
+
+bool startEpochMs(uint16_t index, int64_t& epoch_ms) {
+  epoch_ms = 0;
+  if (!s_ok || index == 0) return false;
+  char path[24];
+  timePathFor(index, path, sizeof(path));
+  if (!LittleFS.exists(path)) return false;
+  File f = LittleFS.open(path, FILE_READ);
+  if (!f) return false;
+  const bool ok = f.read(reinterpret_cast<uint8_t*>(&epoch_ms), sizeof(epoch_ms)) == sizeof(epoch_ms);
+  f.close();
+  return ok && epoch_ms > 0;
 }
 
 bool removeAll() {
@@ -198,10 +247,10 @@ bool removeAll() {
   bool ok = true;
   const uint16_t last = lastIndex();
   for (uint16_t i = 1; i <= last; ++i) {
-    if (i == s_open_index) continue;
+    if (i == s_open_index || i == s_busy_index) continue;
     char path[24];
     pathFor(i, path, sizeof(path));
-    if (LittleFS.exists(path)) ok = LittleFS.remove(path) && ok;
+    if (LittleFS.exists(path)) ok = removeFiles(i) && ok;
   }
   return ok;
 }
@@ -242,6 +291,13 @@ uint16_t openNewCapture(const CaptureFixedMeta& meta) {
   }
   s_open_file.flush();
   s_open_index = index;
+  // Час початку: якщо годинник уже синхронізований — одразу; інакше його допише
+  // home_net при першій синхронізації. Старий файл часу з тим самим номером прибираємо.
+  char tpath[24];
+  timePathFor(index, tpath, sizeof(tpath));
+  if (LittleFS.exists(tpath)) LittleFS.remove(tpath);
+  const int64_t now_ms = nowEpochMs();
+  if (now_ms) setStartEpochMs(index, now_ms);
   return index;
 }
 

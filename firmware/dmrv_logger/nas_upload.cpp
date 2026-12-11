@@ -1,0 +1,318 @@
+#include "nas_upload.h"
+#include "config.h"
+#include "settings.h"
+#include "home_net.h"
+#include "flash_store.h"
+#include "csv_export.h"
+#include <WiFi.h>
+#include <sys/time.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+
+namespace nas {
+namespace {
+
+SemaphoreHandle_t g_mtx = nullptr;
+Status g_st{};
+volatile uint32_t g_next_try_ms = 0;
+volatile bool g_retry_wait = false;
+
+void setState(const char* s) {
+  xSemaphoreTake(g_mtx, portMAX_DELAY);
+  strlcpy(g_st.state, s, sizeof(g_st.state));
+  xSemaphoreGive(g_mtx);
+}
+
+void setError(const char* e) {
+  xSemaphoreTake(g_mtx, portMAX_DELAY);
+  strlcpy(g_st.last_err, e, sizeof(g_st.last_err));
+  xSemaphoreGive(g_mtx);
+}
+
+int64_t nowEpochMs() {
+  struct timeval tv;
+  gettimeofday(&tv, nullptr);
+  if (tv.tv_sec < 1700000000) return 0;
+  return static_cast<int64_t>(tv.tv_sec) * 1000 + tv.tv_usec / 1000;
+}
+
+// ---------------------------------------------------------------------------
+// Мінімальний FTP-клієнт: керувальне з'єднання + пасивний режим для даних.
+// ---------------------------------------------------------------------------
+class Ftp {
+public:
+  char err[96] = "";
+
+  bool open(const settings::Net& n) {
+    if (!ctrl_.connect(n.ftp_host, n.ftp_port, NAS_IO_TIMEOUT_MS)) return fail("NAS не відповідає (адреса/порт FTP)");
+    if (reply() != 220) return fail("NAS: немає привітання FTP");
+    int c = cmd("USER %s", n.ftp_user);
+    if (c == 331) c = cmd("PASS %s", n.ftp_pass);
+    if (c != 230) return fail("NAS: невірний користувач або пароль FTP");
+    if (cmd("TYPE I") != 200) return fail("NAS: TYPE I відхилено");
+    return cwdPath(n.ftp_dir);
+  }
+
+  // Передає дані: tmp_name — тимчасове ім'я, після 226 перейменовується в name.
+  template <typename F>
+  bool store(const char* tmp_name, const char* name, F writer) {
+    IPAddress dip;
+    uint16_t dport = 0;
+    if (!pasv(dip, dport)) return false;
+    WiFiClient data;
+    if (!data.connect(dip, dport, NAS_IO_TIMEOUT_MS)) return fail("NAS: не вдалося відкрити канал даних");
+    const int c = cmd("STOR %s", tmp_name);
+    if (c != 150 && c != 125) { data.stop(); return fail("NAS: запис файлу відхилено (права на папку?)"); }
+    BufferedPrint bp(data);
+    const bool ok = writer(bp) && bp.flushAll();
+    data.stop();
+    const int done = reply();
+    if (!ok) return fail("NAS: обрив під час передачі");
+    if (done != 226 && done != 250) return fail("NAS не підтвердив отримання файлу");
+    if (cmd("RNFR %s", tmp_name) != 350 || cmd("RNTO %s", name) != 250)
+      return fail("NAS: не вдалося перейменувати файл");
+    return true;
+  }
+
+  void close() {
+    if (ctrl_.connected()) { send("QUIT"); reply(); }
+    ctrl_.stop();
+  }
+
+private:
+  WiFiClient ctrl_;
+
+  // Буфер ~1,4 КБ: запис у WiFiClient дрібними шматками дуже повільний.
+  class BufferedPrint : public Print {
+  public:
+    explicit BufferedPrint(WiFiClient& c) : c_(c) {}
+    size_t write(uint8_t b) override { return write(&b, 1); }
+    size_t write(const uint8_t* p, size_t n) override {
+      size_t done = 0;
+      while (done < n && ok_) {
+        const size_t k = min(n - done, sizeof(buf_) - len_);
+        memcpy(buf_ + len_, p + done, k);
+        len_ += k;
+        done += k;
+        if (len_ == sizeof(buf_)) flushAll();
+      }
+      return ok_ ? n : 0;
+    }
+    bool flushAll() {
+      size_t off = 0;
+      while (ok_ && off < len_) {
+        const size_t w = c_.write(buf_ + off, len_ - off);
+        if (w == 0) ok_ = false;
+        off += w;
+      }
+      len_ = 0;
+      return ok_;
+    }
+    bool ok() const { return ok_; }
+  private:
+    WiFiClient& c_;
+    uint8_t buf_[1400];
+    size_t len_ = 0;
+    bool ok_ = true;
+  };
+
+  bool fail(const char* m) {
+    strlcpy(err, m, sizeof(err));
+    return false;
+  }
+
+  void send(const char* line) {
+    ctrl_.print(line);
+    ctrl_.print("\r\n");
+  }
+
+  int cmd(const char* fmt, ...) {
+    char line[160];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(line, sizeof(line), fmt, ap);
+    va_end(ap);
+    send(line);
+    return reply();
+  }
+
+  // Читає відповідь (включно з багаторядковою «123-...» ... «123 ...»); повертає код або 0.
+  int reply(char* text = nullptr, size_t tlen = 0) {
+    char line[200];
+    int code = 0;
+    const uint32_t t0 = millis();
+    while (millis() - t0 < NAS_IO_TIMEOUT_MS) {
+      size_t n = 0;
+      bool got = false;
+      while (millis() - t0 < NAS_IO_TIMEOUT_MS) {
+        if (!ctrl_.available()) {
+          if (!ctrl_.connected()) return 0;
+          vTaskDelay(pdMS_TO_TICKS(5));
+          continue;
+        }
+        const char ch = static_cast<char>(ctrl_.read());
+        if (ch == '\n') { got = true; break; }
+        if (ch != '\r' && n < sizeof(line) - 1) line[n++] = ch;
+      }
+      if (!got) return 0;
+      line[n] = 0;
+      if (n < 4 || !isdigit(line[0]) || !isdigit(line[1]) || !isdigit(line[2])) continue;
+      const int c = atoi(line);
+      if (!code) code = c;
+      if (c == code && line[3] == ' ') {
+        if (text) strlcpy(text, line, tlen);
+        return code;
+      }
+    }
+    return 0;
+  }
+
+  bool pasv(IPAddress& ip, uint16_t& port) {
+    char text[200];
+    send("PASV");
+    if (reply(text, sizeof(text)) != 227) return fail("NAS: пасивний режим FTP відхилено");
+    const char* p = strchr(text, '(');
+    unsigned h1, h2, h3, h4, p1, p2;
+    if (!p || sscanf(p, "(%u,%u,%u,%u,%u,%u)", &h1, &h2, &h3, &h4, &p1, &p2) != 6)
+      return fail("NAS: незрозуміла відповідь PASV");
+    ip = ctrl_.remoteIP();   // адреса самого NAS (надійніше за адресу з відповіді)
+    port = static_cast<uint16_t>(p1 * 256 + p2);
+    return true;
+  }
+
+  // Переходить у папку (вкладені через '/'), створюючи відсутні.
+  bool cwdPath(const char* dir) {
+    if (!dir || !dir[0]) return true;
+    char path[96];
+    strlcpy(path, dir, sizeof(path));
+    if (path[0] == '/' && cmd("CWD /") != 250) return fail("NAS: немає доступу до кореня FTP");
+    for (char* seg = strtok(path, "/"); seg; seg = strtok(nullptr, "/")) {
+      if (cmd("CWD %s", seg) == 250) continue;
+      if (cmd("MKD %s", seg) != 257 || cmd("CWD %s", seg) != 250) return fail("NAS: не вдалося створити/відкрити папку");
+    }
+    return true;
+  }
+};
+
+// Відправляє один закритий файл. true — NAS підтвердив отримання.
+bool uploadOne(uint16_t idx, const settings::Net& n, char* out_name, size_t name_len, char* err, size_t err_len) {
+  flash::Reader r;
+  if (!r.open(idx)) { strlcpy(err, "не вдалося прочитати файл на платі", err_len); return false; }
+
+  int64_t start_ms = 0;
+  char start_local[24] = "";
+  char name[48];
+  if (flash::startEpochMs(idx, start_ms) &&
+      home_net::formatLocal(start_ms, "%Y-%m-%d %H:%M:%S", start_local, sizeof(start_local))) {
+    char stamp[24];
+    home_net::formatLocal(start_ms, "%Y-%m-%d_%H-%M-%S", stamp, sizeof(stamp));
+    snprintf(name, sizeof(name), "dmrv_%s.csv", stamp);
+  } else {
+    char up[24] = "";
+    if (home_net::formatLocal(nowEpochMs(), "%Y-%m-%d_%H-%M", up, sizeof(up)))
+      snprintf(name, sizeof(name), "dmrv_notime_%03u_up%s.csv", idx, up);
+    else
+      snprintf(name, sizeof(name), "dmrv_notime_%03u.csv", idx);
+  }
+  char tmp[56];
+  snprintf(tmp, sizeof(tmp), ".%s.part", name);
+
+  Ftp ftp;
+  bool ok = ftp.open(n);
+  if (ok) {
+    char src[16];
+    snprintf(src, sizeof(src), "flash:%u", idx);
+    ok = ftp.store(tmp, name, [&](Print& out) {
+      csv::printBegin(out, r.fixedMeta(), r.stats(), src, start_local[0] ? start_local : nullptr);
+      Sample s;
+      uint32_t rows = 0;
+      while (r.next(s)) {
+        csv::printRow(out, r.fixedMeta(), s);
+        rows++;
+        if ((rows & 1023) == 0) vTaskDelay(1);   // віддати процесор іншим задачам ядра
+      }
+      csv::printEnd(out, rows);
+      return true;
+    });
+  }
+  if (!ok) strlcpy(err, ftp.err, err_len);
+  ftp.close();
+  r.close();
+  if (ok) strlcpy(out_name, name, name_len);
+  return ok;
+}
+
+void taskFn(void*) {
+  for (;;) {
+    vTaskDelay(pdMS_TO_TICKS(2000));
+    const settings::Net n = settings::get();
+    if (!n.upload_on) { setState("вимкнено в налаштуваннях"); continue; }
+    if (!settings::ftpConfigured()) { setState("NAS не налаштовано"); continue; }
+    if (!home_net::connected()) { setState("немає домашньої мережі"); continue; }
+    if (g_retry_wait && static_cast<int32_t>(millis() - g_next_try_ms) < 0) {
+      setState("пауза після помилки");
+      continue;
+    }
+    g_retry_wait = false;
+
+    const uint16_t idx = flash::oldestClosed();
+    if (!idx) { setState("усе відправлено"); continue; }
+
+    flash::setBusy(idx);
+    xSemaphoreTake(g_mtx, portMAX_DELAY);
+    g_st.sending_index = idx;
+    snprintf(g_st.state, sizeof(g_st.state), "відправляється файл #%u", idx);
+    xSemaphoreGive(g_mtx);
+
+    char name[48] = "";
+    char err[96] = "";
+    const bool ok = uploadOne(idx, n, name, sizeof(name), err, sizeof(err));
+    flash::setBusy(0);
+
+    xSemaphoreTake(g_mtx, portMAX_DELAY);
+    g_st.sending_index = 0;
+    xSemaphoreGive(g_mtx);
+
+    if (ok) {
+      flash::remove(idx);
+      xSemaphoreTake(g_mtx, portMAX_DELAY);
+      strlcpy(g_st.last_name, name, sizeof(g_st.last_name));
+      g_st.last_ok_ms = nowEpochMs();
+      g_st.last_ok_uptime = millis();
+      g_st.sent_count++;
+      g_st.last_err[0] = 0;
+      xSemaphoreGive(g_mtx);
+      Serial.printf("# NAS: файл #%u відправлено як %s, видалено з плати\n", idx, name);
+    } else {
+      setError(err);
+      g_next_try_ms = millis() + NAS_RETRY_MS;
+      g_retry_wait = true;
+      Serial.printf("# NAS: файл #%u не відправлено: %s\n", idx, err);
+    }
+  }
+}
+
+}  // namespace
+
+void begin() {
+  if (g_mtx) return;
+  g_mtx = xSemaphoreCreateMutex();
+  strlcpy(g_st.state, "очікування", sizeof(g_st.state));
+  // Ядро 0, низький пріоритет: мережа й читання flash не заважають збору (ядро 1).
+  xTaskCreatePinnedToCore(taskFn, "nas", 8192, nullptr, 1, nullptr, 0);
+}
+
+Status status() {
+  Status s{};
+  if (!g_mtx) return s;
+  xSemaphoreTake(g_mtx, portMAX_DELAY);
+  s = g_st;
+  xSemaphoreGive(g_mtx);
+  return s;
+}
+
+void requestNow() {
+  g_retry_wait = false;
+}
+
+}  // namespace nas

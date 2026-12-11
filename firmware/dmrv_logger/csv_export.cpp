@@ -11,9 +11,11 @@ float adcToSensorVolts(int16_t raw, float fsr, float ratio) {
 
 }  // namespace
 
-void printBegin(Print& out, const CaptureFixedMeta& m, const CaptureStats& st, const char* source) {
+void printBegin(Print& out, const CaptureFixedMeta& m, const CaptureStats& st, const char* source,
+                const char* start_local) {
   out.println("# BEGIN");
   out.printf("# fw=%s source=%s\n", FW_VERSION, source);
+  if (start_local) out.printf("# start_time=%s (Europe/Kyiv, за NTP; ≈ час першого рядка)\n", start_local);
   if (st.stats_known) {
     out.printf("# period_ms=%u rows=%lu overruns=%lu ads_errors=%lu max_cycle_us=%lu\n", m.period_ms,
                static_cast<unsigned long>(st.count), static_cast<unsigned long>(st.overruns),
