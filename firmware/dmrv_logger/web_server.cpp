@@ -577,7 +577,7 @@ void handleSettings() {
   field(out, "Порт FTP", "fp", "number", port, "");
   field(out, "Користувач", "fu", "text", n.ftp_user, "");
   field(out, "Пароль", "fw", "password", "", n.ftp_pass[0] ? "Збережено. Залиште порожнім, щоб не змінювати." : "");
-  field(out, "Папка на NAS", "fd", "text", n.ftp_dir, "Відносно кореня FTP, напр. dmrv. Створиться, якщо немає.");
+  field(out, "Папка на NAS", "fd", "text", n.ftp_dir, "Зазвичай порожньо: файли лягають у домашню теку користувача FTP. Підтеку вказуйте лише за потреби — створиться, якщо немає.");
   check(out, "on", "Відправляти логи на NAS", n.upload_on);
   out.print("</div>");
 
