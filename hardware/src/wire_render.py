@@ -37,8 +37,8 @@ NETNAME = {'GND': 'GND (маса)', '+12V': '+12 В', '+5V': '+5V', '+3V3': '+3V
            'DAC_OUT': 'ЦАП OUT → R8', 'G19_R': 'R8 → SA1:3'}
 ESPN = {f'L{i+1}': n for i, n in enumerate(J2)}
 ESPN.update({f'R{i+1}': n for i, n in enumerate(J3)})
-LABEL = {'R1': 'R1 47к', 'R2': 'R2 100к', 'R3': 'R3 47к', 'R4': 'R4 100к', 'R5': 'R5 22к', 'R6': 'R6 4,7к',
-         'R7': 'R7 10к', 'R8': 'R8 1к', 'VD1': 'VD1 1N5819'}
+LABEL = {'R1': 'R1 47к', 'R2': 'R2 100к', 'R3': 'R3 47к', 'R4': 'R4 100к', 'R5': 'R5 20к', 'R6': 'R6 4,7к',
+         'R7': 'R7 47к', 'R8': 'R8 1к', 'VD1': 'VD1 1N5819'}
 PADN = {k: v[0] for k, v in PADS.items()}
 PADS_SHORT = {'P12': '+12 В', 'PGE': 'МАСА ЕБУ', 'PM5': 'MAP C +5', 'PMS': 'MAP B сиг.', 'PMG': 'MAP A GND',
               'PDM': 'ДМРВ', 'PEC': 'ЕБУ G19', 'PRP': 'RPM'}
@@ -220,7 +220,7 @@ with PdfPages(f'{OUTBASE}.pdf') as pdf:
         ax.set_anchor('N')
         board(ax, mirror=not top, top=top)
         t = ('ВИГЛЯД З БОКУ ДЕТАЛЕЙ (зверху)' if top else 'ВИГЛЯД ЗНИЗУ — ДОРІЖКИ (дзеркально!)')
-        fig.text(0.5, 0.975, f'ДМРВ — макетка PY-10×10, дротяні доріжки, {VER} (схема v0.20) — {t}',
+        fig.text(0.5, 0.975, f'ДМРВ — макетка PY-10×10, дротяні доріжки, {VER} (схема v0.21) — {t}',
                  ha='center', va='top', fontsize=10.5, weight='bold')
         sub = ('Зверху — лише деталі, тумблер і гнізда модулів. Усі доріжки — знизу (тут показані блідо).' if top else
                'Голий луджений дріт 0,5–0,6 мм по рядах отворів (паяти до кожного 2–3-го отвору).\n'

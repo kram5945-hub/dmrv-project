@@ -6,14 +6,14 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 from pypdf import PdfReader, PdfWriter
 
-src, png = f'{OUT}/DMRV wiring v2.1 print.pdf', f'{OUT}/DMRV wiring v2.1 print.png'
+src, png = f'{OUT}/DMRV wiring v2.2 print.pdf', f'{OUT}/DMRV wiring v2.2 print.png'
 build(src, png, [[(0, 0, 1, 1)]], '/tmp/w_over.pdf')
 build(src, png, [[(0.0, 0.0, 0.53, 0.52)], [(0.47, 0.0, 1.0, 0.52)],
                  [(0.0, 0.48, 0.53, 1.0)], [(0.47, 0.48, 1.0, 1.0)]], '/tmp/w_tiles.pdf', do_trim=False)
 
 fig = plt.figure(figsize=(11.69, 8.27))
 notes = [
-    'ДМРВ — схема підключення v2.1 (за схемою v0.20): примітки',
+    'ДМРВ — схема підключення v2.2 (за схемою v0.21): примітки',
     '',
     'Аркуш 1 — уся схема на одному аркуші (огляд). Аркуші 2–5 — та сама схема великим шрифтом, 2×2:',
     '   2 — ліва верхня частина, 3 — права верхня, 4 — ліва нижня, 5 — права нижня. Краї перекриваються ≈6 %.',
@@ -40,4 +40,4 @@ w = PdfWriter()
 for f in ('/tmp/w_over.pdf', '/tmp/w_tiles.pdf', '/tmp/w_notes.pdf'):
     for p in PdfReader(f).pages:
         w.add_page(p)
-w.write(f'{OUT}/DMRV wiring v2.1 A4.pdf')
+w.write(f'{OUT}/DMRV wiring v2.2 A4.pdf')

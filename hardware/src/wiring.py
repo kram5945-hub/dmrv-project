@@ -36,7 +36,7 @@ with schemdraw.Drawing(show=False) as d:
     d.config(bgcolor='white', margin=1.5)
 
     d += elm.Label().at((-16, 40)).label(
-        'ДМРВ — повна схема підключення, v2.1 (за схемою v0.20)', fontsize=16.1, halign='left')
+        'ДМРВ — повна схема підключення, v2.2 (за схемою v0.21)', fontsize=16.1, halign='left')
 
     # ---------- Живлення ----------
     conn(d, (0, 36.5), 'X1:3  маса датчиків ЕБУ')
@@ -158,12 +158,12 @@ with schemdraw.Drawing(show=False) as d:
     yr = -4.0
     conn(d, (0, yr), 'X1:4  сигнал ЕБУ → комутатор\n(відвід, ≤15 В)')
     d += elm.Line().at((0, yr)).right().length(2.6)
-    d += elm.Resistor().right().label('R5\n22 кОм*')
+    d += elm.Resistor().right().label('R5\n20 кОм*')
     d += elm.Line().right().length(2.4)
     d += elm.Resistor().right().label('R6\n4,7 кОм*')
     d += elm.Dot()
     n3 = d.here
-    d += elm.Resistor().at(n3).down().label('R7\n10 кОм*', loc='bottom')
+    d += elm.Resistor().at(n3).down().label('R7\n47 кОм*', loc='bottom')
     gnd(d, d.here)
     l3 = elm.Line().at(n3).tox(33.0)
     d += l3
@@ -197,6 +197,6 @@ with schemdraw.Drawing(show=False) as d:
     conn(d, la.end, 'X1:6  → вхід G19 ЕБУ', side='right')
 
     for ext in ('svg', 'pdf'):
-        d.save(f'/home/claude/out/DMRV wiring v2.1 print.{ext}')
-    d.save('/home/claude/out/DMRV wiring v2.1 print.png', dpi=110)
+        d.save(f'/home/claude/out/DMRV wiring v2.2 print.{ext}')
+    d.save('/home/claude/out/DMRV wiring v2.2 print.png', dpi=110)
 print('ok')
