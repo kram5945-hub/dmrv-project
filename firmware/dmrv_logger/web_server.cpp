@@ -14,6 +14,7 @@
 #include <WiFi.h>
 #include <WebServer.h>
 #include <Update.h>
+#include <sys/time.h>
 
 namespace web {
 namespace {
@@ -382,37 +383,6 @@ setInterval(()=>{if(D.open)poll();},1000);window.addEventListener('resize',draw)
   out.print("</div></details>");
 
   // --- Закриті файли у flash, новіші зверху ---
-  // --- NAS: домашня мережа і відправка логів ---
-  {
-    const settings::Net n = settings::get();
-    const nas::Status ns = nas::status();
-    out.print("<h2>NAS</h2><div class=card>");
-    if (!n.sta_ssid[0] || !settings::ftpConfigured()) {
-      out.print("<div class=row style='border:0;padding:0'><span class=muted>Домашню мережу й NAS не налаштовано</span>"
-                "<a class='btn sm' href=/settings>Налаштувати</a></div>");
-    } else {
-      if (home_net::connected())
-        out.printf("<div class=row><span>Домашня мережа</span><span>%s · %s</span></div>", home_net::ssid(),
-                   home_net::ip());
-      else
-        out.printf("<div class=row><span>Домашня мережа</span><span class=muted>%s — не в зоні</span></div>",
-                   home_net::ssid());
-      out.printf("<div class=row><span>Стан</span><span>%s</span></div>", n.upload_on ? ns.state : "вимкнено");
-      if (ns.sent_count) {
-        char when[24] = "";
-        if (!home_net::formatLocal(ns.last_ok_ms, "%H:%M", when, sizeof(when)))
-          snprintf(when, sizeof(when), "%lu хв тому", static_cast<unsigned long>((millis() - ns.last_ok_uptime) / 60000UL));
-        out.printf("<div class=row><span>Відправлено</span><span>%lu файл(ів), останній о %s</span></div>"
-                   "<div class=muted style='margin-top:6px;word-break:break-all'>%s</div>",
-                   static_cast<unsigned long>(ns.sent_count), when, ns.last_name);
-      }
-      if (ns.last_err[0]) out.printf("<div class=warn style='margin-top:8px'>%s</div>", ns.last_err);
-      if (n.upload_on && home_net::connected())
-        out.print("<a class='btn sec full' href=/nas/now>Відправити зараз</a>");
-    }
-    out.print("</div>");
-  }
-
   // Пам'ять для логів — поруч зі списком файлів.
   out.printf(
       "<h2>Пам'ять для логів</h2><div class=card><div class=row style='border:0;padding:0'>"
@@ -484,8 +454,8 @@ setInterval(()=>{if(D.open)poll();},1000);window.addEventListener('resize',draw)
 
   out.printf("<footer class=muted>Коли бракує місця, найстаріші файли видаляються автоматично.<br>"
              "Wi-Fi %s · %s%s%s%s</footer></body></html>",
-             AP_SSID, apIp(), home_net::connected() ? " · вдома: http://" : "",
-             home_net::connected() ? NET_HOSTNAME : "", home_net::connected() ? ".local/" : "");
+             AP_SSID, apIp(), home_net::mdnsOn() ? " · вдома: http://" : "",
+             home_net::mdnsOn() ? NET_HOSTNAME : "", home_net::mdnsOn() ? ".local/" : "");
   out.finish();
 }
 
@@ -513,6 +483,11 @@ void field(Print& out, const char* label, const char* name, const char* type, co
   if (hint && hint[0]) out.printf("<div class=muted style='font-size:12px;margin-top:3px'>%s</div>", hint);
 }
 
+void check(Print& out, const char* name, const char* label, bool on) {
+  out.printf("<label style='display:flex;gap:8px;align-items:center;margin-top:12px;font-size:15px;color:var(--text)'>"
+             "<input type=checkbox name=%s value=1%s> %s</label>", name, on ? " checked" : "", label);
+}
+
 void handleSettings() {
   const settings::Net n = settings::get();
   ChunkedPrint out(server);
@@ -525,17 +500,72 @@ void handleSettings() {
       PAGE_CSS, FW_VERSION);
   if (server.hasArg("ok"))
     out.print("<div class=card style='margin-bottom:10px'><span class='pill ok'>Збережено</span></div>");
+  if (server.hasArg("err"))
+    out.print("<div class=card style='margin-bottom:10px'><span class='pill bad'>Не збережено: перевірте IP-адресу, "
+              "шлюз і маску</span></div>");
+
+  // --- Стан мережі й NAS ---
+  {
+    const nas::Status ns = nas::status();
+    out.print("<h2>Стан</h2><div class=card>");
+    if (!settings::staConfigured())
+      out.print("<div class=row><span>Домашня мережа</span><span class=muted>вимкнено / не задано</span></div>");
+    else if (home_net::connected())
+      out.printf("<div class=row><span>Домашня мережа</span><span>%s · %s</span></div>", home_net::ssid(),
+                 home_net::ip());
+    else
+      out.printf("<div class=row><span>Домашня мережа</span><span class=muted>%s — не в зоні</span></div>",
+                 home_net::ssid());
+    out.printf("<div class=row><span>dmrv.local</span><span%s>%s</span></div>", home_net::mdnsOn() ? "" : " class=muted",
+               home_net::mdnsOn() ? "працює" : (n.mdns_on ? "після підключення" : "вимкнено"));
+    char now_txt[24] = "";
+    struct timeval tv;
+    gettimeofday(&tv, nullptr);
+    if (home_net::timeSynced() &&
+        home_net::formatLocal(static_cast<int64_t>(tv.tv_sec) * 1000, "%d.%m.%Y %H:%M", now_txt, sizeof(now_txt)))
+      out.printf("<div class=row><span>Час</span><span>%s</span></div>", now_txt);
+    else
+      out.printf("<div class=row><span>Час</span><span class=muted>%s</span></div>",
+                 n.ntp_on ? "ще не синхронізовано" : "вимкнено");
+    out.printf("<div class=row><span>NAS</span><span>%s</span></div>", n.upload_on ? ns.state : "вимкнено");
+    if (ns.sent_count) {
+      char when[24] = "";
+      if (!home_net::formatLocal(ns.last_ok_ms, "%H:%M", when, sizeof(when)))
+        snprintf(when, sizeof(when), "%lu хв тому", static_cast<unsigned long>((millis() - ns.last_ok_uptime) / 60000UL));
+      out.printf("<div class=row><span>Відправлено</span><span>%lu файл(ів), останній о %s</span></div>"
+                 "<div class=muted style='margin-top:6px;word-break:break-all'>%s</div>",
+                 static_cast<unsigned long>(ns.sent_count), when, ns.last_name);
+    }
+    if (ns.last_err[0]) out.printf("<div class=warn style='margin-top:8px'>%s</div>", ns.last_err);
+    if (n.upload_on && home_net::connected())
+      out.print("<a class='btn sec full' href=/nas/now>Відправити зараз</a>");
+    out.print("</div>");
+  }
 
   out.print("<form method=post action=/settings style='display:block;margin:0'>");
 
   out.print("<h2>Домашня мережа Wi-Fi</h2><div class=card>");
-  out.print("<p class=muted style='margin:0'>Плата підключається до неї паралельно зі своєю точкою доступу. "
-            "Вдома сторінка відкривається як <b>http://dmrv.local/</b>.</p>");
-  field(out, "Назва мережі (SSID)", "ss", "text", n.sta_ssid, "Порожньо — не підключатися.");
+  check(out, "son", "Підключатися до домашньої мережі", n.sta_on);
+  out.print("<p class=muted style='margin:6px 0 0'>Паралельно зі своєю точкою доступу DMRV-logger.</p>");
+  field(out, "Назва мережі (SSID)", "ss", "text", n.sta_ssid, "");
   field(out, "Пароль", "sp", "password", "", n.sta_pass[0] ? "Збережено. Залиште порожнім, щоб не змінювати." : "");
-  if (home_net::connected())
-    out.printf("<div class=row style='margin-top:10px'><span>Зараз</span><span>підключено · %s</span></div>",
-               home_net::ip());
+  out.printf("<div style='margin-top:12px;display:flex;gap:16px'>"
+             "<label style='display:flex;gap:6px;align-items:center;font-size:15px;color:var(--text)'>"
+             "<input type=radio name=dhcp value=1%s onchange=ipv()> Адреса від роутера (DHCP)</label>"
+             "<label style='display:flex;gap:6px;align-items:center;font-size:15px;color:var(--text)'>"
+             "<input type=radio name=dhcp value=0%s onchange=ipv()> Вручну</label></div><div id=ipf>",
+             n.dhcp ? " checked" : "", n.dhcp ? "" : " checked");
+  field(out, "IP-адреса", "ip", "text", n.ip, "Напр. 192.168.1.60 — поза діапазоном DHCP роутера.");
+  field(out, "Шлюз", "gw", "text", n.gw, "Зазвичай адреса роутера, напр. 192.168.1.1");
+  field(out, "Маска", "mk", "text", n.mask[0] ? n.mask : "255.255.255.0", "");
+  field(out, "DNS", "dn", "text", n.dns, "Порожньо — як шлюз.");
+  out.print("</div><script>function ipv(){document.getElementById('ipf').style.display="
+            "document.querySelector('input[name=dhcp]:checked').value==='0'?'':'none';}ipv();</script>");
+  out.print("</div>");
+
+  out.print("<h2>Служби</h2><div class=card>");
+  check(out, "mdns", "Ім'я dmrv.local (вдома сторінка відкривається за іменем)", n.mdns_on);
+  check(out, "ntp", "Реальний час з інтернету (дата й час у назвах файлів на NAS)", n.ntp_on);
   out.print("</div>");
 
   out.print("<h2>NAS (FTP)</h2><div class=card>");
@@ -548,9 +578,7 @@ void handleSettings() {
   field(out, "Користувач", "fu", "text", n.ftp_user, "");
   field(out, "Пароль", "fw", "password", "", n.ftp_pass[0] ? "Збережено. Залиште порожнім, щоб не змінювати." : "");
   field(out, "Папка на NAS", "fd", "text", n.ftp_dir, "Відносно кореня FTP, напр. dmrv. Створиться, якщо немає.");
-  out.printf("<label style='display:flex;gap:8px;align-items:center;margin-top:12px;font-size:15px;color:var(--text)'>"
-             "<input type=checkbox name=on value=1%s> Відправляти логи на NAS</label>",
-             n.upload_on ? " checked" : "");
+  check(out, "on", "Відправляти логи на NAS", n.upload_on);
   out.print("</div>");
 
   out.print("<input class='btn full' type=submit value='Зберегти'></form>");
@@ -560,7 +588,24 @@ void handleSettings() {
 }
 
 void handleSettingsSave() {
-  settings::Net n = settings::get();
+  const settings::Net old = settings::get();
+  settings::Net n = old;
+  n.sta_on = server.hasArg("son");
+  n.dhcp = server.arg("dhcp") != "0";
+  strlcpy(n.ip, server.arg("ip").c_str(), sizeof(n.ip));
+  strlcpy(n.gw, server.arg("gw").c_str(), sizeof(n.gw));
+  strlcpy(n.mask, server.arg("mk").c_str(), sizeof(n.mask));
+  strlcpy(n.dns, server.arg("dn").c_str(), sizeof(n.dns));
+  if (!n.dhcp) {
+    IPAddress a;
+    if (!a.fromString(n.ip) || !a.fromString(n.gw) || !a.fromString(n.mask) || (n.dns[0] && !a.fromString(n.dns))) {
+      server.sendHeader("Location", "/settings?err=1");
+      server.send(303);
+      return;
+    }
+  }
+  n.mdns_on = server.hasArg("mdns");
+  n.ntp_on = server.hasArg("ntp");
   strlcpy(n.sta_ssid, server.arg("ss").c_str(), sizeof(n.sta_ssid));
   if (server.arg("sp").length()) strlcpy(n.sta_pass, server.arg("sp").c_str(), sizeof(n.sta_pass));
   if (!n.sta_ssid[0]) n.sta_pass[0] = 0;
@@ -571,12 +616,12 @@ void handleSettingsSave() {
   if (server.arg("fw").length()) strlcpy(n.ftp_pass, server.arg("fw").c_str(), sizeof(n.ftp_pass));
   strlcpy(n.ftp_dir, server.arg("fd").c_str(), sizeof(n.ftp_dir));
   n.upload_on = server.hasArg("on");
-  const bool sta_changed = strcmp(n.sta_ssid, settings::get().sta_ssid) != 0 || server.arg("sp").length();
+  const bool net_changed = !settings::sameNetwork(old, n);
   settings::set(n);
   nas::requestNow();
   server.sendHeader("Location", "/settings?ok=1");
   server.send(303);
-  if (sta_changed) home_net::apply();   // після відповіді: телефон може на мить відключитися
+  if (net_changed) home_net::apply();   // після відповіді: телефон може на мить відключитися
 }
 
 void handleNasNow() {

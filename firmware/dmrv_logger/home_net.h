@@ -15,6 +15,7 @@ bool connected();      // підключено до домашньої мере�
 const char* ip();      // IP у домашній мережі ("" — не підключено)
 const char* ssid();    // назва домашньої мережі з налаштувань
 bool timeSynced();     // реальний час відомий
+bool mdnsOn();         // dmrv.local зараз працює
 
 // Реальний час (мс від 1970) у місцевий текст за strftime-шаблоном; false — немає часу.
 bool formatLocal(int64_t epoch_ms, const char* fmt, char* buf, size_t len);

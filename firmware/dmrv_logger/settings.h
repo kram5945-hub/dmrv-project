@@ -6,8 +6,16 @@
 namespace settings {
 
 struct Net {
+  bool sta_on;           // підключатися до домашньої мережі
   char sta_ssid[33];     // домашня мережа Wi-Fi; порожньо — не підключатися
   char sta_pass[65];
+  bool dhcp;             // true — адреса від роутера; false — вручну (поля нижче)
+  char ip[16];
+  char gw[16];
+  char mask[16];
+  char dns[16];
+  bool mdns_on;          // ім'я dmrv.local
+  bool ntp_on;           // реальний час з інтернету
   char ftp_host[64];     // адреса NAS (IP або ім'я)
   uint16_t ftp_port;     // 21
   char ftp_user[33];
@@ -19,7 +27,8 @@ struct Net {
 void begin();               // читає з NVS (або значення за замовчуванням)
 Net get();                  // копія (безпечно з будь-якої задачі)
 void set(const Net& n);     // зберігає в NVS
-bool staConfigured();       // задано домашню мережу
+bool staConfigured();       // підключення до домашньої мережі увімкнено й задано
+bool sameNetwork(const Net& a, const Net& b);   // однакові мережеві параметри (без NAS)
 bool ftpConfigured();       // задано NAS (адреса й користувач)
 
 }  // namespace settings

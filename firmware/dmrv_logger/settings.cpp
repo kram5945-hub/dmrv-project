@@ -24,10 +24,22 @@ void begin() {
   Net n{};
   n.ftp_port = 21;
   n.upload_on = true;
+  n.sta_on = true;
+  n.dhcp = true;
+  n.mdns_on = true;
+  n.ntp_on = true;
   Preferences p;
   if (p.begin("dmrv", true)) {   // лише читання; простір ще може не існувати
     readStr(p, "sta_ssid", n.sta_ssid, sizeof(n.sta_ssid));
     readStr(p, "sta_pass", n.sta_pass, sizeof(n.sta_pass));
+    n.sta_on = p.getBool("sta_on", true);
+    n.dhcp = p.getBool("dhcp", true);
+    readStr(p, "ip", n.ip, sizeof(n.ip));
+    readStr(p, "gw", n.gw, sizeof(n.gw));
+    readStr(p, "mask", n.mask, sizeof(n.mask));
+    readStr(p, "dns", n.dns, sizeof(n.dns));
+    n.mdns_on = p.getBool("mdns_on", true);
+    n.ntp_on = p.getBool("ntp_on", true);
     readStr(p, "ftp_host", n.ftp_host, sizeof(n.ftp_host));
     n.ftp_port = p.getUShort("ftp_port", 21);
     readStr(p, "ftp_user", n.ftp_user, sizeof(n.ftp_user));
@@ -53,6 +65,14 @@ void set(const Net& n) {
   if (p.begin("dmrv", false)) {
     p.putString("sta_ssid", n.sta_ssid);
     p.putString("sta_pass", n.sta_pass);
+    p.putBool("sta_on", n.sta_on);
+    p.putBool("dhcp", n.dhcp);
+    p.putString("ip", n.ip);
+    p.putString("gw", n.gw);
+    p.putString("mask", n.mask);
+    p.putString("dns", n.dns);
+    p.putBool("mdns_on", n.mdns_on);
+    p.putBool("ntp_on", n.ntp_on);
     p.putString("ftp_host", n.ftp_host);
     p.putUShort("ftp_port", n.ftp_port);
     p.putString("ftp_user", n.ftp_user);
@@ -68,9 +88,15 @@ void set(const Net& n) {
 
 bool staConfigured() {
   lock();
-  const bool r = g_net.sta_ssid[0] != 0;
+  const bool r = g_net.sta_on && g_net.sta_ssid[0] != 0;
   unlock();
   return r;
+}
+
+bool sameNetwork(const Net& a, const Net& b) {
+  return a.sta_on == b.sta_on && !strcmp(a.sta_ssid, b.sta_ssid) && !strcmp(a.sta_pass, b.sta_pass) &&
+         a.dhcp == b.dhcp && !strcmp(a.ip, b.ip) && !strcmp(a.gw, b.gw) && !strcmp(a.mask, b.mask) &&
+         !strcmp(a.dns, b.dns) && a.mdns_on == b.mdns_on && a.ntp_on == b.ntp_on;
 }
 
 bool ftpConfigured() {

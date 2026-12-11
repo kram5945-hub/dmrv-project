@@ -7,6 +7,7 @@
 #include <ESPmDNS.h>
 #include <sys/time.h>
 #include <time.h>
+#include "esp_sntp.h"
 
 namespace home_net {
 namespace {
@@ -32,14 +33,28 @@ void begin() {
 void radioOn() {
   const settings::Net n = settings::get();
   strlcpy(g_ssid, n.sta_ssid, sizeof(g_ssid));
-  if (!n.sta_ssid[0]) return;
+  if (!settings::staConfigured()) return;
+  // Адреса: від роутера (DHCP) або вручну. 0.0.0.0 повертає DHCP.
+  IPAddress ip, gw, mask, dns;
+  if (!n.dhcp && ip.fromString(n.ip) && gw.fromString(n.gw) && mask.fromString(n.mask)) {
+    if (!dns.fromString(n.dns)) dns = gw;
+    WiFi.config(ip, gw, mask, dns);
+  } else {
+    WiFi.config(IPAddress(0, 0, 0, 0), IPAddress(0, 0, 0, 0), IPAddress(0, 0, 0, 0));
+  }
   WiFi.setAutoReconnect(true);
   WiFi.begin(n.sta_ssid, n.sta_pass);
 }
 
 void apply() {
+  // Вимкнені служби зупиняємо одразу; увімкнені стартують при наступному підключенні.
+  const settings::Net n = settings::get();
+  if (g_mdns && !n.mdns_on) { MDNS.end(); g_mdns = false; }
+  if (g_ntp_started && !n.ntp_on) { esp_sntp_stop(); g_ntp_started = false; }
+  g_connected = false;                     // щоб loop() заново запустив mDNS/NTP після підключення
   const wifi_mode_t m = WiFi.getMode();
   if (m == WIFI_OFF) return;               // радіо вимкнене — застосується при ввімкненні
+  if (g_mdns) { MDNS.end(); g_mdns = false; }
   WiFi.disconnect(false, true);
   const bool sta = settings::staConfigured();
   WiFi.mode(sta ? WIFI_AP_STA : WIFI_AP);
@@ -55,15 +70,17 @@ void loop() {
   if (c && !g_connected) {
     IPAddress a = WiFi.localIP();
     snprintf(g_ip, sizeof(g_ip), "%u.%u.%u.%u", a[0], a[1], a[2], a[3]);
-    if (!g_mdns && MDNS.begin(NET_HOSTNAME)) {
+    const settings::Net n = settings::get();
+    if (n.mdns_on && !g_mdns && MDNS.begin(NET_HOSTNAME)) {
       MDNS.addService("http", "tcp", WEB_PORT);
       g_mdns = true;
     }
-    if (!g_ntp_started) {
+    if (n.ntp_on && !g_ntp_started) {
       configTzTime(NET_TZ, NET_NTP1, NET_NTP2);
       g_ntp_started = true;
     }
-    Serial.printf("# домашня мережа %s: %s, http://%s.local/\n", g_ssid, g_ip, NET_HOSTNAME);
+    Serial.printf("# домашня мережа %s: %s%s%s%s\n", g_ssid, g_ip, g_mdns ? ", http://" : "",
+                  g_mdns ? NET_HOSTNAME : "", g_mdns ? ".local/" : "");
   } else if (!c && g_connected) {
     g_ip[0] = 0;
     if (g_mdns) { MDNS.end(); g_mdns = false; }
@@ -92,6 +109,7 @@ bool connected() { return g_connected; }
 const char* ip() { return g_ip; }
 const char* ssid() { return g_ssid; }
 bool timeSynced() { return g_synced; }
+bool mdnsOn() { return g_mdns; }
 
 bool formatLocal(int64_t epoch_ms, const char* fmt, char* buf, size_t len) {
   if (epoch_ms <= 0 || !buf || !len) return false;
