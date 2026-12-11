@@ -235,14 +235,12 @@ void handleRoot() {
   const size_t total = flash::totalBytes();
   const size_t free_b = flash::freeBytes();
   const unsigned used_pct = total ? static_cast<unsigned>((total - free_b) * 100 / total) : 0;
+  // Стан вимірювань (з /live) — угорі, поруч зі станом ADS1115 і Flash.
   out.printf(
-      "<div class=chips><span class='pill %s'>ADS1115 %s</span><span class='pill %s'>Flash %s</span></div>"
-      "<div class=card><div class=row style='border:0;padding:0'><span>Пам'ять для логів</span>"
-      "<span class=muted>вільно %u з %u КБ</span></div>"
-      "<div class=bar><i style='width:%u%%'></i></div></div>",
+      "<div class=chips><span class='pill %s'>ADS1115 %s</span><span class='pill %s'>Flash %s</span>"
+      "<span class='pill ok' id=l_st>Сигнали: <span id=l_flags>—</span></span></div>",
       g_ads_ok_ref ? "ok" : "bad", g_ads_ok_ref ? "OK" : "немає",
-      flash::mounted() ? "ok" : "bad", flash::mounted() ? "OK" : "помилка",
-      static_cast<unsigned>(free_b / 1024), static_cast<unsigned>(total / 1024), used_pct);
+      flash::mounted() ? "ok" : "bad", flash::mounted() ? "OK" : "помилка");
 
   // Пам'ять для логів пошкоджена (порожня нова плата форматується сама при старті).
   if (!flash::mounted()) {
@@ -274,15 +272,13 @@ void handleRoot() {
       "<div class=tile><div class=k>ДАД (MAP)%s</div><div class=v id=l_map_kpa>—</div>"
       "<div class=s id=l_map>—</div></div>"
       "<div class=tile><div class=k>ДМРВ</div><div class=v id=l_ref>—</div></div>"
-      "<div class='tile big'><div class=k>Стан</div><div class=v style='font-size:15px;white-space:normal'>"
-      "<span class='pill ok' id=l_flags>—</span></div></div>"
       "</div><div class=muted id=l_err style='margin:8px 4px'></div>",
       RPM_PULSES_PER_REV, MAP_KPA_EST_ENABLED ? " · орієнтовно" : "");
   out.print(
       "<script>"
       "function u(){fetch('/live').then(r=>r.json()).then(d=>{"
       "for(const k in d){const e=document.getElementById('l_'+k);if(e)e.textContent=d[k];}"
-      "document.getElementById('l_flags').className='pill '+(d.flags==='OK'?'ok':'warn');"
+      "document.getElementById('l_st').className='pill '+(d.flags==='OK'?'ok':'warn');"
       "document.getElementById('l_err').textContent='';"
       "}).catch(()=>{document.getElementById('l_err').textContent='Немає зв’язку з платою';});}"
       "u();setInterval(u,1000);"
@@ -371,6 +367,13 @@ setInterval(()=>{if(D.open)poll();},1000);window.addEventListener('resize',draw)
   out.print("</div></details>");
 
   // --- Закриті файли у flash, новіші зверху ---
+  // Пам'ять для логів — поруч зі списком файлів.
+  out.printf(
+      "<h2>Пам'ять для логів</h2><div class=card><div class=row style='border:0;padding:0'>"
+      "<span>Вільно</span><span class=muted>%u з %u КБ</span></div>"
+      "<div class=bar><i style='width:%u%%'></i></div></div>",
+      static_cast<unsigned>(free_b / 1024), static_cast<unsigned>(total / 1024), used_pct);
+
   // Кількість закритих файлів — для заголовка спойлера (до самого списку).
   const uint16_t last = flash::lastIndex();
   const uint16_t open_idx = flash::currentOpenIndex();
