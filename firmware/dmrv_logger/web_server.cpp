@@ -269,12 +269,12 @@ void handleRoot() {
   // --- Поточні значення (оновлюються з /live раз на секунду) ---
   out.printf(
       "<h2>Наживо</h2><div class=tiles>"
-      "<div class='tile big'><div class=k>RPM · %.0f імп/об</div><div class=v id=l_rpm>—</div></div>"
+      "<div class='tile big'><div class=k>RPM · %.0f імп/об</div><div class=v id=l_rpm>—</div>"
+      "<div class=s>частота імпульсів <span id=l_hz>—</span></div></div>"
       "<div class=tile><div class=k>ДАД (MAP)%s</div><div class=v id=l_map_kpa>—</div>"
       "<div class=s id=l_map>—</div></div>"
       "<div class=tile><div class=k>ДМРВ</div><div class=v id=l_ref>—</div></div>"
-      "<div class=tile><div class=k>Частота імпульсів</div><div class=v id=l_hz>—</div></div>"
-      "<div class=tile><div class=k>Стан</div><div class=v style='font-size:15px;white-space:normal'>"
+      "<div class='tile big'><div class=k>Стан</div><div class=v style='font-size:15px;white-space:normal'>"
       "<span class='pill ok' id=l_flags>—</span></div></div>"
       "</div><div class=muted id=l_err style='margin:8px 4px'></div>",
       RPM_PULSES_PER_REV, MAP_KPA_EST_ENABLED ? " · орієнтовно" : "");
