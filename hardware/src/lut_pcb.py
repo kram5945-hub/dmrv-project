@@ -83,6 +83,19 @@ for ref, kind in parts.items():
 jump_holes = {p for (_, a, b) in JUMPS for p in (a, b)}
 
 
+def oval_dir(p, ref, kind):
+    """Овальний майданчик поперек ряду гнізда (більший поясок міді при ручному свердлінні).
+    Якщо в сусідньому отворі в напрямку овалу є вивід іншої деталі — майданчик круглий (зазор ≥0,6 мм)."""
+    if kind not in ('ESP', 'ADS', 'MCP'):
+        return None
+    col_x = len({q[0] for q in pos[ref].values()})
+    d = 'x' if len({q[1] for q in pos[ref].values()}) > col_x else 'y'
+    nb = [(p[0] - 1, p[1]), (p[0] + 1, p[1])] if d == 'x' else [(p[0], p[1] - 1), (p[0], p[1] + 1)]
+    if any(q in pin_kind and pin_kind[q][0] != ref for q in nb) or any(q in jump_holes for q in nb):
+        return None
+    return d
+
+
 def copper(ax, mirror):
     ax.add_patch(Rectangle((OX, OY), BW, BH, fc='none', ec='black', lw=0.3 * MM2PT / 2.835 * 2.835 / 2.835))
     # кутові мітки контуру плати
@@ -97,14 +110,11 @@ def copper(ax, mirror):
         d = PAD[kind]
         if kind in ('ESP', 'ADS', 'MCP') and pn in ('L1', 'R1', 'VDD', 'GND') and False:
             pass
-        if kind in ('ESP', 'ADS', 'MCP'):
-            # овальний майданчик поперек ряду гнізда — більший поясок міді при ручному свердлінні
-            vert_row = len({q[0] for q in pos[ref].values()}) <= 2 and kind != 'ESP' or kind == 'ESP'
-            col_x = len({q[0] for q in pos[ref].values()})
-            if len({q[1] for q in pos[ref].values()}) > col_x:   # ряд виводів вертикальний → овал по x
-                ax.plot([x - 0.45, x + 0.45], [y, y], color='black', lw=d * MM2PT, solid_capstyle='round', zorder=3)
-            else:
-                ax.plot([x, x], [y - 0.45, y + 0.45], color='black', lw=d * MM2PT, solid_capstyle='round', zorder=3)
+        ov = oval_dir(p, ref, kind)
+        if ov == 'x':
+            ax.plot([x - 0.45, x + 0.45], [y, y], color='black', lw=d * MM2PT, solid_capstyle='round', zorder=3)
+        elif ov == 'y':
+            ax.plot([x, x], [y - 0.45, y + 0.45], color='black', lw=d * MM2PT, solid_capstyle='round', zorder=3)
         else:
             ax.add_patch(Circle((x, y), d / 2, fc='black', ec='none', zorder=3))
         ax.add_patch(Circle((x, y), 0.3, fc='white', ec='none', zorder=4))   # керна для свердла
@@ -176,7 +186,7 @@ PADS_SHORT = {'P12': '+12 В', 'PGE': 'МАСА ЕБУ', 'PM5': 'MAP C +5', 'PMS
 with PdfPages(f'{OUT}.pdf') as pdf:
     # 1 — для ЛУТ
     fig, ax = new_page()
-    ax.text(105, 8, f'ДМРВ — друкована плата для ЛУТ, {VER} (схема v0.21, розводка v6.3) — шар МІДІ',
+    ax.text(105, 8, f'ДМРВ — друкована плата для ЛУТ, {VER} (схема v0.21, розводка v6.4) — шар МІДІ',
             ha='center', fontsize=10, weight='bold')
     ax.text(105, 13, 'Друкувати 1:1 («Фактичний розмір», без масштабування), лазерний принтер, максимальна щільність тонера.\n'
             'Прикладати тонером до міді. Напис «НИЗ» на аркуші дзеркальний — на міді він читається правильно.',
