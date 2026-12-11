@@ -90,6 +90,15 @@ constexpr float MAP_R_BOT_OHM = 100000.0f;  // R2
 constexpr float REF_R_TOP_OHM = 47000.0f;   // R3
 constexpr float REF_R_BOT_OHM = 100000.0f;  // R4
 constexpr float MAP_DIVIDER_RATIO = (MAP_R_TOP_OHM + MAP_R_BOT_OHM) / MAP_R_BOT_OHM;
+
+// ОРІЄНТОВНИЙ тиск ДАД для веб-сторінки: p, кПа = OFFSET + SLOPE * U (U — напруга на виході
+// датчика). Рішення власника 11.12.2026: показувати поруч із вольтами з позначкою «орієнтовно».
+// Оцінка з тесту на авто 11.12.2026 за двома точками (атмосфера 4,69 В ≈ 1,00 атм без барометра;
+// прогрітий ХХ 1,68 В ≈ 0,44 атм за KME Nevo), датчик тоді живився від USB-повербанка.
+// НЕ калібрування: у CSV пишуться лише вольти (map_kpa порожній). Уточнити після живлення від DC-DC.
+constexpr bool  MAP_KPA_EST_ENABLED = true;
+constexpr float MAP_KPA_EST_OFFSET  = 13.0f;   // кПа
+constexpr float MAP_KPA_EST_SLOPE   = 18.9f;   // кПа на вольт
 constexpr float REF_DIVIDER_RATIO = (REF_R_TOP_OHM + REF_R_BOT_OHM) / REF_R_BOT_OHM;
 
 // ---------------------------------------------------------------------------

@@ -188,6 +188,7 @@ const char PAGE_CSS[] =
     ".tile .k{font-size:12px;color:var(--muted)}"
     ".tile .v{font-size:26px;font-weight:650;margin-top:4px;white-space:nowrap}"
     ".tile.big{grid-column:1/-1}.tile.big .v{font-size:40px}"
+    ".tile .s{font-size:14px;color:var(--muted);margin-top:2px;white-space:nowrap}"
     ".row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;"
     "font-size:15px;border-bottom:1px solid var(--line)}"
     ".row:last-child{border-bottom:0}"
@@ -269,13 +270,14 @@ void handleRoot() {
   out.printf(
       "<h2>Наживо</h2><div class=tiles>"
       "<div class='tile big'><div class=k>RPM · %.0f імп/об</div><div class=v id=l_rpm>—</div></div>"
-      "<div class=tile><div class=k>MAP</div><div class=v id=l_map>—</div></div>"
+      "<div class=tile><div class=k>ДАД (MAP)%s</div><div class=v id=l_map_kpa>—</div>"
+      "<div class=s id=l_map>—</div></div>"
       "<div class=tile><div class=k>ДМРВ</div><div class=v id=l_ref>—</div></div>"
       "<div class=tile><div class=k>Частота імпульсів</div><div class=v id=l_hz>—</div></div>"
       "<div class=tile><div class=k>Стан</div><div class=v style='font-size:15px;white-space:normal'>"
       "<span class='pill ok' id=l_flags>—</span></div></div>"
       "</div><div class=muted id=l_err style='margin:8px 4px'></div>",
-      RPM_PULSES_PER_REV);
+      RPM_PULSES_PER_REV, MAP_KPA_EST_ENABLED ? " · орієнтовно" : "");
   out.print(
       "<script>"
       "function u(){fetch('/live').then(r=>r.json()).then(d=>{"
@@ -477,8 +479,14 @@ void handleLive() {
   const float k = m.ads_fsr_v / 32768.0f;
 
   char map_txt[24] = "помилка";
+  char kpa_txt[24] = "—";
   char ref_txt[24] = "помилка";
-  if (!(s.flags & FLAG_MAP_ADC_ERR)) snprintf(map_txt, sizeof(map_txt), "%.3f В", s.map_adc * k * m.map_divider_ratio);
+  if (!(s.flags & FLAG_MAP_ADC_ERR)) {
+    const float u = s.map_adc * k * m.map_divider_ratio;
+    snprintf(map_txt, sizeof(map_txt), "%.3f В", u);
+    if (MAP_KPA_EST_ENABLED)
+      snprintf(kpa_txt, sizeof(kpa_txt), "≈%.0f кПа", MAP_KPA_EST_OFFSET + MAP_KPA_EST_SLOPE * u);
+  }
   if (!(s.flags & FLAG_REF_ADC_ERR)) snprintf(ref_txt, sizeof(ref_txt), "%.3f В", s.ref_adc * k * m.ref_divider_ratio);
 
   char flags_txt[96] = "";
@@ -488,11 +496,11 @@ void handleLive() {
   if (s.flags & FLAG_LATE_SAMPLE) strlcat(flags_txt, "запізнення циклу; ", sizeof(flags_txt));
   if (!flags_txt[0]) strlcpy(flags_txt, "OK", sizeof(flags_txt));
 
-  char json[320];
+  char json[384];
   snprintf(json, sizeof(json),
-           "{\"rpm\":\"%.0f\",\"hz\":\"%.1f Гц\",\"map\":\"%s\",\"ref\":\"%s\",\"flags\":\"%s\"}",
+           "{\"rpm\":\"%.0f\",\"hz\":\"%.1f Гц\",\"map\":\"%s\",\"map_kpa\":\"%s\",\"ref\":\"%s\",\"flags\":\"%s\"}",
            rpm::periodToRpm(s.rpm_period_us, m.rpm_pulses_per_rev), rpm::periodToHz(s.rpm_period_us),
-           map_txt, ref_txt, flags_txt);
+           map_txt, kpa_txt, ref_txt, flags_txt);
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json; charset=utf-8", json);
 }
