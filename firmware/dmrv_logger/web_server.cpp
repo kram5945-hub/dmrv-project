@@ -189,6 +189,7 @@ const char PAGE_CSS[] =
     ".tile .v{font-size:26px;font-weight:650;margin-top:4px;white-space:nowrap}"
     ".tile.big{grid-column:1/-1}.tile.big .v{font-size:40px}"
     ".tile .s{font-size:14px;color:var(--muted);margin-top:2px;white-space:nowrap}"
+    ".tile.wide{grid-column:1/-1}"
     ".row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;"
     "font-size:15px;border-bottom:1px solid var(--line)}"
     ".row:last-child{border-bottom:0}"
@@ -272,6 +273,8 @@ void handleRoot() {
       "<div class=tile><div class=k>ДАД (MAP)%s</div><div class=v id=l_map_kpa>—</div>"
       "<div class=s id=l_map>—</div></div>"
       "<div class=tile><div class=k>ДМРВ</div><div class=v id=l_ref>—</div></div>"
+      "<div class='tile wide'><div class=k>Вихід G19 · задано ЦАП</div><div class=v id=l_g19>—</div>"
+      "<div class=s id=l_g19s>—</div></div>"
       "</div><div class=muted id=l_err style='margin:8px 4px'></div>",
       RPM_PULSES_PER_REV, MAP_KPA_EST_ENABLED ? " · орієнтовно" : "");
   out.print(
@@ -499,11 +502,19 @@ void handleLive() {
   if (s.flags & FLAG_LATE_SAMPLE) strlcat(flags_txt, "запізнення циклу; ", sizeof(flags_txt));
   if (!flags_txt[0]) strlcpy(flags_txt, "OK", sizeof(flags_txt));
 
-  char json[384];
+  // Вихід G19 — задане значення ЦАП (не виміряне: окремого входу для виміру немає).
+  char g19_txt[16] = "—";
+  const char* g19_s = "ЦАП MCP4725 не знайдено";
+  if (g19::present()) {
+    snprintf(g19_txt, sizeof(g19_txt), "%.3f В", g19::lastMillivolts() / 1000.0f);
+    g19_s = g19::active() ? "тестове значення (команда dac)" : "безпечне значення (0,35 В)";
+  }
+
+  char json[480];
   snprintf(json, sizeof(json),
-           "{\"rpm\":\"%.0f\",\"hz\":\"%.1f Гц\",\"map\":\"%s\",\"map_kpa\":\"%s\",\"ref\":\"%s\",\"flags\":\"%s\"}",
+           "{\"rpm\":\"%.0f\",\"hz\":\"%.1f Гц\",\"map\":\"%s\",\"map_kpa\":\"%s\",\"ref\":\"%s\",\"g19\":\"%s\",\"g19s\":\"%s\",\"flags\":\"%s\"}",
            rpm::periodToRpm(s.rpm_period_us, m.rpm_pulses_per_rev), rpm::periodToHz(s.rpm_period_us),
-           map_txt, kpa_txt, ref_txt, flags_txt);
+           map_txt, kpa_txt, ref_txt, g19_txt, g19_s, flags_txt);
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json; charset=utf-8", json);
 }
