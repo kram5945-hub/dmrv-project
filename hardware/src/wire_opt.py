@@ -47,6 +47,10 @@ def valid(pl):
         return False
     if e[0] < -0.75 or e[2] > NC - 0.25:
         return False
+    # контакти зовнішніх дротів — не в сусідніх отворах (місце для пайки дроту, зазор на платі ЛУТ)
+    py = sorted(pl[k][1] for k in parts if parts[k] == 'PAD')
+    if any(b_ - a_ < 2 for a_, b_ in zip(py, py[1:])):
+        return False
     # ДМРВ і ЕБУ — поруч
     if pl['PEC'][1] != pl['PDM'][1] + 2:
         return False

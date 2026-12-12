@@ -36,7 +36,7 @@ with schemdraw.Drawing(show=False) as d:
     d.config(bgcolor='white', margin=1.5)
 
     d += elm.Label().at((-16, 40)).label(
-        'ДМРВ — повна схема підключення, v2.2 (за схемою v0.21)', fontsize=16.1, halign='left')
+        'ДМРВ — повна схема підключення, v2.4 (за схемою v0.23)', fontsize=16.1, halign='left')
 
     # ---------- Живлення ----------
     conn(d, (0, 36.5), 'X1:3  маса датчиків ЕБУ')
@@ -174,6 +174,20 @@ with schemdraw.Drawing(show=False) as d:
     d += elm.Dot()
     d += elm.Wire('-|').at(k).to(esp.D34)
 
+    # ---------- Лямбда-зонд (диференційний вхід A2 − A3) ----------
+    for yl, cname, rn, pin in ((-9.0, 'X1:7  сигнал лямбда-зонда\n(відвід, провід не розрізати)', 'R9', ads.A2),):
+        conn(d, (0, yl), cname)
+        d += elm.Line().at((0, yl)).right().length(2.6)
+        rr = elm.Resistor().right().label(f'{rn}\n10 кОм')
+        d += rr
+        px_, py_ = pin
+        d += elm.Line().at(rr.end).tox(px_)
+        d += elm.Line().toy(py_)
+    d += elm.Label().at((0.5, -11.2)).label(
+        'λ: ADS1115 міряє A2 відносно маси плати (X1:3); A3 не підключається.\n'
+        'Дроти нагрівача зонда (зазвичай два білі) не підключаються. Лінія λ перетинає лінію RPM без з\'єднання.',
+        halign='left', **F_NOTE)
+
     # ---------- Вихід G19 ----------
     d += elm.Line().at(mcp.OUT).right().length(0.8)
     d += elm.Resistor().right().label('R8\n1 кОм*')
@@ -197,6 +211,6 @@ with schemdraw.Drawing(show=False) as d:
     conn(d, la.end, 'X1:6  → вхід G19 ЕБУ', side='right')
 
     for ext in ('svg', 'pdf'):
-        d.save(f'/home/claude/out/DMRV wiring v2.2 print.{ext}')
-    d.save('/home/claude/out/DMRV wiring v2.2 print.png', dpi=110)
+        d.save(f'/home/claude/out/DMRV wiring v2.4 print.{ext}')
+    d.save('/home/claude/out/DMRV wiring v2.4 print.png', dpi=110)
 print('ok')

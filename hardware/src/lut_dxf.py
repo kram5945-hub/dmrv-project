@@ -1,7 +1,7 @@
 """DXF друкованої плати для лазера: вигляд з боку МІДІ, 1:1, мм.
 Шари: OUTLINE — контур плати; COPPER — контури міді (що залишається); DRILL — отвори реального діаметра.
 Запуск: python3 lut_dxf.py state.json OUT VER"""
-import sys, runpy
+import sys, os, runpy
 import ezdxf
 from shapely.geometry import LineString, Point, Polygon, box
 from shapely.ops import unary_union
@@ -10,7 +10,7 @@ from matplotlib.textpath import TextPath
 from matplotlib.transforms import Affine2D
 
 state, OUT, VER = sys.argv[1:4]
-sys.argv = ['lut_pcb.py', state, '/tmp/_lut_tmp', VER]
+os.environ.setdefault('ROUTER', '/home/claude/wire_route_v8.py'); sys.argv = ['lut_pcb.py', state, '/tmp/_lut_tmp', VER]
 G = runpy.run_path('lut_pcb.py')
 xy, SEGS, pin_kind, pos = G['xy'], G['SEGS'], G['pin_kind'], G['pos']
 TRACE, TW, PAD, DRILL = G['TRACE'], G['TW'], G['PAD'], G['DRILL']

@@ -16,7 +16,7 @@ from matplotlib.backends.backend_pdf import PdfPages
 sys.argv, _argv = [sys.argv[0]], sys.argv
 os.environ.setdefault('WNC', '35')
 os.environ.setdefault('WNR', '36')
-exec(open('/home/claude/wire_route_tight.py').read().split("if __name__ == '__main__':")[0])
+exec(open(os.environ.get('ROUTER', '/home/claude/wire_route_tight.py')).read().split("if __name__ == '__main__':")[0])
 sys.argv = _argv
 R = json.load(open(sys.argv[1]))
 OUT = sys.argv[2]
@@ -180,13 +180,14 @@ print('text at', TEXTBOX)
 
 # --------------------------- сторінки ---------------------------
 LABEL = {'R1': 'R1 47к', 'R2': 'R2 100к', 'R3': 'R3 47к', 'R4': 'R4 100к', 'R5': 'R5 20к', 'R6': 'R6 4,7к',
-         'R7': 'R7 47к', 'R8': 'R8 1к', 'VD1': 'VD1'}
+         'R7': 'R7 47к', 'R8': 'R8 1к', 'R9': 'R9 10к', 'R10': 'R10 10к', 'VD1': 'VD1'}
 PADS_SHORT = {'P12': '+12 В', 'PGE': 'МАСА ЕБУ', 'PM5': 'MAP C +5', 'PMS': 'MAP B сиг.', 'PMG': 'MAP A GND',
-              'PDM': 'ДМРВ', 'PEC': 'ЕБУ G19', 'PRP': 'RPM'}
+              'PDM': 'ДМРВ', 'PEC': 'ЕБУ G19', 'PRP': 'RPM',
+              'PLS': 'λ сигнал', 'PLG': 'λ маса дв.'}
 with PdfPages(f'{OUT}.pdf') as pdf:
     # 1 — для ЛУТ
     fig, ax = new_page()
-    ax.text(105, 8, f'ДМРВ — друкована плата для ЛУТ, {VER} (схема v0.21, розводка v6.4) — шар МІДІ',
+    ax.text(105, 8, f'ДМРВ — друкована плата для ЛУТ, {VER} (схема v0.23, розводка v7.1) — шар МІДІ',
             ha='center', fontsize=10, weight='bold')
     ax.text(105, 13, 'Друкувати 1:1 («Фактичний розмір», без масштабування), лазерний принтер, максимальна щільність тонера.\n'
             'Прикладати тонером до міді. Напис «НИЗ» на аркуші дзеркальний — на міді він читається правильно.',
@@ -228,10 +229,10 @@ with PdfPages(f'{OUT}.pdf') as pdf:
             ax.text(x - 1.8, y, PADS_SHORT[ref], ha='right', va='center', fontsize=6.5, weight='bold')
         if kind == 'D' and pn == 'K':
             ax.text(x, y - 1.6, 'K', ha='center', fontsize=5.5, weight='bold')
-    for net, a, b in JUMPS:
+    for ji, (net, a, b) in enumerate(JUMPS, 1):
         (x1, y1), (x2, y2) = xy(a), xy(b)
         ax.plot([x1, x2], [y1, y2], color='#0040c0', lw=1.2 * MM2PT, zorder=6)
-        ax.text((x1 + x2) / 2, (y1 + y2) / 2 - 1.6, 'перемичка П1 (зверху)', ha='center', fontsize=6, color='#0040c0',
+        ax.text((x1 + x2) / 2, (y1 + y2) / 2 - 1.6, f'перемичка П{ji} (зверху)', ha='center', fontsize=6, color='#0040c0',
                 weight='bold', zorder=7)
         for q in (a, b):
             xq, yq = xy(q)
@@ -247,7 +248,7 @@ with PdfPages(f'{OUT}.pdf') as pdf:
         holes[DRILL[kind]] = holes.get(DRILL[kind], 0) + 1
     holes[1.0] = holes.get(1.0, 0) + len([p for p in jump_holes if p not in pin_kind])
     ax.text(20, OY + BH + 26, 'Свердління: ' + ', '.join(f'Ø{d:.1f} мм — {n} отв.' for d, n in sorted(holes.items())) +
-            '.\nМодулі — у гнізда PBS; перший вивід модулів — квадратний майданчик на міді. Перемичка П1 — дріт зверху.\n'
+            '.\nМодулі — у гнізда PBS; перший вивід модулів — квадратний майданчик на міді. ' + ('Перемичка П1 — дріт зверху.' if len(JUMPS) == 1 else f'Перемички П1–П{len(JUMPS)} — дроти зверху.') + '\n'
             'SA1: 1 — ДМРВ → ЕБУ (байпас), середнє — від\'єднано, 3 — ЦАП → ЕБУ (лише після стенду).\n'
             'Перед установкою: на MCP4725 випаяти підтяжки SDA/SCL; U1 виставити на 5,0 В.',
             ha='left', va='top', fontsize=7.5)

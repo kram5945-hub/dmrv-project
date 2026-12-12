@@ -30,18 +30,20 @@ def hole(p):
 NETCOL = {'GND': '#000000', '+12V': '#8b0000', '+5V': '#d00000', '+3V3': '#e07000', 'SDA': '#0040c0',
           'SCL': '#008080', 'MAP_IN': '#007a00', 'MAP': '#007a00', 'REF': '#7a00a8', 'DMRV': '#7a00a8',
           'ECU': '#c0007a', 'RPM_IN': '#6b3a00', 'RPM_MID': '#6b3a00', 'RPM': '#b0004a', 'DAC_OUT': '#c0007a',
-          'G19_R': '#c0007a'}
+          'G19_R': '#c0007a', 'LAM_IN': '#a08a00', 'LAM': '#a08a00', 'LAMG_IN': '#5a5a5a', 'LAMG': '#5a5a5a'}
 NETNAME = {'GND': 'GND (маса)', '+12V': '+12 В', '+5V': '+5V', '+3V3': '+3V3', 'SDA': 'SDA (I²C)', 'SCL': 'SCL (I²C)',
            'MAP_IN': 'MAP вхід → R1', 'MAP': 'MAP → A0', 'REF': 'ДМРВ → A1', 'DMRV': 'ДМРВ вхід → SA1:1, R3',
            'ECU': 'SA1:2 → ЕБУ', 'RPM_IN': 'RPM вхід → R5', 'RPM_MID': 'R5–R6', 'RPM': 'RPM → D34',
-           'DAC_OUT': 'ЦАП OUT → R8', 'G19_R': 'R8 → SA1:3'}
+           'DAC_OUT': 'ЦАП OUT → R8', 'G19_R': 'R8 → SA1:3', 'LAM_IN': 'λ сигнал → R9', 'LAM': 'R9 → A2 (ADS)',
+           'LAMG_IN': 'λ маса двигуна → R10', 'LAMG': 'R10 → A3 (ADS)'}
 ESPN = {f'L{i+1}': n for i, n in enumerate(J2)}
 ESPN.update({f'R{i+1}': n for i, n in enumerate(J3)})
 LABEL = {'R1': 'R1 47к', 'R2': 'R2 100к', 'R3': 'R3 47к', 'R4': 'R4 100к', 'R5': 'R5 20к', 'R6': 'R6 4,7к',
-         'R7': 'R7 47к', 'R8': 'R8 1к', 'VD1': 'VD1 1N5819'}
+         'R7': 'R7 47к', 'R8': 'R8 1к', 'R9': 'R9 10к', 'R10': 'R10 10к', 'VD1': 'VD1 1N5819'}
 PADN = {k: v[0] for k, v in PADS.items()}
 PADS_SHORT = {'P12': '+12 В', 'PGE': 'МАСА ЕБУ', 'PM5': 'MAP C +5', 'PMS': 'MAP B сиг.', 'PMG': 'MAP A GND',
-              'PDM': 'ДМРВ', 'PEC': 'ЕБУ G19', 'PRP': 'RPM'}
+              'PDM': 'ДМРВ', 'PEC': 'ЕБУ G19', 'PRP': 'RPM',
+              'PLS': 'λ сигнал', 'PLG': 'λ маса дв.'}
 
 
 def merge(segs):
@@ -121,9 +123,9 @@ def board(ax, mirror, top):
     ax.axis('off')
     ax.add_patch(Rectangle((-0.6, -0.6), NC + 0.2, NR + 0.2, fc='white' if top else '#fbf6e9', ec='black', lw=2))
     for i in range(NC):
-        ax.text(X(i), -1.0, COLN[i], ha='center', va='center', fontsize=7, weight='bold')
+        ax.text(X(i), -1.0, COLN[i], ha='center', va='center', fontsize=7, weight='bold', gid='axlab')
     for j in range(NR):
-        ax.text(-1.2, j, ROWL[j], ha='center', va='center', fontsize=8, weight='bold')
+        ax.text(-1.2, j, ROWL[j], ha='center', va='center', fontsize=8, weight='bold', gid='axlab')
     ax.scatter([X(i) for i in range(NC) for j in range(NR)], [j for i in range(NC) for j in range(NR)],
                s=7, c='#aaaaaa', zorder=1)
     # корпуси (зверху — суцільні, знизу — тонкий контур)
@@ -149,7 +151,7 @@ def board(ax, mirror, top):
         ax.text(cx, cy, name, ha='center', va='center', fontsize=8.5 if kind in ('R', 'D') else 10,
                 weight='bold', rotation=90 if vert or kind in ('ADS', 'MCP') else 0,
                 color='black' if top else '#777777', zorder=6,
-                bbox=dict(fc='white', ec='none', alpha=0.6, pad=0.5) if top else None)
+                bbox=dict(fc='white', ec='none', alpha=0.6, pad=0.5) if top else None, gid='body')
     # доріжки
     for net, segs in SEGS.items():
         for (a, b) in segs:
@@ -183,7 +185,7 @@ def board(ax, mirror, top):
                 dx = 0.42 if (inner != mirror) else -0.42
                 ax.text(X(p[0]) + dx, p[1], ESPN[pn], ha='left' if dx > 0 else 'right', va='center', fontsize=7.5,
                         weight='bold', zorder=9, bbox=dict(fc='white', ec='none', pad=0.2, alpha=0.85))
-            elif kind in ('ADS', 'MCP', 'U', 'SW') and on and not pn.endswith('2') or (kind == 'MCP' and pn == 'GND2'):
+            elif kind in ('ADS', 'MCP', 'U', 'SW') and on and (ref, pn) not in TWIN and pn != 'GND2' or (kind == 'MCP' and pn == 'GND2'):
                 ax.text(X(p[0]) + (-0.4 if not mirror else 0.4), p[1] - 0.05, pn.replace('GND2', 'GND'),
                         ha='right' if not mirror else 'left', va='center', fontsize=6.5, zorder=9,
                         weight='bold', bbox=dict(fc='white', ec='none', pad=0.2, alpha=0.8))
@@ -208,6 +210,40 @@ def board(ax, mirror, top):
                         color='black', bbox=dict(boxstyle='circle,pad=0.12', fc='white', ec=NETCOL[net], lw=1))
 
 
+def reorient(ax, top):
+    """Поворот креслення на 90° (без дзеркалення) під маркування макетки власника:
+    літери — по горизонталі зліва направо, числа — по вертикалі згори вниз на боці з написами (бік доріжок)."""
+    from matplotlib.transforms import Affine2D
+    if top:   # бік деталей (без написів): літери справа наліво
+        T = Affine2D.from_values(0, 1, -1, 0, NR - 1, 0)      # (x, y) -> (NR-1-y, x)
+    else:     # бік з написами = бік доріжок
+        T = Affine2D.from_values(0, -1, 1, 0, 0, NC - 1)      # (x, y) -> (y, NC-1-x)
+    tr = T + ax.transData
+    for a in list(ax.patches) + list(ax.lines):
+        a.set_transform(tr)
+    for c in ax.collections:
+        c.set_offsets(T.transform(c.get_offsets()))
+    for t in list(ax.texts):
+        if t.get_gid() == 'axlab':
+            t.remove()
+            continue
+        x, y = T.transform(t.get_position())
+        t.set_position((x, y))
+        if t.get_gid() == 'body':
+            t.set_rotation(0 if t.get_rotation() else 90)
+        elif t.get_ha() in ('left', 'right'):
+            t.set_rotation(90)
+            t.set_rotation_mode('anchor')
+            if top:
+                t.set_ha('left' if t.get_ha() == 'right' else 'right')
+    for i in range(NR):
+        ax.text(i, -1.1, ROWL[NR - 1 - i] if top else ROWL[i], ha='center', va='center', fontsize=8, weight='bold')
+    for j in range(NC):
+        ax.text(-1.3, j, COLN[j], ha='center', va='center', fontsize=7, weight='bold')
+    ax.set_xlim(-2.2, NR + 0.2)
+    ax.set_ylim(NC + 0.4, -6.4)
+
+
 def place_usb_top():
     return PLACE['A1'][2] == 2
 
@@ -219,13 +255,14 @@ with PdfPages(f'{OUTBASE}.pdf') as pdf:
         ax = fig.add_axes([0.03, 0.06, 0.94, 0.845])
         ax.set_anchor('N')
         board(ax, mirror=not top, top=top)
-        t = ('ВИГЛЯД З БОКУ ДЕТАЛЕЙ (зверху)' if top else 'ВИГЛЯД ЗНИЗУ — ДОРІЖКИ (дзеркально!)')
-        fig.text(0.5, 0.975, f'ДМРВ — макетка PY-10×10, дротяні доріжки, {VER} (схема v0.21) — {t}',
+        reorient(ax, top)
+        t = ('БІК ДЕТАЛЕЙ (без написів)' if top else 'БІК ДОРІЖОК (з написами)')
+        fig.text(0.5, 0.975, f'ДМРВ — макетка PY-10×10, {VER} (схема v0.23) — {t}',
                  ha='center', va='top', fontsize=10.5, weight='bold')
-        sub = ('Зверху — лише деталі, тумблер і гнізда модулів. Усі доріжки — знизу (тут показані блідо).' if top else
-               'Голий луджений дріт 0,5–0,6 мм по рядах отворів (паяти до кожного 2–3-го отвору).\n'
-               'Стовпці йдуть справа наліво!')
-        fig.text(0.5, 0.952, sub + f'\nКоординати як на макетці: рядок — літера, стовпець — число. ' +
+        sub = ('Деталі, тумблер і гнізда модулів ставити з боку БЕЗ написів. Літери тут ідуть справа наліво! Доріжки показані блідо.' if top else
+               'Тримати макетку написами до себе: літери A…J\' зліва направо, числа 01…35 згори вниз — як на кресленні.\n'
+               'Голий луджений дріт 0,5–0,6 мм по рядах отворів (паяти до кожного 2–3-го отвору).')
+        fig.text(0.5, 0.952, sub + f'\nОтвір = літера + число, як на макетці (напр. C05). ' +
                  (f'Доріжок {len(SEGNUM)}, перемичок немає. ' + ('Червона рисочка — доріжки різних кіл у сусідніх отворах.' if not top else '') if not JNUM else f'Доріжок {len(SEGNUM)}, ізольованих перемичок знизу {len(JNUM)}.'), ha='center', va='top', fontsize=8.5)
         # легенда кіл
         hs = [plt.Line2D([0], [0], color=NETCOL[n], lw=4, label=NETNAME[n]) for n in NETS]
@@ -244,8 +281,15 @@ with PdfPages(f'{OUTBASE}.pdf') as pdf:
         rows.sort()
         js = [(k, j) for (n, j), k in JNUM.items() if n == net]
         need = 0.018 * (len(rows) + len(js) + 1) + 0.006
-        if y - need < 0.03 and col == 0:
-            col, y = 1, 0.935
+        if y - need < 0.03:
+            if col == 0:
+                col, y = 1, 0.935
+            else:
+                pdf.savefig(fig)
+                plt.close(fig)
+                fig = plt.figure(figsize=A4)
+                fig.text(0.05, 0.97, f'Доріжки (продовження), {VER}', fontsize=13, weight='bold', va='top')
+                col, y = 0, 0.935
         fig.text(xs[col], y, NETNAME[net], fontsize=9.5, weight='bold', color=NETCOL[net])
         y -= 0.018
         for k, (a, b) in rows:
@@ -267,8 +311,8 @@ with PdfPages(f'{OUTBASE}.pdf') as pdf:
             continue
         if parts[ref] == 'ESP':
             txt = (f'ряд EN…VIN: {hole(ps["L1"])} (EN) … {hole(ps["L15"])} (VIN); '
-                   f'ряд D23…3V3: {hole(ps["R1"])} (D23) … {hole(ps["R15"])} (3V3); USB — '
-                   + ('вгору' if place_usb_top() else 'вниз'))
+                   f'ряд D23…3V3: {hole(ps["R1"])} (D23) … {hole(ps["R15"])} (3V3); USB — за край плати з боку '
+                   + ('літери A' if place_usb_top() else "літери J'"))
         else:
             txt = ', '.join(f'{pn.replace("GND2", "GND")}={hole(p)}' for pn, p in ps.items())
         fig.text(0.05, y, ref, fontsize=10, weight='bold')
@@ -281,7 +325,8 @@ with PdfPages(f'{OUTBASE}.pdf') as pdf:
         fig.text(0.07, y, f'{lab:<22} {hole(pos[k]["1"])}', fontsize=10, family='DejaVu Sans Mono')
         y -= 0.021
     y -= 0.02
-    for line in ['Порядок: резистори, діод, тумблер, гнізда модулів → доріжки знизу → модулі в гнізда.',
+    for line in ['Деталі й гнізда — з боку БЕЗ написів; доріжки й пайка — з боку З НАПИСАМИ (літери A…J\', числа 01…35).',
+                 'Порядок: резистори, діод, тумблер, гнізда модулів → доріжки з боку написів → перемички → модулі в гнізда.',
                  'Де доріжки різних кіл ідуть у сусідніх отворах (червоні рисочки на виді знизу) — паяти малою краплею, потім продзвонити.',
                  'SA1: 1 — ДМРВ → ЕБУ (байпас); середнє — ЕБУ від\'єднано; 3 — ЦАП → ЕБУ (лише після стенду).',
                  'Перемикати SA1 лише при заглушеному двигуні. F1 0,5 А — на дроті +12 В.',
