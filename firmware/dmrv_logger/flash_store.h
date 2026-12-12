@@ -66,6 +66,7 @@ private:
   CaptureStats stats_{};
   void* file_ = nullptr;
   uint32_t read_ = 0;
+  size_t rec_size_ = sizeof(Sample);   // розмір запису у файлі (16 — формат 3, без лямбди)
 };
 
 }  // namespace flash

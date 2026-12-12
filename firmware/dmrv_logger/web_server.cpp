@@ -83,6 +83,7 @@ struct TrendPt {
   uint16_t map_mv;
   uint16_t ref_mv;
   uint16_t out_mv;
+  uint16_t lam_mv;   // лямбда — напруга на A2 (без дільника)
 };
 constexpr uint16_t TREND_NA = 0xFFFF;   // немає значення (помилка каналу, ЦАП не знайдено)
 TrendPt g_trend[TREND_LEN];
@@ -111,6 +112,9 @@ void trendTick() {
   p.map_mv = (s.flags & FLAG_MAP_ADC_ERR) ? TREND_NA : toMv(s.map_adc * k * m.map_divider_ratio);
   p.ref_mv = (s.flags & FLAG_REF_ADC_ERR) ? TREND_NA : toMv(s.ref_adc * k * m.ref_divider_ratio);
   p.out_mv = g19::present() ? g19::lastMillivolts() : TREND_NA;   // задане значення, не виміряне
+  p.lam_mv = (m.lambda_fsr_v > 0.0f && !(s.flags & FLAG_LAMBDA_ERR))
+                 ? toMv(s.lambda_adc * (m.lambda_fsr_v / 32768.0f))
+                 : TREND_NA;
   g_trend[g_trend_head] = p;
   g_trend_head = (g_trend_head + 1) % TREND_LEN;
   if (g_trend_count < TREND_LEN) g_trend_count++;
@@ -286,6 +290,8 @@ void handleRoot() {
       "<div class=tile><div class=k>ДАД (MAP)%s</div><div class=v id=l_map_kpa>—</div>"
       "<div class=s id=l_map>—</div></div>"
       "<div class=tile><div class=k>ДМРВ</div><div class=v id=l_ref>—</div></div>"
+      "<div class='tile wide'><div class=k>Лямбда-зонд · A2</div><div class=v id=l_lam>—</div>"
+      "<div class=s id=l_lams>—</div></div>"
       "<div class='tile wide'><div class=k>Вихід G19 · задано ЦАП</div><div class=v id=l_g19>—</div>"
       "<div class=s id=l_g19s>—</div></div>"
       "</div><div class=muted id=l_err style='margin:8px 4px'></div>",
@@ -300,17 +306,18 @@ void handleRoot() {
       "u();setInterval(u,1000);"
       "</script>");
 
-  // --- Графік: оберти, вхід ДМРВ, вихід G19, ДАД (останні TREND_LEN × TREND_STEP_MS) ---
+  // --- Графік: оберти, вхід ДМРВ, вихід G19, ДАД, лямбда (останні TREND_LEN × TREND_STEP_MS) ---
   out.printf("<details class=sp id=sp-chart><summary>Графік · останні %lu с</summary>"
              "<div class=card><div id=tl></div><canvas id=tc></canvas>"
-             "<p class=muted style='margin:8px 0 0'>Ліва шкала — вольти (вхід ДМРВ, ДАД, вихід G19), права — оберти. "
-             "Вихід G19 — задане значення ЦАП, не виміряне. Точка кожні %lu мс.</p></div></details>",
+             "<p class=muted style='margin:8px 0 0'>Ліва шкала — вольти (вхід ДМРВ, ДАД, вихід G19, лямбда), права — оберти. "
+             "Вихід G19 — задане значення ЦАП, не виміряне. Лямбда — напруга на A2 (0,1–0,9 В). "
+             "Точка кожні %lu мс.</p></div></details>",
              static_cast<unsigned long>(TREND_LEN * TREND_STEP_MS / 1000),
              static_cast<unsigned long>(TREND_STEP_MS));
   out.print(R"JS(<script>(()=>{
 const C=document.getElementById('tc'),X=C.getContext('2d'),L=document.getElementById('tl');
 const S=[{k:1,n:'Оберти',c:'#3b82f6',r:1},{k:3,n:'Вхід ДМРВ',c:'#f59e0b'},
-{k:4,n:'Вихід G19',c:'#22c55e',d:1},{k:2,n:'ДАД (MAP)',c:'#a855f7'}];
+{k:4,n:'Вихід G19',c:'#22c55e',d:1},{k:2,n:'ДАД (MAP)',c:'#a855f7'},{k:5,n:'Лямбда',c:'#ef4444'}];
 let P=[],last=0,step=100,W=60000;
 S.forEach(s=>{const b=document.createElement('label');b.className='lg';
 b.innerHTML='<input type=checkbox checked><i style="background:'+s.c+'"></i>'+s.n;
@@ -680,9 +687,24 @@ void handleLive() {
   }
   if (!(s.flags & FLAG_REF_ADC_ERR)) snprintf(ref_txt, sizeof(ref_txt), "%.3f В", s.ref_adc * k * m.ref_divider_ratio);
 
-  char flags_txt[96] = "";
+  // Лямбда: напруга на A2 (без дільника), свій діапазон ±2,048 В. Опитується раз на LAMBDA_POLL_MS.
+  char lam_txt[24] = "—";
+  const char* lam_s = "вимкнено в config.h";
+  if (m.lambda_fsr_v > 0.0f) {
+    if (s.flags & FLAG_LAMBDA_ERR) {
+      strlcpy(lam_txt, "помилка", sizeof(lam_txt));
+      lam_s = "A2 не читається";
+    } else {
+      snprintf(lam_txt, sizeof(lam_txt), "%.3f В", s.lambda_adc * (m.lambda_fsr_v / 32768.0f));
+      lam_s = "напруга на A2 · на холодному зонді недостовірна";
+    }
+  }
+
+  char flags_txt[192] = "";
   if (s.flags & FLAG_MAP_ADC_ERR) strlcat(flags_txt, "MAP не читається; ", sizeof(flags_txt));
   if (s.flags & FLAG_REF_ADC_ERR) strlcat(flags_txt, "ДМРВ не читається; ", sizeof(flags_txt));
+  if (m.lambda_fsr_v > 0.0f && (s.flags & FLAG_LAMBDA_ERR))
+    strlcat(flags_txt, "лямбда не читається; ", sizeof(flags_txt));
   if (s.flags & FLAG_RPM_NO_SIGNAL) strlcat(flags_txt, "немає імпульсів RPM; ", sizeof(flags_txt));
   if (s.flags & FLAG_LATE_SAMPLE) strlcat(flags_txt, "запізнення циклу; ", sizeof(flags_txt));
   if (!flags_txt[0]) strlcpy(flags_txt, "OK", sizeof(flags_txt));
@@ -695,16 +717,17 @@ void handleLive() {
     g19_s = g19::active() ? "тестове значення (команда dac)" : "безпечне значення (0,35 В)";
   }
 
-  char json[480];
+  char json[768];
   snprintf(json, sizeof(json),
-           "{\"rpm\":\"%.0f\",\"hz\":\"%.1f Гц\",\"map\":\"%s\",\"map_kpa\":\"%s\",\"ref\":\"%s\",\"g19\":\"%s\",\"g19s\":\"%s\",\"flags\":\"%s\"}",
+           "{\"rpm\":\"%.0f\",\"hz\":\"%.1f Гц\",\"map\":\"%s\",\"map_kpa\":\"%s\",\"ref\":\"%s\","
+           "\"lam\":\"%s\",\"lams\":\"%s\",\"g19\":\"%s\",\"g19s\":\"%s\",\"flags\":\"%s\"}",
            rpm::periodToRpm(s.rpm_period_us, m.rpm_pulses_per_rev), rpm::periodToHz(s.rpm_period_us),
-           map_txt, kpa_txt, ref_txt, g19_txt, g19_s, flags_txt);
+           map_txt, kpa_txt, ref_txt, lam_txt, lam_s, g19_txt, g19_s, flags_txt);
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json; charset=utf-8", json);
 }
 
-// Точки графіка, новіші за ?since=<t_ms>, у JSON: {"now","step","win","p":[[t,rpm,map,ref,out],...]}.
+// Точки графіка, новіші за ?since=<t_ms>, у JSON: {"now","step","win","p":[[t,rpm,map,ref,out,lam],...]}.
 // Напруги в мВ; null — немає значення. Клієнт кожну секунду забирає лише нові точки.
 void printMv(Print& out, uint16_t v) {
   if (v == TREND_NA) out.print("null");
@@ -730,7 +753,8 @@ void handleTrend() {
     out.printf("[%lu,%u,", static_cast<unsigned long>(p.t_ms), p.rpm);
     printMv(out, p.map_mv); out.print(',');
     printMv(out, p.ref_mv); out.print(',');
-    printMv(out, p.out_mv); out.print(']');
+    printMv(out, p.out_mv); out.print(',');
+    printMv(out, p.lam_mv); out.print(']');
   }
   out.print("]}");
   out.finish();

@@ -20,6 +20,11 @@ bool s_has_latest = false;
 void taskFn(void*) {
   TickType_t wake = xTaskGetTickCount();
   uint16_t consecutive_late = 0;
+  // Лямбда: останнє прочитане значення і чи вдалося останнє опитування.
+  int16_t lambda_raw = 0;
+  bool lambda_ok = false;
+  bool lambda_polled = false;
+  int64_t lambda_last_us = 0;
 
   for (;;) {
     const uint16_t period = s_period_ms;
@@ -45,7 +50,22 @@ void taskFn(void*) {
     s.rpm_period_us = r.avg_period_us;
     if (!r.avg_period_us) s.flags |= FLAG_RPM_NO_SIGNAL;
 
-    // Тривалість вимірювальної частини циклу (обидва канали + RPM), без запису у flash.
+    // Лямбда (A2) — раз на LAMBDA_POLL_MS, після MAP і ДМРВ: їхні часові мітки не зсуваються.
+    // Власний PGA ±2,048 В лише для цього перетворення.
+    if (LAMBDA_ENABLED) {
+      if (!lambda_polled || t_map - lambda_last_us >= static_cast<int64_t>(LAMBDA_POLL_MS) * 1000) {
+        lambda_polled = true;
+        lambda_last_us = t_map;
+        int16_t v = 0;
+        lambda_ok = s_ads->readSingle(ADS_CH_LAMBDA, v, ADS_PGA_LAMBDA_BITS);
+        if (lambda_ok) lambda_raw = v;
+      }
+      if (lambda_ok) s.lambda_adc = lambda_raw;
+      else s.flags |= FLAG_LAMBDA_ERR;   // значення немає, доки наступне опитування не вдасться
+    }
+
+    // Тривалість вимірювальної частини циклу (MAP, ДМРВ, RPM і, раз на LAMBDA_POLL_MS, лямбда),
+    // без запису у flash.
     // Затримки через запис у flash видно окремо — як FLAG_LATE_SAMPLE у наступному записі.
     const uint32_t measure_us = static_cast<uint32_t>(esp_timer_get_time() - t_map);
 

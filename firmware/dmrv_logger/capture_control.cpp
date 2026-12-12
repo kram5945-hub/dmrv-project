@@ -68,6 +68,7 @@ void flushBatchLocked() {
 void appendLocked(const Item& it) {
   const Sample& s = it.s;
   if (s.flags & FLAG_LATE_SAMPLE) g_overruns++;
+  // Лямбда сюди не входить: її прапорець тримається на всіх записах до наступного опитування.
   if (s.flags & (FLAG_MAP_ADC_ERR | FLAG_REF_ADC_ERR)) g_ads_errors++;
   if (it.measure_us > g_max_cycle_us) g_max_cycle_us = it.measure_us;
 

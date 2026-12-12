@@ -8,6 +8,8 @@ CaptureFixedMeta currentFixedMeta() {
   m.ref_divider_ratio = REF_DIVIDER_RATIO;
   m.ads_fsr_v = ADS_FSR_V;
   m.rpm_pulses_per_rev = RPM_PULSES_PER_REV;
+  m.lambda_fsr_v = LAMBDA_ENABLED ? ADS_FSR_LAMBDA_V : 0.0f;
+  m.lambda_poll_ms = LAMBDA_ENABLED ? LAMBDA_POLL_MS : 0;
   return m;
 }
 
