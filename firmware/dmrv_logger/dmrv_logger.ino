@@ -55,7 +55,8 @@ void printHelp() {
       "#   list            збережені файли\n"
       "#   del N | delall  видалити файл N / усі закриті файли\n"
       "#   format YES      відформатувати flash (стирає ВСІ логи; лише якщо пам'ять пошкоджена)\n"
-      "#   dac MV | dac off  стендовий тест виходу G19 (MCP4725); off — безпечні 0,35 В\n"
+      "#   dac MV | dac off  стендовий тест виходу G19 (MCP4725); off — стартове значення\n"
+      "#   dac start MV    стартове значення G19 (зберігається); dac eeprom — записати його в EEPROM ЦАП\n"
       "# Веб: підключіться до Wi-Fi DMRV-logger і відкрийте http://192.168.4.1/"));
 }
 
@@ -85,6 +86,9 @@ void printStatus() {
   Serial.printf("# вільна купа: %u байт\n", static_cast<unsigned>(ESP.getFreeHeap()));
   if (g19::active()) Serial.printf("# DAC тест: %u мВ (номінально)\n", g19::lastMillivolts());
   if (g19::present() && g19::lastWriteFailed()) Serial.println("# УВАГА: останній запис у ЦАП — помилка I2C");
+  if (g19::present())
+    Serial.printf("# G19: стартове %u мВ, у EEPROM ЦАП %u мВ%s\n", g19::startMillivolts(), g19::eepromMillivolts(),
+                  g19::eepromMatchesStart() ? "" : " — відрізняється (dac eeprom)");
   const sampler::Stats cs = sampler::stats();
   Serial.printf("# цикл G19 (ядро 1): %lu циклів, макс. робота %lu мкс, макс. запізнення старту %lu мкс, "
                 "запізнілих (>%lu мкс) %lu\n",
@@ -195,15 +199,40 @@ void handleCommand(char* line) {
     Serial.println(g_flash_ok ? "# flash відформатовано. Перезапустіть плату або 'start'"
                               : "# ПОМИЛКА форматування");
   } else if (!strcmp(cmd, "dac")) {
-    if (!DAC_TEST_ENABLED) { Serial.println("# тест DAC вимкнений у config.h"); return; }
     if (!g19::present()) { Serial.println("# MCP4725 не знайдено (адреси 0x60/0x62)"); return; }
+    if (arg && !strcmp(arg, "start")) {       // dac start MV — нове стартове значення (NVS)
+      const char* num = strtok(nullptr, " \t");
+      if (!parseUint(num, G19_START_MIN_MV, G19_START_MAX_MV, v)) {
+        Serial.printf("# стартове зараз %u мВ; змінити: dac start %u..%u\n", g19::startMillivolts(),
+                      G19_START_MIN_MV, G19_START_MAX_MV);
+        return;
+      }
+      settings::Net n = settings::get();
+      n.g19_start_mv = static_cast<uint16_t>(v);
+      settings::set(n);
+      g19::setStartMillivolts(n.g19_start_mv);
+      if (!g19::active()) g19::toSafe();
+      Serial.printf("# стартове значення G19: %u мВ (збережено). У EEPROM ЦАП %u мВ%s\n", n.g19_start_mv,
+                    g19::eepromMillivolts(), g19::eepromMatchesStart() ? "" : " — записати: dac eeprom");
+      return;
+    }
+    if (arg && !strcmp(arg, "eeprom")) {      // явна дія: стартове значення в EEPROM ЦАП
+      g19::requestEepromWrite();
+      for (int i = 0; i < 40 && g19::eepromBusy(); i++) delay(10);
+      if (g19::eepromBusy()) Serial.println("# запис у EEPROM ЦАП ще виконується, перевірте status");
+      else if (g19::eepromLastFailed()) Serial.println("# ПОМИЛКА запису в EEPROM ЦАП");
+      else Serial.printf("# EEPROM ЦАП: %u мВ (після ввімкнення живлення)\n", g19::eepromMillivolts());
+      return;
+    }
+    if (!DAC_TEST_ENABLED) { Serial.println("# тест DAC вимкнений у config.h"); return; }
     if (arg && !strcmp(arg, "off")) {
       g19::toSafe();
-      Serial.printf("# вихід G19: безпечні %u мВ (запише цикл двигуна; помилку видно в status)\n", G19_SAFE_MV);
+      Serial.printf("# вихід G19: стартові %u мВ (запише цикл двигуна; помилку видно в status)\n",
+                    g19::startMillivolts());
       return;
     }
     if (!parseUint(arg, 0, MCP4725_VREF_MV, v)) {
-      Serial.printf("# помилка: dac 0..%u або dac off\n", MCP4725_VREF_MV);
+      Serial.printf("# помилка: dac 0..%u | dac off | dac start MV | dac eeprom\n", MCP4725_VREF_MV);
       return;
     }
     if (!g19::setTestMillivolts(static_cast<uint16_t>(v))) { Serial.println("# тест DAC недоступний"); return; }
@@ -275,12 +304,13 @@ void setup() {
   status_led::begin();
   if (BOOT_BUTTON_ENABLED) pinMode(PIN_BOOT_BUTTON, INPUT_PULLUP);
   // Пріоритет — робота з двигуном. Тому спершу лише те, що потрібно циклу G19:
-  // шина I²C, безпечна напруга на виході (до цього MCP4725 видає значення зі своєї
-  // EEPROM — прошивка записує туди те саме безпечне значення), ADS1115, вхід RPM —
+  // налаштування (стартове значення G19), шина I²C, стартова напруга на виході (до цього
+  // MCP4725 видає значення зі своєї EEPROM — його власник записує явною дією), ADS1115, вхід RPM —
   // і одразу старт циклу. Serial, flash, логи, мережа — після нього.
+  settings::begin();   // NVS: стартове значення G19 потрібне вже тут (кілька мс)
   Wire.begin(static_cast<int>(PIN_I2C_SDA), static_cast<int>(PIN_I2C_SCL), I2C_CLOCK_HZ);
   Wire.setTimeOut(5);
-  const bool dac_ok = g19::begin(Wire);
+  const bool dac_ok = g19::begin(Wire, settings::get().g19_start_mv);
   g_ads_ok = g_ads.begin(Wire, ADS1115_ADDR);
   rpm::begin(PIN_RPM, RPM_EDGE);
   const bool sampler_ok = sampler::begin(&g_ads);
@@ -289,8 +319,9 @@ void setup() {
   delay(300);
   Serial.printf("\n# DMRV logger %s\n", FW_VERSION);
   if (dac_ok)
-    Serial.printf("# MCP4725 (вихід G19) знайдено: 0x%02X, безпечні %u мВ%s\n", g19::address(), G19_SAFE_MV,
-                  g19::eepromUpdated() ? " (EEPROM оновлено)" : "");
+    Serial.printf("# MCP4725 (вихід G19) знайдено: 0x%02X, стартове %u мВ; у EEPROM ЦАП %u мВ%s\n",
+                  g19::address(), g19::startMillivolts(), g19::eepromMillivolts(),
+                  g19::eepromMatchesStart() ? "" : " — ВІДРІЗНЯЄТЬСЯ, записати: dac eeprom");
   else Serial.println("# MCP4725 (вихід G19) не знайдено — тест DAC недоступний; на збір даних не впливає");
   if (!g_ads_ok) Serial.println("# УВАГА: ADS1115 не відповідає. Перевірте живлення, SDA/SCL, адресу");
   if (!sampler_ok) Serial.println("# ПОМИЛКА: не вдалося створити задачу збору");
@@ -315,7 +346,6 @@ void setup() {
   }
 
   web::setStatusRefs(g_ads_ok, g_flash_ok);
-  settings::begin();
   home_net::begin();
   web::begin();
   if (WEB_ENABLED) nas::begin();

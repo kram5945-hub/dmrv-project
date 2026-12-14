@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "config.h"
 #include <Preferences.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -29,6 +30,7 @@ void begin() {
   n.dhcp = true;
   n.mdns_on = true;
   n.ntp_on = true;
+  n.g19_start_mv = G19_SAFE_MV;
   Preferences p;
   if (p.begin("dmrv", true)) {   // лише читання; простір ще може не існувати
     readStr(p, "sta_ssid", n.sta_ssid, sizeof(n.sta_ssid));
@@ -48,8 +50,10 @@ void begin() {
     readStr(p, "ftp_dir", n.ftp_dir, sizeof(n.ftp_dir));
     n.upload_on = p.getBool("upload_on", true);
     n.lambda_on = p.getBool("lambda_on", false);
+    n.g19_start_mv = p.getUShort("g19_start", G19_SAFE_MV);
     p.end();
   }
+  if (n.g19_start_mv < G19_START_MIN_MV || n.g19_start_mv > G19_START_MAX_MV) n.g19_start_mv = G19_SAFE_MV;
   lock();
   g_net = n;
   unlock();
@@ -83,6 +87,7 @@ void set(const Net& n) {
     p.putString("ftp_dir", n.ftp_dir);
     p.putBool("upload_on", n.upload_on);
     p.putBool("lambda_on", n.lambda_on);
+    p.putUShort("g19_start", n.g19_start_mv);
     p.end();
   }
   lock();

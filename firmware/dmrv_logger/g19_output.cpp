@@ -6,7 +6,8 @@
 //  - write DAC+EEPROM, 3 байти: [0 1 1 x x PD1 PD0 x] [D11..D4] [D3..D0 0 0 0 0];
 //  - читання, 5 байтів: [RDY POR x x x PD1 PD0 x] [DAC D11..D4] [DAC D3..D0 ....]
 //                       [x PD1 PD0 x D11..D8 (EEPROM)] [D7..D0 (EEPROM)].
-// EEPROM має обмежений ресурс записів, тому пишемо лише коли там інше значення.
+// EEPROM має обмежений ресурс записів, тому пишемо лише за явною дією власника і лише коли
+// там інше значення.
 // Шина спільна з ADS1115. Після begin() у ЦАП пише лише цикл двигуна (service()),
 // тож обидва пристрої обслуговує одна задача і транзакції не чекають одна на одну.
 
@@ -15,8 +16,13 @@ namespace {
 TwoWire* s_wire = nullptr;
 uint8_t s_addr = 0;
 bool s_active = false;
-bool s_eeprom_updated = false;
 volatile uint16_t s_mv = 0;
+volatile uint16_t s_start_mv = G19_SAFE_MV;
+volatile uint16_t s_ee_code = 0;
+volatile uint8_t s_ee_pd = 0;
+volatile bool s_ee_read = false;
+volatile bool s_ee_req = false;
+volatile bool s_ee_failed = false;
 volatile bool s_write_failed = false;
 
 // Запит на зміну виходу: req_mv і req_test пишуться під s_mux, pending — прапорець.
@@ -80,32 +86,49 @@ bool writeDacAndEeprom(uint16_t code) {
 }
 }  // namespace
 
-bool begin(TwoWire& wire) {
+bool begin(TwoWire& wire, uint16_t start_mv) {
   s_wire = &wire;
+  s_start_mv = start_mv;
   s_addr = probe(MCP4725_ADDR_1) ? MCP4725_ADDR_1 : (probe(MCP4725_ADDR_2) ? MCP4725_ADDR_2 : 0);
   s_active = false;
-  s_eeprom_updated = false;
   if (!s_addr) return false;
 
-  const uint16_t safe = mvToCode(G19_SAFE_MV);
   uint16_t ee_code = 0;
   uint8_t ee_pd = 0;
-  if (readEeprom(ee_code, ee_pd) && (ee_code != safe || ee_pd != PD_NORMAL)) {
-    s_eeprom_updated = writeDacAndEeprom(safe);
-    if (s_eeprom_updated) {
-      s_mv = G19_SAFE_MV;
-      return true;
-    }
+  if (readEeprom(ee_code, ee_pd)) {
+    s_ee_code = ee_code;
+    s_ee_pd = ee_pd;
+    s_ee_read = true;
   }
-  // Тут цикл двигуна ще не запущено — пишемо напряму.
-  if (!fastWrite(mvToCode(G19_SAFE_MV))) return false;
-  s_mv = G19_SAFE_MV;
+  // Тут цикл двигуна ще не запущено — пишемо напряму (лише регістр ЦАП, не EEPROM).
+  if (!fastWrite(mvToCode(start_mv))) return false;
+  s_mv = start_mv;
   return true;
 }
 
 bool present() { return s_addr != 0; }
 uint8_t address() { return s_addr; }
-bool eepromUpdated() { return s_eeprom_updated; }
+
+uint16_t startMillivolts() { return s_start_mv; }
+void setStartMillivolts(uint16_t mv) { s_start_mv = mv; }
+
+uint16_t eepromMillivolts() {
+  if (!s_ee_read) return 0;
+  return static_cast<uint16_t>((static_cast<uint32_t>(s_ee_code) * MCP4725_VREF_MV + 2047) / 4095);
+}
+
+bool eepromMatchesStart() {
+  return s_ee_read && s_ee_pd == PD_NORMAL && s_ee_code == mvToCode(s_start_mv);
+}
+
+void requestEepromWrite() {
+  if (!s_addr) return;
+  s_ee_failed = false;
+  s_ee_req = true;
+}
+
+bool eepromBusy() { return s_ee_req; }
+bool eepromLastFailed() { return s_ee_failed; }
 
 bool setTestMillivolts(uint16_t mv) {
   if (!DAC_TEST_ENABLED || !s_addr) return false;
@@ -116,11 +139,28 @@ bool setTestMillivolts(uint16_t mv) {
 
 bool toSafe() {
   if (!s_addr) return false;
-  request(G19_SAFE_MV, false);
+  request(s_start_mv, false);
   return true;
 }
 
 void service() {
+  if (s_ee_req && s_addr) {
+    // Явна дія власника: стартове значення в EEPROM (і в регістр ЦАП — вихід стає стартовим).
+    const uint16_t code = mvToCode(s_start_mv);
+    if (eepromMatchesStart()) {
+      s_ee_failed = false;
+    } else if (writeDacAndEeprom(code)) {
+      uint16_t c = 0;
+      uint8_t pd = 0;
+      if (readEeprom(c, pd)) { s_ee_code = c; s_ee_pd = pd; s_ee_read = true; }
+      s_ee_failed = !eepromMatchesStart();
+      s_mv = s_start_mv;
+      s_active = false;
+    } else {
+      s_ee_failed = true;
+    }
+    s_ee_req = false;
+  }
   if (!s_pending || !s_addr) return;
   portENTER_CRITICAL(&s_mux);
   const uint16_t mv = s_req_mv;

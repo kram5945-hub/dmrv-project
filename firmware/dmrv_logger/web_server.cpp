@@ -64,6 +64,8 @@ void forEachProblem(F item) {
   }
   if (!g19::present()) item("warn", "ЦАП MCP4725 (вихід G19) не знайдено — тест виходу недоступний.");
   else if (g19::lastWriteFailed()) item("bad", "ЦАП MCP4725: останній запис на виході G19 не вдався (помилка I²C).");
+  else if (!g19::eepromMatchesStart())
+    item("warn", "Пам'ять ЦАП (EEPROM) не збігається зі стартовим значенням G19 — див. «Налаштування».");
   if (settings::get().upload_on && settings::ftpConfigured()) {
     const nas::Status ns = nas::status();
     if (ns.last_err[0]) {
@@ -545,8 +547,8 @@ void handleSettings() {
   if (server.hasArg("ok"))
     out.print("<div class=card style='margin-bottom:10px'><span class='pill ok'>Збережено</span></div>");
   if (server.hasArg("err"))
-    out.print("<div class=card style='margin-bottom:10px'><span class='pill bad'>Не збережено: перевірте IP-адресу, "
-              "шлюз і маску</span></div>");
+    out.printf("<div class=card style='margin-bottom:10px'><span class='pill bad'>Не збережено: %s</span></div>",
+               server.arg("err") == "2" ? "стартове значення G19 поза межами" : "перевірте IP-адресу, шлюз і маску");
 
   // --- Стан мережі й NAS ---
   {
@@ -610,6 +612,17 @@ void handleSettings() {
   out.print("<h2>Датчики</h2><div class=card>");
   check(out, "lam", "Лямбда-зонд підключено (A2: опитування, колонки в лозі, плитка наживо)", n.lambda_on);
   out.print("</div>");
+
+  // Стартове значення виходу G19 (п. 9): поле тут, запис у EEPROM ЦАП — окремою кнопкою нижче.
+  out.print("<h2>Вихід G19</h2><div class=card>");
+  char g19mv[8];
+  snprintf(g19mv, sizeof(g19mv), "%u", n.g19_start_mv);
+  char g19hint[200];
+  snprintf(g19hint, sizeof(g19hint),
+           "Напруга рідного ДМРВ при ввімкненому запалюванні й заглушеному двигуні, мВ (%u–%u). "
+           "Плата виставляє її при старті й командою dac off.", G19_START_MIN_MV, G19_START_MAX_MV);
+  field(out, "Стартове значення, мВ", "g19", "number", g19mv, g19hint);
+  out.print("</div>");
   out.print("<h2>Служби</h2><div class=card>");
   check(out, "mdns", "Ім'я dmrv.local (вдома сторінка відкривається за іменем)", n.mdns_on);
   check(out, "ntp", "Реальний час з інтернету (дата й час у назвах файлів на NAS)", n.ntp_on);
@@ -629,6 +642,26 @@ void handleSettings() {
   out.print("</div>");
 
   out.print("<input class='btn full' type=submit value='Зберегти'></form>");
+
+  // Пам'ять ЦАП (EEPROM): те, що MCP4725 видає одразу після ввімкнення живлення, ще до старту прошивки.
+  // Записується лише цією кнопкою (ресурс записів EEPROM обмежений).
+  if (g19::present()) {
+    out.print("<h2>Пам'ять ЦАП (EEPROM)</h2><div class=card>");
+    out.printf("<div class=row><span>Після ввімкнення живлення</span><span>%.3f В</span></div>"
+               "<div class=row><span>Стартове значення</span><span>%.3f В</span></div>",
+               g19::eepromMillivolts() / 1000.0f, g19::startMillivolts() / 1000.0f);
+    if (server.hasArg("ee") && g19::eepromLastFailed())
+      out.print("<div class=bad style='margin-top:8px'>Запис у пам'ять ЦАП не вдався (I²C).</div>");
+    if (g19::eepromMatchesStart()) {
+      out.print("<p class=muted style='margin:8px 0 0'>Збігається — записувати не потрібно.</p>");
+    } else {
+      out.print("<p class=muted style='margin:8px 0 0'>Відрізняється: до старту прошивки (~0,3 с після "
+                "ввімкнення) ЦАП видає значення з пам'яті. Записати стартове значення?</p>"
+                "<form method=post action=/g19/eeprom style='margin:0'>"
+                "<input class='btn sec full' type=submit value='Записати в пам&#39;ять ЦАП'></form>");
+    }
+    out.print("</div>");
+  }
   out.print("<footer class=muted>Паролі зберігаються лише в пам'яті плати й на сторінці не показуються.</footer>"
             "</body></html>");
   out.finish();
@@ -653,6 +686,15 @@ void handleSettingsSave() {
   }
   n.mdns_on = server.hasArg("mdns");
   n.lambda_on = server.hasArg("lam");
+  if (server.hasArg("g19")) {
+    const long mv = server.arg("g19").toInt();
+    if (mv < G19_START_MIN_MV || mv > G19_START_MAX_MV) {
+      server.sendHeader("Location", "/settings?err=2");
+      server.send(303);
+      return;
+    }
+    n.g19_start_mv = static_cast<uint16_t>(mv);
+  }
   n.ntp_on = server.hasArg("ntp");
   strlcpy(n.sta_ssid, server.arg("ss").c_str(), sizeof(n.sta_ssid));
   if (server.arg("sp").length()) strlcpy(n.sta_pass, server.arg("sp").c_str(), sizeof(n.sta_pass));
@@ -666,10 +708,22 @@ void handleSettingsSave() {
   n.upload_on = server.hasArg("on");
   const bool net_changed = !settings::sameNetwork(old, n);
   settings::set(n);
+  if (n.g19_start_mv != old.g19_start_mv) {
+    g19::setStartMillivolts(n.g19_start_mv);
+    if (!g19::active()) g19::toSafe();   // вихід у стартовому стані — одразу нове значення (EEPROM не чіпаємо)
+  }
   nas::requestNow();
   server.sendHeader("Location", "/settings?ok=1");
   server.send(303);
   if (net_changed) home_net::apply();   // після відповіді: телефон може на мить відключитися
+}
+
+// Явна дія власника: стартове значення в EEPROM ЦАП. Пише цикл двигуна; чекаємо до ~0,4 с.
+void handleG19Eeprom() {
+  g19::requestEepromWrite();
+  for (int i = 0; i < 40 && g19::eepromBusy(); i++) vTaskDelay(pdMS_TO_TICKS(10));
+  server.sendHeader("Location", "/settings?ee=1");
+  server.send(303);
 }
 
 void handleNasNow() {
@@ -755,7 +809,9 @@ void handleLive() {
   const char* g19_s = "ЦАП MCP4725 не знайдено";
   if (g19::present()) {
     snprintf(g19_txt, sizeof(g19_txt), "%.3f В", g19::lastMillivolts() / 1000.0f);
-    g19_s = g19::active() ? "тестове значення (команда dac)" : "безпечне значення (0,35 В)";
+    static char start_s[64];
+    snprintf(start_s, sizeof(start_s), "стартове значення (%.2f В)", g19::startMillivolts() / 1000.0f);
+    g19_s = g19::active() ? "тестове значення (команда dac)" : start_s;
   }
 
   char json[720];
@@ -905,6 +961,7 @@ void startAp() {
     server.on("/settings", HTTP_GET, handleSettings);
     server.on("/settings", HTTP_POST, handleSettingsSave);
     server.on("/nas/now", handleNasNow);
+    server.on("/g19/eeprom", HTTP_POST, handleG19Eeprom);
     g_routes = true;
   }
   server.begin();
