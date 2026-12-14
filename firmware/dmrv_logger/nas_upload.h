@@ -15,7 +15,8 @@ struct Status {
   uint32_t last_ok_uptime; // millis() останньої успішної відправки
   uint32_t sent_count;     // відправлено з моменту ввімкнення
   uint16_t sending_index;  // номер файлу, що відправляється (0 — нічого)
-  char clear_result[160];   // результат останнього очищення NAS ("" — не було)
+  char clear_result[160];
+  char prune_info[96];     // результат останньої перевірки ліміту NAS_KEEP_FILES ("" — не було)   // результат останнього очищення NAS ("" — не було)
 };
 
 void begin();              // запускає задачу відправки

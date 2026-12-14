@@ -6,6 +6,8 @@
 #include "csv_export.h"
 #include <WiFi.h>
 #include <vector>
+#include <array>
+#include <cstdarg>
 #include <algorithm>
 #include <sys/time.h>
 #include "freertos/FreeRTOS.h"
@@ -23,6 +25,19 @@ volatile bool g_clear_req = false;
 void setState(const char* s) {
   xSemaphoreTake(g_mtx, portMAX_DELAY);
   strlcpy(g_st.state, s, sizeof(g_st.state));
+  xSemaphoreGive(g_mtx);
+}
+
+void setPruneInfo(const char* fmt, ...) {
+  char buf[96];
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(buf, sizeof(buf), fmt, ap);
+  va_end(ap);
+  Serial.printf("# NAS: %s\n", buf);
+  if (!g_mtx) return;
+  xSemaphoreTake(g_mtx, portMAX_DELAY);
+  strlcpy(g_st.prune_info, buf, sizeof(g_st.prune_info));
   xSemaphoreGive(g_mtx);
 }
 
@@ -77,9 +92,10 @@ public:
     return true;
   }
 
-  // Імена файлів у поточній папці (NLST). Лише ті, що пройшли фільтр keep(name).
-  template <typename P>
-  bool list(std::vector<String>& out, P keep) {
+  // Імена файлів у поточній папці (NLST): visit(name) для кожного. Пам'ять не росте з кількістю
+  // файлів — що зберігати, вирішує visit.
+  template <typename V>
+  bool list(V visit) {
     IPAddress dip;
     uint16_t dport = 0;
     if (!pasv(dip, dport)) return false;
@@ -89,7 +105,6 @@ public:
     if (c != 150 && c != 125) { data.stop(); return fail("NAS: список файлів відхилено"); }
     char line[96];
     size_t n = 0;
-    bool overflow = false;
     const uint32_t t0 = millis();
     while (millis() - t0 < NAS_IO_TIMEOUT_MS) {
       if (!data.available()) {
@@ -104,14 +119,11 @@ public:
       n = 0;
       const char* base = strrchr(line, '/');   // деякі сервери віддають шлях
       base = base ? base + 1 : line;
-      if (!keep(base)) continue;
-      if (out.size() >= NAS_LIST_MAX) { overflow = true; continue; }
-      out.emplace_back(base);
+      visit(base);
     }
     data.stop();
     const int done = reply();
     if (done != 226 && done != 250) return fail("NAS: список файлів не завершено");
-    if (overflow) return fail("NAS: забагато файлів у папці");
     return true;
   }
 
@@ -243,26 +255,77 @@ bool isOurLog(const char* name) {
   return n > 9 && strncmp(name, "dmrv_", 5) == 0 && strcmp(name + n - 4, ".csv") == 0;
 }
 
+using Name = std::array<char, 48>;
+
+// Видаляє на NAS наші логи, для яких del(name) == true, порціями по NAS_DELETE_BATCH імен:
+// список → видалення → знову список (поки порція повна). Пам'ять — лише одна порція.
+// found — скільки знайдено таких файлів, removed — скільки видалено. false — помилка FTP.
+template <typename D>
+bool deleteMatching(Ftp& ftp, D del, size_t& found, size_t& removed) {
+  found = removed = 0;
+  std::vector<Name> batch;
+  batch.reserve(NAS_DELETE_BATCH);
+  for (int round = 0; round < NAS_DELETE_ROUNDS; round++) {
+    batch.clear();
+    size_t matched = 0;
+    const bool ok = ftp.list([&](const char* name) {
+      if (!isOurLog(name) || !del(name)) return;
+      matched++;
+      if (batch.size() < NAS_DELETE_BATCH) {
+        Name nm{};
+        strlcpy(nm.data(), name, nm.size());
+        batch.push_back(nm);
+      }
+    });
+    if (!ok) return false;
+    if (round == 0) found = matched;
+    if (batch.empty()) return true;
+    size_t ok_now = 0;
+    for (const Name& nm : batch) {
+      if (ftp.remove(nm.data())) ok_now++;
+      vTaskDelay(1);
+    }
+    removed += ok_now;
+    if (ok_now == 0) return true;   // NAS не дозволяє видаляти — не крутимось
+    if (matched <= batch.size()) return true;
+  }
+  return true;
+}
+
 // Лишає на NAS не більше NAS_KEEP_FILES наших логів: видаляє найстаріші.
 // Імена з датою (dmrv_РРРР-ММ-ДД_...) сортуються за часом; dmrv_notime_* — після них.
-// Помилка тут не скасовує вже успішну відправку: лише рядок у Serial.
+// Перший прохід — лише лічильник і NAS_KEEP_FILES найновіших імен (≈5 КБ, незалежно від кількості
+// файлів); далі видаляється все, що старше найстарішого з них. Помилка тут не скасовує відправку.
 void pruneOld(Ftp& ftp) {
   if (NAS_KEEP_FILES == 0) return;
-  std::vector<String> names;
-  if (!ftp.list(names, isOurLog)) {
-    Serial.printf("# NAS: ліміт %u файлів не перевірено: %s\n", NAS_KEEP_FILES, ftp.err);
+  std::vector<Name> newest;   // відсортовані за зростанням, не більше NAS_KEEP_FILES
+  newest.reserve(NAS_KEEP_FILES);
+  size_t total = 0;
+  const bool ok = ftp.list([&](const char* name) {
+    if (!isOurLog(name)) return;
+    total++;
+    Name nm{};
+    strlcpy(nm.data(), name, nm.size());
+    auto cmp = [](const Name& a, const Name& b) { return strcmp(a.data(), b.data()) < 0; };
+    if (newest.size() < NAS_KEEP_FILES) {
+      newest.insert(std::upper_bound(newest.begin(), newest.end(), nm, cmp), nm);
+    } else if (cmp(newest.front(), nm)) {
+      newest.erase(newest.begin());
+      newest.insert(std::upper_bound(newest.begin(), newest.end(), nm, cmp), nm);
+    }
+  });
+  if (!ok) {
+    setPruneInfo("ліміт не перевірено: %s", ftp.err);
     return;
   }
-  if (names.size() <= NAS_KEEP_FILES) return;
-  std::sort(names.begin(), names.end(), [](const String& a, const String& b) { return strcmp(a.c_str(), b.c_str()) < 0; });
-  const size_t extra = names.size() - NAS_KEEP_FILES;
-  size_t removed = 0;
-  for (size_t i = 0; i < extra; i++) {
-    if (ftp.remove(names[i].c_str())) removed++;
-    else Serial.printf("# NAS: не вдалося видалити старий %s\n", names[i].c_str());
-  }
-  Serial.printf("# NAS: на NAS було %u логів, видалено %u найстаріших (ліміт %u)\n",
-                static_cast<unsigned>(names.size()), static_cast<unsigned>(removed), NAS_KEEP_FILES);
+  if (total <= NAS_KEEP_FILES) return;
+  const Name cutoff = newest.front();   // найстаріший із тих, що лишаються
+  size_t found = 0, removed = 0;
+  const bool del_ok = deleteMatching(ftp, [&](const char* name) { return strcmp(name, cutoff.data()) < 0; },
+                                     found, removed);
+  if (!del_ok) setPruneInfo("видалено %u, далі помилка: %s", static_cast<unsigned>(removed), ftp.err);
+  else setPruneInfo("видалено старих логів: %u (на NAS було %u, ліміт %u)", static_cast<unsigned>(removed),
+                    static_cast<unsigned>(total), NAS_KEEP_FILES);
 }
 
 // Видаляє на NAS усі наші логи (dmrv_*.csv). Повертає текст результату в res.
@@ -273,23 +336,13 @@ void clearAll(const settings::Net& n, char* res, size_t len) {
     ftp.close();
     return;
   }
-  std::vector<String> names;
-  if (!ftp.list(names, isOurLog)) {
-    snprintf(res, len, "Не очищено: %s", ftp.err);
-    ftp.close();
-    return;
-  }
-  size_t removed = 0;
-  for (const String& name : names) {
-    if (ftp.remove(name.c_str())) removed++;
-    vTaskDelay(1);
-  }
+  size_t found = 0, removed = 0;
+  const bool ok = deleteMatching(ftp, [](const char*) { return true; }, found, removed);
   ftp.close();
-  if (removed == names.size())
-    snprintf(res, len, "Видалено логів на NAS: %u", static_cast<unsigned>(removed));
-  else
-    snprintf(res, len, "Видалено %u з %u (решту NAS не дозволив)", static_cast<unsigned>(removed),
-             static_cast<unsigned>(names.size()));
+  if (!ok) snprintf(res, len, "Видалено %u, далі помилка: %s", static_cast<unsigned>(removed), ftp.err);
+  else if (removed == found) snprintf(res, len, "Видалено логів на NAS: %u", static_cast<unsigned>(removed));
+  else snprintf(res, len, "Видалено %u з %u (решту NAS не дозволив)", static_cast<unsigned>(removed),
+                static_cast<unsigned>(found));
   Serial.printf("# NAS: очищення — %s\n", res);
 }
 

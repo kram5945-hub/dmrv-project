@@ -572,6 +572,8 @@ void handleSettings() {
                  static_cast<unsigned long>(ns.sent_count), when, ns.last_name);
     }
     if (ns.last_err[0]) out.printf("<div class=bad style='margin-top:8px'>%s</div>", ns.last_err);
+    if (ns.prune_info[0])
+      out.printf("<div class=muted style='margin-top:6px'>Ліміт %u логів: %s</div>", NAS_KEEP_FILES, ns.prune_info);
     if (n.upload_on && home_net::connected())
       out.print("<a class='btn sec full' href=/nas/now>Відправити зараз</a>");
     // Очищення логів на NAS (запит власника 14.12.2026): лише наші dmrv_*.csv у папці з налаштувань.

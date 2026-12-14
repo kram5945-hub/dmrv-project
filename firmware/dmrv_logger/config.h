@@ -233,7 +233,10 @@ constexpr uint32_t NAS_IO_TIMEOUT_MS    = 15000;           // тайм-аут в
 // плата видаляє в папці NAS найстаріші файли dmrv_*.csv понад цю кількість.
 // Інші файли в папці не чіпаються. 0 — без обмеження.
 constexpr uint16_t NAS_KEEP_FILES       = 100;
-constexpr uint16_t NAS_LIST_MAX         = 600;             // межа списку з NAS (захист пам'яті)
+// Видалення на NAS — порціями: список → видалити до NAS_DELETE_BATCH → знову список.
+// Пам'ять не залежить від кількості файлів у папці (раніше межа 600 імен блокувала ліміт).
+constexpr uint16_t NAS_DELETE_BATCH     = 100;
+constexpr uint16_t NAS_DELETE_ROUNDS    = 50;              // не більше 5000 файлів за раз
 
 constexpr uint32_t TREND_STEP_MS = 100;
 constexpr uint16_t TREND_LEN     = 600;
