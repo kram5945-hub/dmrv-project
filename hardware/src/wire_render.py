@@ -175,8 +175,8 @@ def board(ax, mirror, top):
             if kind == 'PAD':
                 ax.add_patch(Circle((X(p[0]), p[1]), 0.36, fc='#ffe9a8', ec='black', lw=1.8, zorder=8))
                 lx = -1.9 if not mirror else NC + 0.9
-                ax.text(lx, p[1], PADS_SHORT[ref], ha='right' if not mirror else 'left', va='center', fontsize=8,
-                        weight='bold', zorder=9, bbox=dict(fc='#ffe9a8', ec='black', lw=0.6, pad=0.8))
+                ax.text(lx, p[1], f'{PADS_SHORT[ref]}  ({hole(p)})', ha='right' if not mirror else 'left', va='center', fontsize=8,
+                        weight='bold', zorder=9, bbox=dict(fc='#ffe9a8' if ref != 'PLS' else '#ffd0f0', ec='black' if ref != 'PLS' else '#c00080', lw=0.6 if ref != 'PLS' else 1.6, pad=0.8))
                 continue
             ax.add_patch(Rectangle((X(p[0]) - 0.28, p[1] - 0.28), 0.56, 0.56, fc='black' if on else 'white',
                                    ec='black', lw=0.9, zorder=8))
@@ -241,7 +241,7 @@ def reorient(ax, top):
     for j in range(NC):
         ax.text(-1.3, j, COLN[j], ha='center', va='center', fontsize=7, weight='bold')
     ax.set_xlim(-2.2, NR + 0.2)
-    ax.set_ylim(NC + 0.4, -6.4)
+    ax.set_ylim(NC + 0.4, -8.2)
 
 
 def place_usb_top():
