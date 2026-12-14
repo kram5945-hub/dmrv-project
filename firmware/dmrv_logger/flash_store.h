@@ -58,6 +58,9 @@ public:
   const CaptureFixedMeta& fixedMeta() const { return fixed_; }
   const CaptureStats& stats() const { return stats_; }   // count тут завжди достовірний
   bool next(Sample& out);
+  // Повний час останнього прочитаного запису, мкс від старту плати (без переповнення
+  // 32-бітного t_us через ≈71,6 хв).
+  int64_t timeUs() const { return last_us_; }
   void close();
   ~Reader() { close(); }
 
@@ -66,6 +69,15 @@ private:
   CaptureStats stats_{};
   void* file_ = nullptr;
   uint32_t read_ = 0;
+  int64_t ref_us_ = 0;
+  int64_t last_us_ = 0;
 };
+
+// Відновлює повний час із молодших 32 біт: найближче до ref значення (у межах ±35 хв).
+// Записи йдуть щонайменше раз на секунду, тож між сусідніми — завжди менше.
+inline int64_t unwrapTimeUs(int64_t ref_us, uint32_t low_us) {
+  const int32_t delta = static_cast<int32_t>(low_us - static_cast<uint32_t>(ref_us));
+  return ref_us + delta;
+}
 
 }  // namespace flash

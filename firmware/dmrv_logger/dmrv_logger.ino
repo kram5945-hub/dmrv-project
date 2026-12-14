@@ -112,7 +112,7 @@ void dumpFile(uint16_t index) {
   Sample s;
   uint32_t rows = 0;
   while (r.next(s)) {
-    csv::printRow(Serial, r.fixedMeta(), s);
+    csv::printRow(Serial, r.fixedMeta(), s, r.timeUs());
     rows++;
   }
   csv::printEnd(Serial, rows);

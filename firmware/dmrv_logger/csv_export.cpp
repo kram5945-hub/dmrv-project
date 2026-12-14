@@ -38,7 +38,7 @@ void printBegin(Print& out, const CaptureFixedMeta& m, const CaptureStats& st, c
               "reference_voltage_v,mode,flags,rpm_period_us,ref_dt_us");
 }
 
-void printRow(Print& out, const CaptureFixedMeta& m, const Sample& s) {
+void printRow(Print& out, const CaptureFixedMeta& m, const Sample& s, int64_t t_us) {
   char buf[160];
   char map_v[16] = "";
   char ref_v[16] = "";
@@ -48,7 +48,7 @@ void printRow(Print& out, const CaptureFixedMeta& m, const Sample& s) {
     snprintf(ref_v, sizeof(ref_v), "%.4f", adcToSensorVolts(s.ref_adc, m.ads_fsr_v, m.ref_divider_ratio));
 
   const int n = snprintf(buf, sizeof(buf), "%.3f,%.1f,%.2f,%d,%s,,%d,%s,%u,%u,%lu,%u\n",
-                         s.t_us / 1000.0, rpm::periodToRpm(s.rpm_period_us, m.rpm_pulses_per_rev),
+                         t_us / 1000.0, rpm::periodToRpm(s.rpm_period_us, m.rpm_pulses_per_rev),
                          rpm::periodToHz(s.rpm_period_us), s.map_adc, map_v, s.ref_adc, ref_v,
                          s.mode, s.flags, static_cast<unsigned long>(s.rpm_period_us),
                          static_cast<unsigned>(s.ref_dt_us));

@@ -653,7 +653,7 @@ void handleDownload() {
   Sample s;
   uint32_t rows = 0;
   while (r.next(s)) {
-    csv::printRow(out, r.fixedMeta(), s);
+    csv::printRow(out, r.fixedMeta(), s, r.timeUs());
     rows++;
   }
   csv::printEnd(out, rows);

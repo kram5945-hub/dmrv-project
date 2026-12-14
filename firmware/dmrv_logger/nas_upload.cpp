@@ -297,7 +297,7 @@ bool uploadOne(uint16_t idx, const settings::Net& n, char* out_name, size_t name
       Sample s;
       uint32_t rows = 0;
       while (r.next(s)) {
-        csv::printRow(out, r.fixedMeta(), s);
+        csv::printRow(out, r.fixedMeta(), s, r.timeUs());
         rows++;
         if ((rows & 1023) == 0) vTaskDelay(1);   // віддати процесор іншим задачам ядра
       }

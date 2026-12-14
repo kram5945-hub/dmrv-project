@@ -4,13 +4,15 @@
 #include <LittleFS.h>
 #include "esp_partition.h"
 #include <sys/time.h>
+#include "esp_timer.h"
 
 namespace flash {
 namespace {
 
 constexpr uint32_t HEADER_MAGIC   = 0x56524D44;   // "DMRV" у little-endian
 constexpr uint32_t FOOTER_MAGIC   = 0x444E4546;   // "FEND" у little-endian
-constexpr uint16_t FORMAT_VERSION = 3;   // 3: запис 16 байт (додано ref_dt_us)
+constexpr uint16_t FORMAT_VERSION = 4;   // 4: у заголовку повний 64-бітний час відкриття файлу
+constexpr uint16_t FORMAT_V3      = 3;   // 3: запис 16 байт (додано ref_dt_us); читається й далі
 
 struct __attribute__((packed)) FileHeader {
   uint32_t magic;
@@ -22,6 +24,13 @@ struct __attribute__((packed)) FileHeader {
   float    ref_divider_ratio;
   float    ads_fsr_v;
   float    rpm_pulses_per_rev;
+};
+
+// Формат 4: одразу після FileHeader. Повний час відкриття файлу (мкс від старту плати),
+// щоб відновити 64-бітний час записів: у самому записі t_us лише молодші 32 біти
+// (переповнюються через ≈71,6 хв роботи плати).
+struct __attribute__((packed)) FileHeaderV4Ext {
+  int64_t t_open_us;
 };
 
 struct __attribute__((packed)) FileFooter {
@@ -276,7 +285,7 @@ uint16_t openNewCapture(const CaptureFixedMeta& meta) {
   FileHeader h{};
   h.magic = HEADER_MAGIC;
   h.version = FORMAT_VERSION;
-  h.header_size = sizeof(FileHeader);
+  h.header_size = sizeof(FileHeader) + sizeof(FileHeaderV4Ext);
   h.sample_size = sizeof(Sample);
   h.period_ms = meta.period_ms;
   h.map_divider_ratio = meta.map_divider_ratio;
@@ -284,7 +293,10 @@ uint16_t openNewCapture(const CaptureFixedMeta& meta) {
   h.ads_fsr_v = meta.ads_fsr_v;
   h.rpm_pulses_per_rev = meta.rpm_pulses_per_rev;
 
-  if (s_open_file.write(reinterpret_cast<const uint8_t*>(&h), sizeof(h)) != sizeof(h)) {
+  FileHeaderV4Ext ext{};
+  ext.t_open_us = esp_timer_get_time();
+  if (s_open_file.write(reinterpret_cast<const uint8_t*>(&h), sizeof(h)) != sizeof(h) ||
+      s_open_file.write(reinterpret_cast<const uint8_t*>(&ext), sizeof(ext)) != sizeof(ext)) {
     s_open_file.close();
     LittleFS.remove(path);
     return 0;
@@ -338,8 +350,18 @@ bool Reader::open(uint16_t index) {
   if (!*f) { delete f; return false; }
 
   FileHeader h{};
-  if (f->read(reinterpret_cast<uint8_t*>(&h), sizeof(h)) != sizeof(h) || h.magic != HEADER_MAGIC ||
-      h.version != FORMAT_VERSION || h.sample_size != sizeof(Sample) || h.header_size < sizeof(h)) {
+  FileHeaderV4Ext ext{};
+  bool hdr_ok = f->read(reinterpret_cast<uint8_t*>(&h), sizeof(h)) == sizeof(h) && h.magic == HEADER_MAGIC &&
+                h.sample_size == sizeof(Sample);
+  if (hdr_ok && h.version == FORMAT_VERSION) {
+    hdr_ok = h.header_size >= sizeof(h) + sizeof(ext) &&
+             f->read(reinterpret_cast<uint8_t*>(&ext), sizeof(ext)) == sizeof(ext);
+  } else if (hdr_ok && h.version == FORMAT_V3) {
+    hdr_ok = h.header_size >= sizeof(h);   // часу відкриття немає: відлік — від першого запису
+  } else {
+    hdr_ok = false;
+  }
+  if (!hdr_ok) {
     f->close();
     delete f;
     return false;
@@ -380,6 +402,16 @@ bool Reader::open(uint16_t index) {
       stats_.duration_ms = (last.t_us - first.t_us) / 1000;   // беззнакова різниця переживає переповнення
     }
   }
+  // Опорний 64-бітний час для відновлення: формат 4 — час відкриття файлу;
+  // формат 3 — перший запис як є (старі файли показують той самий час, що й раніше).
+  if (h.version == FORMAT_VERSION) {
+    ref_us_ = ext.t_open_us;
+  } else {
+    Sample first{};
+    ref_us_ = (stats_.count && f->seek(header_size) &&
+               f->read(reinterpret_cast<uint8_t*>(&first), sizeof(Sample)) == sizeof(Sample)) ? first.t_us : 0;
+  }
+  last_us_ = ref_us_;
 
   if (!f->seek(header_size)) {
     f->close();
@@ -396,6 +428,8 @@ bool Reader::next(Sample& out) {
   File* f = static_cast<File*>(file_);
   if (f->read(reinterpret_cast<uint8_t*>(&out), sizeof(Sample)) != sizeof(Sample)) return false;
   read_++;
+  last_us_ = unwrapTimeUs(ref_us_, out.t_us);
+  ref_us_ = last_us_;
   return true;
 }
 

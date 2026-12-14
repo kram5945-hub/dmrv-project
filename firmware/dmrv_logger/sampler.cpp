@@ -51,7 +51,7 @@ void taskFn(void*) {
     if (!s_ads->readSingle(ADS_CH_MAP, map_raw)) { s.flags |= FLAG_MAP_ADC_ERR; map_raw = 0; }
     const int64_t t_ref = esp_timer_get_time();
     if (!s_ads->readSingle(ADS_CH_REF, ref_raw)) { s.flags |= FLAG_REF_ADC_ERR; ref_raw = 0; }
-    s.t_us = static_cast<uint32_t>(t_map);   // відносно старту плати; на запалюванні цього досить
+    s.t_us = static_cast<uint32_t>(t_map);   // молодші 32 біти; повний час відновлює flash::Reader
     const int64_t dt = t_ref - t_map;
     s.ref_dt_us = static_cast<uint16_t>(dt > 65535 ? 65535 : dt);
     s.map_adc = map_raw;
