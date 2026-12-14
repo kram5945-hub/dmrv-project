@@ -313,14 +313,17 @@ void handleRoot() {
   out.printf("<details class=sp id=sp-chart><summary>Графік · останні %lu с</summary>"
              "<div class=card><div id=tl></div><canvas id=tc></canvas>"
              "<p class=muted style='margin:8px 0 0'>Ліва шкала — вольти (вхід ДМРВ, ДАД, вихід G19), права — оберти. "
-             "Вихід G19 — задане значення ЦАП, не виміряне. Точка кожні %lu мс.</p>%s</div></details>",
+             "Вихід G19 — задане значення ЦАП, не виміряне. Точка кожні %lu мс.</p></div></details>",
              static_cast<unsigned long>(TREND_LEN * TREND_STEP_MS / 1000),
-             static_cast<unsigned long>(TREND_STEP_MS),
-             settings::lambdaOn()
-                 ? "<h3 style='margin:16px 0 4px'>Лямбда-зонд</h3><canvas id=tc2 style='width:100%;height:140px;display:block'></canvas>"
-                   "<p class=muted style='margin:8px 0 0'>Шкала 0–1 В. Пунктир — поріг багата/бідна. "
-                   "Прогрітий зонд на ХХ перемикається приблизно раз на секунду; холодний — майже стоїть.</p>"
-                 : "");
+             static_cast<unsigned long>(TREND_STEP_MS));
+  // Окремий спойлер графіка лямбди — лише коли зонд підключено.
+  if (settings::lambdaOn())
+    out.printf("<details class=sp id=sp-lambda><summary>Лямбда-зонд · останні %lu с</summary>"
+               "<div class=card><canvas id=tc2 style='width:100%%;height:160px;display:block'></canvas>"
+               "<p class=muted style='margin:8px 0 0'>Шкала 0–1 В. Пунктир — поріг багата/бідна. "
+               "Прогрітий зонд на ХХ перемикається приблизно раз на секунду; холодний — майже стоїть.</p>"
+               "</div></details>",
+               static_cast<unsigned long>(TREND_LEN * TREND_STEP_MS / 1000));
   out.printf("<script>const LAMBDA_TH=%.3f;</script>", LAMBDA_RICH_V);
   out.print(R"JS(<script>(()=>{
 const C=document.getElementById('tc'),X=C.getContext('2d'),L=document.getElementById('tl');
@@ -379,10 +382,12 @@ function poll(){fetch('/trend?since='+last).then(r=>r.json()).then(d=>{
 step=d.step;W=d.win;if(d.now<last){P=[];last=0;}
 if(d.p.length){P=P.concat(d.p);last=P[P.length-1][0];}
 while(P.length&&P[0][0]<last-W)P.shift();draw();}).catch(()=>{});}
-// Опитування лише коли спойлер розкритий — без зайвого трафіку Wi-Fi.
-const D=document.getElementById('sp-chart');
+// Опитування лише коли розкритий хоча б один із двох спойлерів — без зайвого трафіку Wi-Fi.
+const D=document.getElementById('sp-chart'),D2=document.getElementById('sp-lambda');
+const on=()=>D.open||(D2&&D2.open);
 D.addEventListener('toggle',()=>{if(D.open){draw();poll();}});
-setInterval(()=>{if(D.open)poll();},1000);window.addEventListener('resize',draw);
+if(D2)D2.addEventListener('toggle',()=>{if(D2.open){draw();poll();}});
+setInterval(()=>{if(on())poll();},1000);window.addEventListener('resize',draw);
 })();</script>)JS");
 
   // --- Логування ---
