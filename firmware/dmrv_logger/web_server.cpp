@@ -31,7 +31,8 @@ bool g_ads_ok_ref = false;
 bool g_flash_ok_ref = false;
 
 // Перелік помилок і попереджень — спільний для блоку на сторінці та синього світлодіода.
-// cls: "bad" — запис не йде; "warn" — попередження; "muted" — довідка (не помилка).
+// cls: "bad" — помилка (червоним; рішення власника 14.12.2026); "warn" — стан, на який варто
+// зважати, але не збій (байпас увімкнено, пам'ять ЦАП відрізняється); "muted" — довідка.
 template <typename F>
 void forEachProblem(F item) {
   char buf[192];
@@ -43,26 +44,26 @@ void forEachProblem(F item) {
   if (capture::droppedTotal()) {
     snprintf(buf, sizeof(buf), "Відкинуто %lu записів: черга запису переповнилась (flash не встигає).",
              static_cast<unsigned long>(capture::droppedTotal()));
-    item("warn", buf);
+    item("bad", buf);
   }
   if (capture::active() && capture::currentFileOverruns()) {
     snprintf(buf, sizeof(buf), "У поточному файлі %lu запізнень циклу (найдовше вимірювання %lu мкс).",
              static_cast<unsigned long>(capture::currentFileOverruns()),
              static_cast<unsigned long>(capture::currentFileMaxCycleUs()));
-    item("warn", buf);
+    item("bad", buf);
   }
   if (capture::active() && capture::currentFileAdsErrors()) {
     snprintf(buf, sizeof(buf), "У поточному файлі %lu помилок читання ADS1115.",
              static_cast<unsigned long>(capture::currentFileAdsErrors()));
-    item("warn", buf);
+    item("bad", buf);
   }
   const rpm::Snapshot rs = rpm::read();
   if (rs.rejected_pulses) {
     snprintf(buf, sizeof(buf), "Відкинуто %lu імпульсів RPM як завади (ближче %lu мкс один до одного).",
              static_cast<unsigned long>(rs.rejected_pulses), static_cast<unsigned long>(RPM_MIN_PULSE_GAP_US));
-    item("warn", buf);
+    item("bad", buf);
   }
-  if (!g19::present()) item("warn", "ЦАП MCP4725 (вихід G19) не знайдено — тест виходу недоступний.");
+  if (!g19::present()) item("bad", "ЦАП MCP4725 (вихід G19) не знайдено — тест виходу недоступний.");
   else if (g19::lastWriteFailed()) item("bad", "ЦАП MCP4725: останній запис на виході G19 не вдався (помилка I²C).");
   else if (g19::bypassRequested() && sampler::bypassStale())
     item("bad", "Байпас: вхід ДМРВ (A1) не читається — вихід G19 завмер на останньому значенні.");
@@ -74,7 +75,7 @@ void forEachProblem(F item) {
     const nas::Status ns = nas::status();
     if (ns.last_err[0]) {
       snprintf(buf, sizeof(buf), "NAS: %s", ns.last_err);
-      item("warn", buf);
+      item("bad", buf);
     }
   }
   if (flash::autoFormatted())
@@ -566,7 +567,7 @@ void handleSettings() {
                  "<div class=muted style='margin-top:6px;word-break:break-all'>%s</div>",
                  static_cast<unsigned long>(ns.sent_count), when, ns.last_name);
     }
-    if (ns.last_err[0]) out.printf("<div class=warn style='margin-top:8px'>%s</div>", ns.last_err);
+    if (ns.last_err[0]) out.printf("<div class=bad style='margin-top:8px'>%s</div>", ns.last_err);
     if (n.upload_on && home_net::connected())
       out.print("<a class='btn sec full' href=/nas/now>Відправити зараз</a>");
     // Очищення логів на NAS (запит власника 14.12.2026): лише наші dmrv_*.csv у папці з налаштувань.
