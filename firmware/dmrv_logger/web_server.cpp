@@ -260,9 +260,6 @@ void handleRoot() {
       PAGE_CSS, FW_VERSION, pill_cls, pill_txt);
 
   // --- Стан системи ---
-  const size_t total = flash::totalBytes();
-  const size_t free_b = flash::freeBytes();
-  const unsigned used_pct = total ? static_cast<unsigned>((total - free_b) * 100 / total) : 0;
   // Стан вимірювань (з /live) — угорі, поруч зі станом ADS1115 і Flash.
   out.printf(
       "<div class=chips><span class='pill %s'>ADS1115 %s</span><span class='pill %s'>Flash %s</span>"
@@ -444,12 +441,6 @@ setInterval(()=>{if(on())poll();},1000);window.addEventListener('resize',draw);
   out.print("</div></details>");
 
   // --- Закриті файли у flash, новіші зверху ---
-  // Пам'ять для логів — поруч зі списком файлів.
-  out.printf(
-      "<h2>Пам'ять для логів</h2><div class=card><div class=row style='border:0;padding:0'>"
-      "<span>Вільно</span><span class=muted>%u з %u КБ</span></div>"
-      "<div class=bar><i style='width:%u%%'></i></div></div>",
-      static_cast<unsigned>(free_b / 1024), static_cast<unsigned>(total / 1024), used_pct);
 
   // Кількість закритих файлів — для заголовка спойлера (до самого списку).
   const uint16_t last = flash::lastIndex();
@@ -484,28 +475,6 @@ setInterval(()=>{if(on())poll();},1000);window.addEventListener('resize',draw);
     out.print("<a class='btn ghost full' href=/delall onclick=\"return confirm('Видалити всі закриті файли?')\">"
               "Видалити всі файли</a>");
   out.print("</details>");
-
-  // --- Оновлення прошивки файлом .bin ---
-  out.print(
-      "<details class=sp id=sp-fw><summary>Оновлення прошивки<span class=cnt>" FW_VERSION "</span></summary>"
-      "<div class=card>"
-      "<p class=muted style='margin:0 0 10px'>Лише при заглушеному двигуні. Логування стане на паузу, "
-      "<b>перед прошивкою всі логи буде видалено</b>, після оновлення плата перезапуститься. "
-      "Файл: Arduino IDE → Скетч → Експортувати скомпільований бінарний файл → "
-      "<b>dmrv_logger.ino.bin</b> (не merged/bootloader).</p>"
-      "<input type=file id=fw accept='.bin' style='width:100%;margin-bottom:10px'>"
-      "<button class='btn full' style='margin-top:0' onclick='upd()'>Оновити прошивку</button>"
-      "<div class=muted id=fwst style='margin-top:8px'></div></div></details>"
-      "<script>"
-      "function upd(){const f=document.getElementById('fw').files[0],s=document.getElementById('fwst');"
-      "if(!f){s.textContent='Оберіть файл .bin';return;}"
-      "if(!confirm('Оновити прошивку файлом '+f.name+'? Перед прошивкою всі логи буде ВИДАЛЕНО. Двигун має бути заглушений.'))return;"
-      "const d=new FormData();d.append('fw',f);const x=new XMLHttpRequest();"
-      "x.upload.onprogress=e=>{if(e.lengthComputable)s.textContent='Завантаження '+Math.round(e.loaded*100/e.total)+'%';};"
-      "x.onload=()=>{s.textContent=x.responseText;if(x.status==200)setTimeout(()=>location.reload(),15000);};"
-      "x.onerror=()=>{s.textContent='Зв’язок обірвався. Якщо плата перезапускається — оновіть сторінку за 15 с';};"
-      "x.open('POST','/update');x.send(d);s.textContent='Завантаження 0%';}"
-      "</script>");
 
   // Стан спойлерів запам'ятовується в браузері (якщо сховище недоступне — усі згорнуті).
   out.print("<script>document.querySelectorAll('details.sp').forEach(d=>{"
@@ -677,6 +646,41 @@ void handleSettings() {
     }
     out.print("</div>");
   }
+  // Пам'ять для логів (перенесено з головної сторінки на прохання власника 14.12.2026).
+  {
+    const size_t total = flash::totalBytes();
+    const size_t free_b = flash::freeBytes();
+    const unsigned used_pct = total ? static_cast<unsigned>((total - free_b) * 100 / total) : 0;
+    out.printf(
+        "<h2>Пам'ять для логів</h2><div class=card><div class=row style='border:0;padding:0'>"
+        "<span>Вільно</span><span class=muted>%u з %u КБ</span></div>"
+        "<div class=bar><i style='width:%u%%'></i></div>"
+        "<p class=muted style='margin:8px 0 0'>Коли бракує місця, найстаріші файли видаляються автоматично.</p></div>",
+        static_cast<unsigned>(free_b / 1024), static_cast<unsigned>(total / 1024), used_pct);
+  }
+
+  // --- Оновлення прошивки файлом .bin (перенесено з головної сторінки) ---
+  out.print(
+      "<h2>Оновлення прошивки · " FW_VERSION "</h2>"
+      "<div class=card>"
+      "<p class=muted style='margin:0 0 10px'>Лише при заглушеному двигуні. Логування стане на паузу, "
+      "<b>перед прошивкою всі логи буде видалено</b>, після оновлення плата перезапуститься. "
+      "Файл: Arduino IDE → Скетч → Експортувати скомпільований бінарний файл → "
+      "<b>dmrv_logger.ino.bin</b> (не merged/bootloader).</p>"
+      "<input type=file id=fw accept='.bin' style='width:100%;margin-bottom:10px'>"
+      "<button class='btn full' style='margin-top:0' onclick='upd()'>Оновити прошивку</button>"
+      "<div class=muted id=fwst style='margin-top:8px'></div></div>"
+      "<script>"
+      "function upd(){const f=document.getElementById('fw').files[0],s=document.getElementById('fwst');"
+      "if(!f){s.textContent='Оберіть файл .bin';return;}"
+      "if(!confirm('Оновити прошивку файлом '+f.name+'? Перед прошивкою всі логи буде ВИДАЛЕНО. Двигун має бути заглушений.'))return;"
+      "const d=new FormData();d.append('fw',f);const x=new XMLHttpRequest();"
+      "x.upload.onprogress=e=>{if(e.lengthComputable)s.textContent='Завантаження '+Math.round(e.loaded*100/e.total)+'%';};"
+      "x.onload=()=>{s.textContent=x.responseText;if(x.status==200)setTimeout(()=>location.reload(),15000);};"
+      "x.onerror=()=>{s.textContent='Зв’язок обірвався. Якщо плата перезапускається — оновіть сторінку за 15 с';};"
+      "x.open('POST','/update');x.send(d);s.textContent='Завантаження 0%';}"
+      "</script>");
+
   out.print("<footer class=muted>Паролі зберігаються лише в пам'яті плати й на сторінці не показуються.</footer>"
             "</body></html>");
   out.finish();
