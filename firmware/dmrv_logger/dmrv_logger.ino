@@ -27,6 +27,7 @@
 #include "settings.h"
 #include "home_net.h"
 #include "nas_upload.h"
+#include "esp_timer.h"
 
 namespace {
 
@@ -43,7 +44,8 @@ size_t g_line_len = 0;
 void printHelp() {
   Serial.println(F(
       "# Команди:\n"
-      "#   status          стан логування, flash, лічильники\n"
+      "#   status          стан логування, flash, лічильники, цикл G19\n"
+      "#   cycle reset     скинути статистику циклу G19 (макс. тривалість і запізнення)\n"
       "#   stop            пауза: штатно закрити поточний файл\n"
       "#   start           продовжити логування (новий файл)\n"
       "#   period N        період вибірки, мс (4..1000), лише на паузі\n"
@@ -83,6 +85,15 @@ void printStatus() {
                 static_cast<unsigned long>(r.total_pulses), static_cast<unsigned long>(r.rejected_pulses));
   Serial.printf("# вільна купа: %u байт\n", static_cast<unsigned>(ESP.getFreeHeap()));
   if (g19::active()) Serial.printf("# DAC тест: %u мВ (номінально)\n", g19::lastMillivolts());
+  if (g19::present() && g19::lastWriteFailed()) Serial.println("# УВАГА: останній запис у ЦАП — помилка I2C");
+  const int64_t g19_first = g19::firstWriteUs();
+  if (g19_first) Serial.printf("# G19: перший запис у ЦАП через %.1f мс від старту прошивки\n", g19_first / 1000.0);
+  const sampler::Stats cs = sampler::stats();
+  Serial.printf("# цикл G19 (ядро 1): %lu циклів, макс. робота %lu мкс, макс. запізнення старту %lu мкс, "
+                "запізнілих (>%lu мкс) %lu\n",
+                static_cast<unsigned long>(cs.cycles), static_cast<unsigned long>(cs.max_cycle_us),
+                static_cast<unsigned long>(cs.max_late_us), static_cast<unsigned long>(SAMPLER_LATE_US),
+                static_cast<unsigned long>(cs.late_cycles));
   if (web::running()) Serial.printf("# веб: http://%s/ (SSID %s)\n", web::apIp(), AP_SSID);
   else if (web::autoOff()) Serial.println("# Wi-Fi вимкнено (не було підключень); увімкнути — кнопка BOOT");
   else if (WEB_ENABLED) Serial.println("# Wi-Fi вимкнено кнопкою BOOT");
@@ -100,7 +111,7 @@ void dumpFile(uint16_t index) {
   }
   char src[16];
   snprintf(src, sizeof(src), "flash:%u", index);
-  csv::printBegin(Serial, r.fixedMeta(), r.stats(), src);
+  csv::printBegin(Serial, r.fixedMeta(), r.stats(), src, nullptr, flash::bootG19Ms(index));
   Sample s;
   uint32_t rows = 0;
   while (r.next(s)) {
@@ -129,6 +140,13 @@ void handleCommand(char* line) {
     printHelp();
   } else if (!strcmp(cmd, "status")) {
     printStatus();
+  } else if (!strcmp(cmd, "cycle")) {
+    if (arg && !strcmp(arg, "reset")) {
+      sampler::resetStats();
+      Serial.println("# статистику циклу G19 скинуто");
+    } else {
+      Serial.println("# cycle reset — скинути статистику циклу G19");
+    }
   } else if (!strcmp(cmd, "start")) {
     capture::start(&Serial);
   } else if (!strcmp(cmd, "stop")) {
@@ -181,15 +199,15 @@ void handleCommand(char* line) {
     if (!DAC_TEST_ENABLED) { Serial.println("# тест DAC вимкнений у config.h"); return; }
     if (!g19::present()) { Serial.println("# MCP4725 не знайдено (адреси 0x60/0x62)"); return; }
     if (arg && !strcmp(arg, "off")) {
-      if (g19::toSafe()) Serial.printf("# вихід G19: безпечні %u мВ\n", G19_SAFE_MV);
-      else Serial.println("# помилка I2C");
+      g19::toSafe();
+      Serial.printf("# вихід G19: безпечні %u мВ (запише цикл двигуна; помилку видно в status)\n", G19_SAFE_MV);
       return;
     }
     if (!parseUint(arg, 0, MCP4725_VREF_MV, v)) {
       Serial.printf("# помилка: dac 0..%u або dac off\n", MCP4725_VREF_MV);
       return;
     }
-    if (!g19::setTestMillivolts(static_cast<uint16_t>(v))) { Serial.println("# помилка I2C"); return; }
+    if (!g19::setTestMillivolts(static_cast<uint16_t>(v))) { Serial.println("# тест DAC недоступний"); return; }
     Serial.printf("# MCP4725 ~%ld мВ (номінально, опорна %u мВ, без калібрування). НЕ підключати до ЕБУ!\n", v,
                   MCP4725_VREF_MV);
   } else {
@@ -231,25 +249,55 @@ void pollBootButton() {
   Serial.printf("# кнопка BOOT: Wi-Fi %s\n", on ? "увімкнено" : "вимкнено");
 }
 
+// Сервіси: Serial, кнопка BOOT, веб, домашня мережа, світлодіод, live.
+// Окрема задача на ядрі 0 — на ядрі 1 працює лише цикл двигуна (sampler).
+void svcTask(void*) {
+  for (;;) {
+    pollSerial();
+    pollBootButton();
+    web::loop();
+    home_net::loop();
+    // Ті самі помилки й попередження, що в блоці на веб-сторінці (перевірка раз на STATUS_LED_CHECK_MS).
+    static uint32_t led_check_ms = 0;
+    static bool led_err = false;
+    if (millis() - led_check_ms >= STATUS_LED_CHECK_MS) { led_check_ms = millis(); led_err = web::hasProblems(); }
+    status_led::update(web::running(), led_err);
+
+    if (g_live && millis() - g_last_live >= LIVE_INTERVAL_MS) {
+      g_last_live = millis();
+      Sample s;
+      if (sampler::latest(s)) csv::printLive(Serial, currentFixedMeta(), s);
+    }
+    vTaskDelay(1);
+  }
+}
+
 void setup() {
   status_led::begin();
   if (BOOT_BUTTON_ENABLED) pinMode(PIN_BOOT_BUTTON, INPUT_PULLUP);
-  // Насамперед шина I²C і безпечна напруга на виході G19 (до цього MCP4725 видає
-  // значення зі своєї EEPROM — прошивка записує туди те саме безпечне значення).
+  // Пріоритет — робота з двигуном. Тому спершу лише те, що потрібно циклу G19:
+  // шина I²C, безпечна напруга на виході (до цього MCP4725 видає значення зі своєї
+  // EEPROM — прошивка записує туди те саме безпечне значення), ADS1115, вхід RPM —
+  // і одразу старт циклу. Serial, flash, логи, мережа — після нього.
   Wire.begin(static_cast<int>(PIN_I2C_SDA), static_cast<int>(PIN_I2C_SCL), I2C_CLOCK_HZ);
   Wire.setTimeOut(5);
   const bool dac_ok = g19::begin(Wire);
+  g_ads_ok = g_ads.begin(Wire, ADS1115_ADDR);
+  rpm::begin(PIN_RPM, RPM_EDGE);
+  const bool sampler_ok = sampler::begin(&g_ads);
+  const int64_t engine_start_us = esp_timer_get_time();
 
   Serial.begin(SERIAL_BAUD);
   delay(300);
   Serial.printf("\n# DMRV logger %s\n", FW_VERSION);
   if (dac_ok)
-    Serial.printf("# MCP4725 (вихід G19) знайдено: 0x%02X, безпечні %u мВ%s\n", g19::address(), G19_SAFE_MV,
-                  g19::eepromUpdated() ? " (EEPROM оновлено)" : "");
+    Serial.printf("# MCP4725 (вихід G19) знайдено: 0x%02X, безпечні %u мВ%s; перший запис у ЦАП через %.1f мс\n",
+                  g19::address(), G19_SAFE_MV, g19::eepromUpdated() ? " (EEPROM оновлено)" : "",
+                  g19::firstWriteUs() / 1000.0);
   else Serial.println("# MCP4725 (вихід G19) не знайдено — тест DAC недоступний; на збір даних не впливає");
-
-  g_ads_ok = g_ads.begin(Wire, ADS1115_ADDR);
   if (!g_ads_ok) Serial.println("# УВАГА: ADS1115 не відповідає. Перевірте живлення, SDA/SCL, адресу");
+  if (sampler_ok) Serial.printf("# цикл G19 (ядро 1) запущено через %.1f мс від старту прошивки\n", engine_start_us / 1000.0);
+  else Serial.println("# ПОМИЛКА: не вдалося створити задачу збору");
 
   g_flash_ok = flash::begin();
   if (flash::autoFormatted()) Serial.println("# пам'ять для логів була порожня — відформатовано автоматично");
@@ -257,12 +305,13 @@ void setup() {
     Serial.println("# УВАГА: пам'ять для логів пошкоджена і НЕ форматується автоматично, щоб не стерти логи. "
                    "Кнопка на веб-сторінці або 'format YES'. Також перевірте Partition Scheme");
 
-  rpm::begin(PIN_RPM, RPM_EDGE);
-
-  // Файл відкриваємо ДО старту задачі збору, щоб не загубити перші записи.
+  // Файл відкривається вже після старту циклу (пріоритет — вихід G19), тож перші
+  // ~сотні мс після ввімкнення в лог не потрапляють.
   // Без ADS1115 запис заблоковано: CSV з невалідними даними не створюється.
   if (capture::begin(g_ads_ok)) {
     Serial.printf("# логування почато, файл %u\n", capture::currentFileIndex());
+    if (g19::firstWriteUs())
+      flash::setBootG19Ms(capture::currentFileIndex(), static_cast<uint32_t>(g19::firstWriteUs() / 1000));
   } else if (!g_ads_ok) {
     Serial.println("# логування ЗАБЛОКОВАНО: ADS1115 не ініціалізувався. Live/status працюють");
   } else if (!g_flash_ok) {
@@ -270,8 +319,6 @@ void setup() {
   } else {
     Serial.println("# УВАГА: не вдалося відкрити файл логу (місце на flash?)");
   }
-
-  if (!sampler::begin(&g_ads)) Serial.println("# ПОМИЛКА: не вдалося створити задачу збору");
 
   web::setStatusRefs(g_ads_ok, g_flash_ok);
   settings::begin();
@@ -281,24 +328,12 @@ void setup() {
   if (WEB_ENABLED) Serial.printf("# веб: http://%s/ (SSID %s, пароль %s)\n", web::apIp(), AP_SSID, AP_PASSWORD);
 
   if (g_flash_ok) flash::list(Serial);
+  if (xTaskCreatePinnedToCore(svcTask, "svc", SVC_TASK_STACK, nullptr, SVC_TASK_PRIORITY, nullptr, 0) != pdPASS)
+    Serial.println("# ПОМИЛКА: не вдалося створити задачу сервісів (веб, Serial)");
   Serial.println("# готово. help — список команд");
 }
 
+// Arduino loop() (ядро 1) нічого не робить: сервіси — у svcTask на ядрі 0.
 void loop() {
-  pollSerial();
-  pollBootButton();
-  web::loop();
-  home_net::loop();
-  // Ті самі помилки й попередження, що в блоці на веб-сторінці (перевірка раз на STATUS_LED_CHECK_MS).
-  static uint32_t led_check_ms = 0;
-  static bool led_err = false;
-  if (millis() - led_check_ms >= STATUS_LED_CHECK_MS) { led_check_ms = millis(); led_err = web::hasProblems(); }
-  status_led::update(web::running(), led_err);
-
-  if (g_live && millis() - g_last_live >= LIVE_INTERVAL_MS) {
-    g_last_live = millis();
-    Sample s;
-    if (sampler::latest(s)) csv::printLive(Serial, currentFixedMeta(), s);
-  }
-  delay(1);
+  vTaskDelay(portMAX_DELAY);
 }

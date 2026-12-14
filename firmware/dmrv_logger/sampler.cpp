@@ -2,6 +2,7 @@
 #include "config.h"
 #include "rpm_counter.h"
 #include "capture_control.h"
+#include "g19_output.h"
 #include "esp_timer.h"
 
 namespace sampler {
@@ -17,13 +18,28 @@ volatile uint8_t s_mode = 0;
 Sample s_latest{};
 bool s_has_latest = false;
 
+Stats s_stats{};
+volatile bool s_reset_stats = false;
+
 void taskFn(void*) {
   TickType_t wake = xTaskGetTickCount();
   uint16_t consecutive_late = 0;
+  int64_t due_us = 0;   // коли за розкладом мав початися цей цикл (0 — розклад ще не задано)
 
   for (;;) {
     const uint16_t period = s_period_ms;
     const bool on_time = xTaskDelayUntil(&wake, pdMS_TO_TICKS(period)) == pdTRUE;
+    const int64_t start_us = esp_timer_get_time();
+    if (s_reset_stats) { s_stats = Stats{}; s_reset_stats = false; due_us = 0; }
+    uint32_t late_us = 0;
+    if (due_us) {
+      due_us += static_cast<int64_t>(period) * 1000;
+      if (start_us > due_us) late_us = static_cast<uint32_t>(start_us - due_us);
+      // Пропущений цілий період (або зміна періоду) — заново прив'язуємось до розкладу.
+      if (late_us >= static_cast<uint32_t>(period) * 1000) due_us = start_us;
+    } else {
+      due_us = start_us;
+    }
 
     Sample s{};
     s.mode = s_mode;
@@ -49,6 +65,15 @@ void taskFn(void*) {
     // Затримки через запис у flash видно окремо — як FLAG_LATE_SAMPLE у наступному записі.
     const uint32_t measure_us = static_cast<uint32_t>(esp_timer_get_time() - t_map);
 
+    // Вихід G19: поки що безпечне або тестове значення; пише лише ця задача.
+    g19::service();
+
+    const uint32_t work_us = static_cast<uint32_t>(esp_timer_get_time() - start_us);
+    s_stats.cycles++;
+    if (work_us > s_stats.max_cycle_us) s_stats.max_cycle_us = work_us;
+    if (late_us > s_stats.max_late_us) s_stats.max_late_us = late_us;
+    if (late_us > SAMPLER_LATE_US) s_stats.late_cycles++;
+
     if (!on_time) {
       s.flags |= FLAG_LATE_SAMPLE;
       consecutive_late++;
@@ -63,12 +88,13 @@ void taskFn(void*) {
 
     capture::onSample(s, measure_us);   // лише кладе в чергу, не чекає на flash
 
-    // Якщо цикли постійно запізнюються, задача не віддає процесор — даємо 1 тік,
-    // щоб не голодували loop() і веб-сервер на цьому ядрі.
+    // Якщо цикли постійно запізнюються, задача не віддає процесор — даємо 1 тік
+    // (на ядрі 1 є ще системна idle-задача зі сторожовим таймером).
     if (consecutive_late >= 10) {
       vTaskDelay(1);
       wake = xTaskGetTickCount();
       consecutive_late = 0;
+      due_us = 0;
     }
   }
 }
@@ -78,10 +104,13 @@ void taskFn(void*) {
 bool begin(Ads1115* ads) {
   s_ads = ads;
   // Ядро 1: на ядрі 0 працює стек Wi-Fi з вищим пріоритетом і витісняв збір на 30–45 мс
-  // (перші логи 09.12.2026, телефон підключений). Пріоритет вищий за loop() (1).
+  // (перші логи 09.12.2026, телефон підключений). Веб, Serial, домашня мережа й NAS
+  // теж на ядрі 0 (задача «svc» у dmrv_logger.ino), Arduino loop() нічого не робить.
   // У flash ця задача не пише (це робить задача запису в capture_control, ядро 0),
   // тож 4 КБ стеку достатньо.
-  return xTaskCreatePinnedToCore(taskFn, "sampler", 4096, nullptr, 5, &s_task, 1) == pdPASS;
+  // Увага: запис у flash (LittleFS) на час операції зупиняє виконання з flash на ОБОХ
+  // ядрах — ці паузи (до ~45 мс) розподіл по ядрах не прибирає; їх прибере microSD.
+  return xTaskCreatePinnedToCore(taskFn, "sampler", 4096, nullptr, SAMPLER_TASK_PRIORITY, &s_task, 1) == pdPASS;
 }
 
 bool setPeriodMs(uint16_t ms) {
@@ -94,6 +123,9 @@ uint16_t periodMs() { return s_period_ms; }
 
 void setMode(uint8_t m) { s_mode = m; }
 uint8_t mode() { return s_mode; }
+
+Stats stats() { return s_stats; }   // 32-бітні поля; можлива розбіжність між полями на 1 цикл — несуттєво
+void resetStats() { s_reset_stats = true; }
 
 bool latest(Sample& out) {
   portENTER_CRITICAL(&s_mux);

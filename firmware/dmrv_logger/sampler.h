@@ -1,5 +1,7 @@
-// sampler.h — задача збору даних (ядро 1). Опитує ADS1115/RPM щоцикл і передає
-// кожен запис у capture::onSample() для безперервного логування у flash.
+// sampler.h — цикл двигуна (ядро 1, найвищий пріоритет серед задач прошивки).
+// Щоцикл опитує ADS1115/RPM, оновлює вихід G19 (g19::service()) і передає запис у
+// capture::onSample() (лише черга; у flash пише інша задача на ядрі 0).
+// На ядрі 1 більше нічого з прошивки не працює: веб, Wi-Fi, NAS, Serial — на ядрі 0.
 // Сама нічого не знає про файли/паузу — цим керує capture_control.
 #pragma once
 #include <Arduino.h>
@@ -17,5 +19,15 @@ void setMode(uint8_t mode);
 uint8_t mode();
 
 bool latest(Sample& out);   // останнє вимірювання, завжди доступне (і на паузі)
+
+// Статистика циклу з моменту старту або скидання (resetStats).
+struct Stats {
+  uint32_t cycles = 0;
+  uint32_t max_cycle_us = 0;   // найдовша робоча частина циклу: АЦП + RPM + запис у ЦАП
+  uint32_t max_late_us = 0;    // найбільше запізнення старту циклу проти розкладу
+  uint32_t late_cycles = 0;    // циклів, що почалися пізніше, ніж на SAMPLER_LATE_US
+};
+Stats stats();
+void resetStats();
 
 }  // namespace sampler

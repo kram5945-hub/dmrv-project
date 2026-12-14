@@ -174,6 +174,12 @@ constexpr char     NET_HOSTNAME[]       = "dmrv";                         // dmr
 constexpr char     NET_TZ[]             = "EET-2EEST,M3.5.0/3,M10.5.0/4";  // Europe/Kyiv
 constexpr char     NET_NTP1[]           = "pool.ntp.org";
 constexpr char     NET_NTP2[]           = "time.google.com";
+// Цикл двигуна (sampler) — ядро 1, найвищий пріоритет серед задач прошивки.
+// Сервіси (веб, Serial, домашня мережа, світлодіод) — окрема задача на ядрі 0.
+constexpr UBaseType_t SAMPLER_TASK_PRIORITY = 10;
+constexpr UBaseType_t SVC_TASK_PRIORITY     = 2;     // вище за NAS (1), нижче за запис у flash (3)
+constexpr uint32_t    SVC_TASK_STACK        = 12288; // як у Arduino loop() + запас на сторінки вебу
+constexpr uint32_t    SAMPLER_LATE_US       = 2000;  // цикл, що почався пізніше на стільки, рахується запізнілим
 constexpr uint32_t NAS_RETRY_MS         = 60UL * 1000UL;   // після помилки — повтор через хвилину
 constexpr uint32_t NAS_IO_TIMEOUT_MS    = 15000;           // тайм-аут відповіді FTP
 // Скільки логів тримати на NAS (рішення власника 12.12.2026). Після кожної відправки

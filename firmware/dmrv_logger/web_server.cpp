@@ -62,6 +62,7 @@ void forEachProblem(F item) {
     item("warn", buf);
   }
   if (!g19::present()) item("warn", "ЦАП MCP4725 (вихід G19) не знайдено — тест виходу недоступний.");
+  else if (g19::lastWriteFailed()) item("bad", "ЦАП MCP4725: останній запис на виході G19 не вдався (помилка I²C).");
   if (settings::get().upload_on && settings::ftpConfigured()) {
     const nas::Status ns = nas::status();
     if (ns.last_err[0]) {
@@ -648,7 +649,7 @@ void handleDownload() {
 
   ChunkedPrint out(server);
   beginChunked("text/csv");
-  csv::printBegin(out, r.fixedMeta(), r.stats(), src);
+  csv::printBegin(out, r.fixedMeta(), r.stats(), src, nullptr, flash::bootG19Ms(idx));
   Sample s;
   uint32_t rows = 0;
   while (r.next(s)) {

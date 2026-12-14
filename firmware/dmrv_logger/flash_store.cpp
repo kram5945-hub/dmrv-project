@@ -47,10 +47,16 @@ void timePathFor(uint16_t index, char* buf, size_t len) {
   snprintf(buf, len, "/cap_%03u.t", static_cast<unsigned>(index));
 }
 
-// Видаляє лог і його файл часу.
+void bootPathFor(uint16_t index, char* buf, size_t len) {
+  snprintf(buf, len, "/cap_%03u.b", static_cast<unsigned>(index));
+}
+
+// Видаляє лог і його службові файли (час початку, дані запуску).
 bool removeFiles(uint16_t index) {
   char path[24];
   timePathFor(index, path, sizeof(path));
+  if (LittleFS.exists(path)) LittleFS.remove(path);
+  bootPathFor(index, path, sizeof(path));
   if (LittleFS.exists(path)) LittleFS.remove(path);
   pathFor(index, path, sizeof(path));
   return LittleFS.remove(path);
@@ -242,6 +248,30 @@ bool startEpochMs(uint16_t index, int64_t& epoch_ms) {
   return ok && epoch_ms > 0;
 }
 
+bool setBootG19Ms(uint16_t index, uint32_t ms) {
+  if (!s_ok || index == 0) return false;
+  char path[24];
+  bootPathFor(index, path, sizeof(path));
+  File f = LittleFS.open(path, FILE_WRITE);
+  if (!f) return false;
+  const bool ok = f.write(reinterpret_cast<const uint8_t*>(&ms), sizeof(ms)) == sizeof(ms);
+  f.close();
+  return ok;
+}
+
+int32_t bootG19Ms(uint16_t index) {
+  if (!s_ok || index == 0) return -1;
+  char path[24];
+  bootPathFor(index, path, sizeof(path));
+  if (!LittleFS.exists(path)) return -1;
+  File f = LittleFS.open(path, FILE_READ);
+  if (!f) return -1;
+  uint32_t ms = 0;
+  const bool ok = f.read(reinterpret_cast<uint8_t*>(&ms), sizeof(ms)) == sizeof(ms);
+  f.close();
+  return ok && ms < 0x7FFFFFFF ? static_cast<int32_t>(ms) : -1;
+}
+
 bool removeAll() {
   if (!s_ok) return false;
   bool ok = true;
@@ -295,6 +325,8 @@ uint16_t openNewCapture(const CaptureFixedMeta& meta) {
   // home_net при першій синхронізації. Старий файл часу з тим самим номером прибираємо.
   char tpath[24];
   timePathFor(index, tpath, sizeof(tpath));
+  if (LittleFS.exists(tpath)) LittleFS.remove(tpath);
+  bootPathFor(index, tpath, sizeof(tpath));
   if (LittleFS.exists(tpath)) LittleFS.remove(tpath);
   const int64_t now_ms = nowEpochMs();
   if (now_ms) setStartEpochMs(index, now_ms);
