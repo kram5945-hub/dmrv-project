@@ -119,7 +119,7 @@ bool retryProbe(uint32_t now_ms) {
   if (s_addr || !s_wire) return false;
   if (now_ms - s_last_probe_ms < G19_PROBE_RETRY_MS) return false;
   s_last_probe_ms = now_ms;
-  s_probe_retries++;
+  s_probe_retries = s_probe_retries + 1;
   const uint8_t a = probe(MCP4725_ADDR_1) ? MCP4725_ADDR_1 : (probe(MCP4725_ADDR_2) ? MCP4725_ADDR_2 : 0);
   if (!a) return false;
   s_addr = a;

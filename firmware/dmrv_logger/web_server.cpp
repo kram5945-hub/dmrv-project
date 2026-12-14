@@ -35,7 +35,7 @@ bool g_flash_ok_ref = false;
 // зважати, але не збій (байпас увімкнено, пам'ять ЦАП відрізняється); "muted" — довідка.
 template <typename F>
 void forEachProblem(F item) {
-  char buf[192];
+  char buf[320];
   if (!g_ads_ok_ref)
     item("bad", "ADS1115 не відповідає: запис заблоковано до перезапуску. Перевірте живлення, SDA/SCL.");
   if (!flash::mounted()) item("bad", "Пам'ять для логів недоступна — див. кнопку форматування вище.");
