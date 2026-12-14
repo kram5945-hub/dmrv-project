@@ -84,6 +84,7 @@ struct TrendPt {
   uint16_t map_mv;
   uint16_t ref_mv;
   uint16_t out_mv;
+  uint16_t lam_mv;   // лямбда (останнє опитування), TREND_NA — вимкнена або не читається
 };
 constexpr uint16_t TREND_NA = 0xFFFF;   // немає значення (помилка каналу, ЦАП не знайдено)
 TrendPt g_trend[TREND_LEN];
@@ -112,6 +113,10 @@ void trendTick() {
   p.map_mv = (s.flags & FLAG_MAP_ADC_ERR) ? TREND_NA : toMv(s.map_adc * k * m.map_divider_ratio);
   p.ref_mv = (s.flags & FLAG_REF_ADC_ERR) ? TREND_NA : toMv(s.ref_adc * k * m.ref_divider_ratio);
   p.out_mv = g19::present() ? g19::lastMillivolts() : TREND_NA;   // задане значення, не виміряне
+  int16_t lam_raw = 0;
+  bool lam_err = false;
+  p.lam_mv = (sampler::lastLambda(lam_raw, lam_err) && !lam_err) ? toMv(lam_raw * (ADS_FSR_LAMBDA_V / 32768.0f))
+                                                                  : TREND_NA;
   g_trend[g_trend_head] = p;
   g_trend_head = (g_trend_head + 1) % TREND_LEN;
   if (g_trend_count < TREND_LEN) g_trend_count++;
@@ -308,9 +313,15 @@ void handleRoot() {
   out.printf("<details class=sp id=sp-chart><summary>Графік · останні %lu с</summary>"
              "<div class=card><div id=tl></div><canvas id=tc></canvas>"
              "<p class=muted style='margin:8px 0 0'>Ліва шкала — вольти (вхід ДМРВ, ДАД, вихід G19), права — оберти. "
-             "Вихід G19 — задане значення ЦАП, не виміряне. Точка кожні %lu мс.</p></div></details>",
+             "Вихід G19 — задане значення ЦАП, не виміряне. Точка кожні %lu мс.</p>%s</div></details>",
              static_cast<unsigned long>(TREND_LEN * TREND_STEP_MS / 1000),
-             static_cast<unsigned long>(TREND_STEP_MS));
+             static_cast<unsigned long>(TREND_STEP_MS),
+             settings::lambdaOn()
+                 ? "<h3 style='margin:16px 0 4px'>Лямбда-зонд</h3><canvas id=tc2 style='width:100%;height:140px;display:block'></canvas>"
+                   "<p class=muted style='margin:8px 0 0'>Шкала 0–1 В. Пунктир — поріг багата/бідна. "
+                   "Прогрітий зонд на ХХ перемикається приблизно раз на секунду; холодний — майже стоїть.</p>"
+                 : "");
+  out.printf("<script>const LAMBDA_TH=%.3f;</script>", LAMBDA_RICH_V);
   out.print(R"JS(<script>(()=>{
 const C=document.getElementById('tc'),X=C.getContext('2d'),L=document.getElementById('tl');
 const S=[{k:1,n:'Оберти',c:'#3b82f6',r:1},{k:3,n:'Вхід ДМРВ',c:'#f59e0b'},
@@ -340,7 +351,30 @@ if(v===null||x<l){pen=false;return;}
 if(pen&&p[0]-pt>3*step)pen=false;
 const y=s.r?t+ph-Math.min(v,rmax)/rmax*ph:t+ph-Math.min(v/1000,vmax)/vmax*ph;
 if(pen)X.lineTo(x,y);else X.moveTo(x,y);pen=true;pt=p[0];});
-X.stroke();});X.setLineDash([]);}
+X.stroke();});X.setLineDash([]);draw2();}
+// Окремий графік лямбди: шкала 0–1 В, поріг багата/бідна пунктиром.
+const C2=document.getElementById('tc2'),X2=C2&&C2.getContext('2d'),TH=LAMBDA_TH;
+function draw2(){if(!C2)return;
+const dpr=window.devicePixelRatio||1,w=C2.clientWidth,h=C2.clientHeight;
+if(C2.width!==Math.round(w*dpr)||C2.height!==Math.round(h*dpr)){C2.width=Math.round(w*dpr);C2.height=Math.round(h*dpr);}
+X2.setTransform(dpr,0,0,dpr,0,0);X2.clearRect(0,0,w,h);
+const cs=getComputedStyle(document.documentElement);
+const mu=cs.getPropertyValue('--muted').trim()||'#888',ln=cs.getPropertyValue('--line').trim()||'#333';
+const l=34,r=44,t=8,b=20,pw=w-l-r,ph=h-t-b;if(pw<10)return;
+const now=P.length?P[P.length-1][0]:0,Y=v=>t+ph-Math.min(Math.max(v,0),1)*ph;
+X2.font='11px system-ui,sans-serif';X2.lineWidth=1;X2.setLineDash([]);
+for(let v=0;v<=1.001;v+=0.25){const y=Y(v);X2.strokeStyle=ln;X2.beginPath();X2.moveTo(l,y);X2.lineTo(l+pw,y);X2.stroke();
+X2.fillStyle=mu;X2.textAlign='right';X2.fillText(v.toFixed(2),l-4,y+4);}
+X2.textAlign='center';const ws=W/1000;
+for(let s=0;s<=ws;s+=ws/6){const x=l+pw-s/ws*pw;X2.fillText(s?'−'+Math.round(s)+' с':'0',x,h-4);}
+X2.strokeStyle=mu;X2.setLineDash([4,4]);X2.beginPath();X2.moveTo(l,Y(TH));X2.lineTo(l+pw,Y(TH));X2.stroke();
+X2.setLineDash([]);X2.fillStyle=mu;X2.textAlign='left';X2.fillText('багата',l+pw+4,Y(TH)-4);X2.fillText('бідна',l+pw+4,Y(TH)+12);
+X2.strokeStyle='#14b8a6';X2.lineWidth=1.6;X2.beginPath();let pen=false,pt=0;
+P.forEach(p=>{const v=p[5],x=l+pw-(now-p[0])/W*pw;
+if(v===null||v===undefined||x<l){pen=false;return;}
+if(pen&&p[0]-pt>3*step)pen=false;
+const y=Y(v/1000);if(pen)X2.lineTo(x,y);else X2.moveTo(x,y);pen=true;pt=p[0];});
+X2.stroke();}
 function poll(){fetch('/trend?since='+last).then(r=>r.json()).then(d=>{
 step=d.step;W=d.win;if(d.now<last){P=[];last=0;}
 if(d.p.length){P=P.concat(d.p);last=P[P.length-1][0];}
@@ -727,7 +761,7 @@ void handleLive() {
   server.send(200, "application/json; charset=utf-8", json);
 }
 
-// Точки графіка, новіші за ?since=<t_ms>, у JSON: {"now","step","win","p":[[t,rpm,map,ref,out],...]}.
+// Точки графіка, новіші за ?since=<t_ms>, у JSON: {"now","step","win","p":[[t,rpm,map,ref,out,lam],...]}.
 // Напруги в мВ; null — немає значення. Клієнт кожну секунду забирає лише нові точки.
 void printMv(Print& out, uint16_t v) {
   if (v == TREND_NA) out.print("null");
@@ -753,7 +787,8 @@ void handleTrend() {
     out.printf("[%lu,%u,", static_cast<unsigned long>(p.t_ms), p.rpm);
     printMv(out, p.map_mv); out.print(',');
     printMv(out, p.ref_mv); out.print(',');
-    printMv(out, p.out_mv); out.print(']');
+    printMv(out, p.out_mv); out.print(',');
+    printMv(out, p.lam_mv); out.print(']');
   }
   out.print("]}");
   out.finish();
