@@ -16,8 +16,11 @@ struct __attribute__((packed)) Sample {
   uint16_t ref_dt_us;      // зсув початку перетворення ДМРВ відносно MAP, мкс (65535 = більше)
   uint8_t  flags;          // FLAG_* з config.h
   uint8_t  mode;           // мітка режиму, задана оператором
+  int16_t  lambda_adc;     // лямбда (A2, PGA ±2,048 В), лише в рядку, де було опитування; інакше LAMBDA_NONE
 };
-static_assert(sizeof(Sample) == 16, "Sample має бути 16 байт");
+static_assert(sizeof(Sample) == 18, "Sample має бути 18 байт");
+constexpr size_t  SAMPLE_SIZE_V3 = 16;        // запис форматів 3–4 (без лямбди)
+constexpr int16_t LAMBDA_NONE = INT16_MIN;    // у цьому рядку лямбду не вимірювали
 
 // Поля, що не змінюються впродовж одного файлу логу — пишуться в заголовок один раз.
 struct CaptureFixedMeta {
@@ -26,6 +29,10 @@ struct CaptureFixedMeta {
   float    ref_divider_ratio = 1.0f;
   float    ads_fsr_v = 0.0f;
   float    rpm_pulses_per_rev = 0.0f;
+  // Лямбда: 0 — у файлі не записувалась (вимкнено в налаштуваннях або старий формат).
+  float    lambda_fsr_v = 0.0f;
+  uint16_t lambda_poll_ms = 0;
+  float    lambda_rich_v = 0.0f;
 };
 
 // Підсумкові лічильники файлу. Достовірні (stats_known=true), лише якщо файл

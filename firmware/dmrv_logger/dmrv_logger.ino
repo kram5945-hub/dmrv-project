@@ -91,6 +91,8 @@ void printStatus() {
                 static_cast<unsigned long>(cs.cycles), static_cast<unsigned long>(cs.max_cycle_us),
                 static_cast<unsigned long>(cs.max_late_us), static_cast<unsigned long>(SAMPLER_LATE_US),
                 static_cast<unsigned long>(cs.late_cycles));
+  Serial.printf("# лямбда (A2): %s, звернень %lu, помилок %lu\n", settings::lambdaOn() ? "підключено" : "вимкнено",
+                static_cast<unsigned long>(cs.lambda_reads), static_cast<unsigned long>(cs.lambda_errors));
   if (web::running()) Serial.printf("# веб: http://%s/ (SSID %s)\n", web::apIp(), AP_SSID);
   else if (web::autoOff()) Serial.println("# Wi-Fi вимкнено (не було підключень); увімкнути — кнопка BOOT");
   else if (WEB_ENABLED) Serial.println("# Wi-Fi вимкнено кнопкою BOOT");

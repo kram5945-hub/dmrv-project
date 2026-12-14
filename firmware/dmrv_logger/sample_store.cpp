@@ -1,5 +1,6 @@
 #include "sample_store.h"
 #include "sampler.h"
+#include "settings.h"
 
 CaptureFixedMeta currentFixedMeta() {
   CaptureFixedMeta m{};
@@ -8,6 +9,11 @@ CaptureFixedMeta currentFixedMeta() {
   m.ref_divider_ratio = REF_DIVIDER_RATIO;
   m.ads_fsr_v = ADS_FSR_V;
   m.rpm_pulses_per_rev = RPM_PULSES_PER_REV;
+  if (settings::lambdaOn()) {
+    m.lambda_fsr_v = ADS_FSR_LAMBDA_V;
+    m.lambda_poll_ms = LAMBDA_POLL_MS;
+    m.lambda_rich_v = LAMBDA_RICH_V;
+  }
   return m;
 }
 

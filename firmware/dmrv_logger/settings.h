@@ -22,6 +22,7 @@ struct Net {
   char ftp_pass[65];
   char ftp_dir[96];      // папка на NAS відносно кореня FTP; порожньо — корінь
   bool upload_on;        // відправляти логи на NAS (після успішної відправки файл видаляється з плати)
+  bool lambda_on;        // лямбда-зонд підключено (A2 опитується, пишеться в лог, плитка у вебі)
 };
 
 void begin();               // читає з NVS (або значення за замовчуванням)
@@ -30,5 +31,6 @@ void set(const Net& n);     // зберігає в NVS
 bool staConfigured();       // підключення до домашньої мережі увімкнено й задано
 bool sameNetwork(const Net& a, const Net& b);   // однакові мережеві параметри (без NAS)
 bool ftpConfigured();       // задано NAS (адреса й користувач)
+bool lambdaOn();            // швидко, без копіювання налаштувань (для циклу двигуна)
 
 }  // namespace settings

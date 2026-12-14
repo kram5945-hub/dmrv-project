@@ -7,6 +7,7 @@ namespace settings {
 namespace {
 
 Net g_net{};
+volatile bool g_lambda_on = false;
 SemaphoreHandle_t g_mtx = nullptr;
 
 void lock() { if (g_mtx) xSemaphoreTake(g_mtx, portMAX_DELAY); }
@@ -46,11 +47,13 @@ void begin() {
     readStr(p, "ftp_pass", n.ftp_pass, sizeof(n.ftp_pass));
     readStr(p, "ftp_dir", n.ftp_dir, sizeof(n.ftp_dir));
     n.upload_on = p.getBool("upload_on", true);
+    n.lambda_on = p.getBool("lambda_on", false);
     p.end();
   }
   lock();
   g_net = n;
   unlock();
+  g_lambda_on = n.lambda_on;
 }
 
 Net get() {
@@ -79,12 +82,16 @@ void set(const Net& n) {
     p.putString("ftp_pass", n.ftp_pass);
     p.putString("ftp_dir", n.ftp_dir);
     p.putBool("upload_on", n.upload_on);
+    p.putBool("lambda_on", n.lambda_on);
     p.end();
   }
   lock();
   g_net = n;
   unlock();
+  g_lambda_on = n.lambda_on;
 }
+
+bool lambdaOn() { return g_lambda_on; }
 
 bool staConfigured() {
   lock();

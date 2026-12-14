@@ -11,8 +11,10 @@ namespace {
 
 constexpr uint32_t HEADER_MAGIC   = 0x56524D44;   // "DMRV" у little-endian
 constexpr uint32_t FOOTER_MAGIC   = 0x444E4546;   // "FEND" у little-endian
-constexpr uint16_t FORMAT_VERSION = 4;   // 4: у заголовку повний 64-бітний час відкриття файлу
-constexpr uint16_t FORMAT_V3      = 3;   // 3: запис 16 байт (додано ref_dt_us); читається й далі
+constexpr uint16_t FORMAT_VERSION = 5;   // 5: запис 18 байт (лямбда), у заголовку параметри лямбди
+constexpr uint16_t FORMAT_V4      = 4;   // 4: у заголовку 64-бітний час відкриття файлу; запис 16 байт
+constexpr uint16_t FORMAT_V3      = 3;   // 3: запис 16 байт (додано ref_dt_us)
+// Формати 3 і 4 читаються й далі (лямбда в них порожня).
 
 struct __attribute__((packed)) FileHeader {
   uint32_t magic;
@@ -31,6 +33,13 @@ struct __attribute__((packed)) FileHeader {
 // (переповнюються через ≈71,6 хв роботи плати).
 struct __attribute__((packed)) FileHeaderV4Ext {
   int64_t t_open_us;
+};
+
+// Формат 5: одразу після FileHeaderV4Ext.
+struct __attribute__((packed)) FileHeaderV5Ext {
+  float    lambda_fsr_v;     // 0 — лямбда в цьому файлі не записувалась
+  uint16_t lambda_poll_ms;
+  float    lambda_rich_v;
 };
 
 struct __attribute__((packed)) FileFooter {
@@ -285,7 +294,7 @@ uint16_t openNewCapture(const CaptureFixedMeta& meta) {
   FileHeader h{};
   h.magic = HEADER_MAGIC;
   h.version = FORMAT_VERSION;
-  h.header_size = sizeof(FileHeader) + sizeof(FileHeaderV4Ext);
+  h.header_size = sizeof(FileHeader) + sizeof(FileHeaderV4Ext) + sizeof(FileHeaderV5Ext);
   h.sample_size = sizeof(Sample);
   h.period_ms = meta.period_ms;
   h.map_divider_ratio = meta.map_divider_ratio;
@@ -295,8 +304,13 @@ uint16_t openNewCapture(const CaptureFixedMeta& meta) {
 
   FileHeaderV4Ext ext{};
   ext.t_open_us = esp_timer_get_time();
+  FileHeaderV5Ext ext5{};
+  ext5.lambda_fsr_v = meta.lambda_fsr_v;
+  ext5.lambda_poll_ms = meta.lambda_poll_ms;
+  ext5.lambda_rich_v = meta.lambda_rich_v;
   if (s_open_file.write(reinterpret_cast<const uint8_t*>(&h), sizeof(h)) != sizeof(h) ||
-      s_open_file.write(reinterpret_cast<const uint8_t*>(&ext), sizeof(ext)) != sizeof(ext)) {
+      s_open_file.write(reinterpret_cast<const uint8_t*>(&ext), sizeof(ext)) != sizeof(ext) ||
+      s_open_file.write(reinterpret_cast<const uint8_t*>(&ext5), sizeof(ext5)) != sizeof(ext5)) {
     s_open_file.close();
     LittleFS.remove(path);
     return 0;
@@ -351,13 +365,18 @@ bool Reader::open(uint16_t index) {
 
   FileHeader h{};
   FileHeaderV4Ext ext{};
-  bool hdr_ok = f->read(reinterpret_cast<uint8_t*>(&h), sizeof(h)) == sizeof(h) && h.magic == HEADER_MAGIC &&
-                h.sample_size == sizeof(Sample);
+  FileHeaderV5Ext ext5{};
+  bool hdr_ok = f->read(reinterpret_cast<uint8_t*>(&h), sizeof(h)) == sizeof(h) && h.magic == HEADER_MAGIC;
   if (hdr_ok && h.version == FORMAT_VERSION) {
-    hdr_ok = h.header_size >= sizeof(h) + sizeof(ext) &&
+    hdr_ok = h.sample_size == sizeof(Sample) && h.header_size >= sizeof(h) + sizeof(ext) + sizeof(ext5) &&
+             f->read(reinterpret_cast<uint8_t*>(&ext), sizeof(ext)) == sizeof(ext) &&
+             f->read(reinterpret_cast<uint8_t*>(&ext5), sizeof(ext5)) == sizeof(ext5);
+  } else if (hdr_ok && h.version == FORMAT_V4) {
+    hdr_ok = h.sample_size == SAMPLE_SIZE_V3 && h.header_size >= sizeof(h) + sizeof(ext) &&
              f->read(reinterpret_cast<uint8_t*>(&ext), sizeof(ext)) == sizeof(ext);
   } else if (hdr_ok && h.version == FORMAT_V3) {
-    hdr_ok = h.header_size >= sizeof(h);   // часу відкриття немає: відлік — від першого запису
+    // часу відкриття немає: відлік — від першого запису
+    hdr_ok = h.sample_size == SAMPLE_SIZE_V3 && h.header_size >= sizeof(h);
   } else {
     hdr_ok = false;
   }
@@ -371,6 +390,10 @@ bool Reader::open(uint16_t index) {
   fixed_.ref_divider_ratio = h.ref_divider_ratio;
   fixed_.ads_fsr_v = h.ads_fsr_v;
   fixed_.rpm_pulses_per_rev = h.rpm_pulses_per_rev;
+  fixed_.lambda_fsr_v = ext5.lambda_fsr_v;
+  fixed_.lambda_poll_ms = ext5.lambda_poll_ms;
+  fixed_.lambda_rich_v = ext5.lambda_rich_v;
+  rec_size_ = h.sample_size;
 
   const size_t file_size = f->size();
   const size_t header_size = h.header_size;
@@ -382,7 +405,7 @@ bool Reader::open(uint16_t index) {
     FileFooter ft{};
     if (f->seek(file_size - sizeof(FileFooter)) &&
         f->read(reinterpret_cast<uint8_t*>(&ft), sizeof(ft)) == sizeof(ft) && ft.magic == FOOTER_MAGIC &&
-        header_size + static_cast<size_t>(ft.record_count) * sizeof(Sample) + sizeof(FileFooter) == file_size) {
+        header_size + static_cast<size_t>(ft.record_count) * rec_size_ + sizeof(FileFooter) == file_size) {
       stats_.count = ft.record_count;
       stats_.overruns = ft.overruns;
       stats_.ads_errors = ft.ads_errors;
@@ -392,13 +415,13 @@ bool Reader::open(uint16_t index) {
     }
   }
   // Обірваний файл (живлення зникло): рахуємо лише цілі записи, неповний хвіст відкидаємо.
-  if (!footer_ok) stats_.count = (file_size > header_size) ? (file_size - header_size) / sizeof(Sample) : 0;
+  if (!footer_ok) stats_.count = (file_size > header_size) ? (file_size - header_size) / rec_size_ : 0;
 
   if (stats_.count >= 2) {
     Sample first{}, last{};
-    if (f->seek(header_size) && f->read(reinterpret_cast<uint8_t*>(&first), sizeof(Sample)) == sizeof(Sample) &&
-        f->seek(header_size + (stats_.count - 1) * sizeof(Sample)) &&
-        f->read(reinterpret_cast<uint8_t*>(&last), sizeof(Sample)) == sizeof(Sample)) {
+    if (f->seek(header_size) && f->read(reinterpret_cast<uint8_t*>(&first), rec_size_) == rec_size_ &&
+        f->seek(header_size + (stats_.count - 1) * rec_size_) &&
+        f->read(reinterpret_cast<uint8_t*>(&last), rec_size_) == rec_size_) {
       stats_.duration_ms = (last.t_us - first.t_us) / 1000;   // беззнакова різниця переживає переповнення
     }
   }
@@ -409,7 +432,7 @@ bool Reader::open(uint16_t index) {
   } else {
     Sample first{};
     ref_us_ = (stats_.count && f->seek(header_size) &&
-               f->read(reinterpret_cast<uint8_t*>(&first), sizeof(Sample)) == sizeof(Sample)) ? first.t_us : 0;
+               f->read(reinterpret_cast<uint8_t*>(&first), rec_size_) == rec_size_) ? first.t_us : 0;
   }
   last_us_ = ref_us_;
 
@@ -426,7 +449,9 @@ bool Reader::open(uint16_t index) {
 bool Reader::next(Sample& out) {
   if (!file_ || read_ >= stats_.count) return false;
   File* f = static_cast<File*>(file_);
-  if (f->read(reinterpret_cast<uint8_t*>(&out), sizeof(Sample)) != sizeof(Sample)) return false;
+  out = Sample{};
+  if (f->read(reinterpret_cast<uint8_t*>(&out), rec_size_) != rec_size_) return false;
+  if (rec_size_ < sizeof(Sample)) out.lambda_adc = LAMBDA_NONE;   // формати 3–4: лямбди немає
   read_++;
   last_us_ = unwrapTimeUs(ref_us_, out.t_us);
   ref_us_ = last_us_;

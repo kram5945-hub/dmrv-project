@@ -287,10 +287,13 @@ void handleRoot() {
       "<div class=tile><div class=k>ДАД (MAP)%s</div><div class=v id=l_map_kpa>—</div>"
       "<div class=s id=l_map>—</div></div>"
       "<div class=tile><div class=k>ДМРВ</div><div class=v id=l_ref>—</div></div>"
+      "%s"
       "<div class='tile wide'><div class=k>Вихід G19 · задано ЦАП</div><div class=v id=l_g19>—</div>"
       "<div class=s id=l_g19s>—</div></div>"
       "</div><div class=muted id=l_err style='margin:8px 4px'></div>",
-      RPM_PULSES_PER_REV, MAP_KPA_EST_ENABLED ? " · орієнтовно" : "");
+      RPM_PULSES_PER_REV, MAP_KPA_EST_ENABLED ? " · орієнтовно" : "",
+      settings::lambdaOn() ? "<div class=tile><div class=k>Лямбда-зонд</div><div class=v id=l_lam>—</div>"
+                             "<div class=s id=l_lams>—</div></div>" : "");
   out.print(
       "<script>"
       "function u(){fetch('/live').then(r=>r.json()).then(d=>{"
@@ -564,6 +567,9 @@ void handleSettings() {
             "document.querySelector('input[name=dhcp]:checked').value==='0'?'':'none';}ipv();</script>");
   out.print("</div>");
 
+  out.print("<h2>Датчики</h2><div class=card>");
+  check(out, "lam", "Лямбда-зонд підключено (A2: опитування, колонки в лозі, плитка наживо)", n.lambda_on);
+  out.print("</div>");
   out.print("<h2>Служби</h2><div class=card>");
   check(out, "mdns", "Ім'я dmrv.local (вдома сторінка відкривається за іменем)", n.mdns_on);
   check(out, "ntp", "Реальний час з інтернету (дата й час у назвах файлів на NAS)", n.ntp_on);
@@ -606,6 +612,7 @@ void handleSettingsSave() {
     }
   }
   n.mdns_on = server.hasArg("mdns");
+  n.lambda_on = server.hasArg("lam");
   n.ntp_on = server.hasArg("ntp");
   strlcpy(n.sta_ssid, server.arg("ss").c_str(), sizeof(n.sta_ssid));
   if (server.arg("sp").length()) strlcpy(n.sta_pass, server.arg("sp").c_str(), sizeof(n.sta_pass));
@@ -681,11 +688,26 @@ void handleLive() {
   }
   if (!(s.flags & FLAG_REF_ADC_ERR)) snprintf(ref_txt, sizeof(ref_txt), "%.3f В", s.ref_adc * k * m.ref_divider_ratio);
 
-  char flags_txt[96] = "";
+  char flags_txt[200] = "";
   if (s.flags & FLAG_MAP_ADC_ERR) strlcat(flags_txt, "MAP не читається; ", sizeof(flags_txt));
   if (s.flags & FLAG_REF_ADC_ERR) strlcat(flags_txt, "ДМРВ не читається; ", sizeof(flags_txt));
   if (s.flags & FLAG_RPM_NO_SIGNAL) strlcat(flags_txt, "немає імпульсів RPM; ", sizeof(flags_txt));
   if (s.flags & FLAG_LATE_SAMPLE) strlcat(flags_txt, "запізнення циклу; ", sizeof(flags_txt));
+  // Лямбда: останнє опитування (у поточному записі її може не бути — опитується рідше).
+  char lam_txt[16] = "—";
+  const char* lam_s = "";
+  int16_t lam_raw = 0;
+  bool lam_err = false;
+  if (sampler::lastLambda(lam_raw, lam_err)) {
+    if (lam_err) {
+      lam_s = "не читається";
+      strlcat(flags_txt, "лямбда не читається; ", sizeof(flags_txt));
+    } else {
+      const float v = lam_raw * (ADS_FSR_LAMBDA_V / 32768.0f);
+      snprintf(lam_txt, sizeof(lam_txt), "%.3f В", v);
+      lam_s = v > LAMBDA_RICH_V ? "багата" : "бідна";
+    }
+  }
   if (!flags_txt[0]) strlcpy(flags_txt, "OK", sizeof(flags_txt));
 
   // Вихід G19 — задане значення ЦАП (не виміряне: окремого входу для виміру немає).
@@ -696,11 +718,11 @@ void handleLive() {
     g19_s = g19::active() ? "тестове значення (команда dac)" : "безпечне значення (0,35 В)";
   }
 
-  char json[480];
+  char json[720];
   snprintf(json, sizeof(json),
-           "{\"rpm\":\"%.0f\",\"hz\":\"%.1f Гц\",\"map\":\"%s\",\"map_kpa\":\"%s\",\"ref\":\"%s\",\"g19\":\"%s\",\"g19s\":\"%s\",\"flags\":\"%s\"}",
+           "{\"rpm\":\"%.0f\",\"hz\":\"%.1f Гц\",\"map\":\"%s\",\"map_kpa\":\"%s\",\"ref\":\"%s\",\"g19\":\"%s\",\"g19s\":\"%s\",\"lam\":\"%s\",\"lams\":\"%s\",\"flags\":\"%s\"}",
            rpm::periodToRpm(s.rpm_period_us, m.rpm_pulses_per_rev), rpm::periodToHz(s.rpm_period_us),
-           map_txt, kpa_txt, ref_txt, g19_txt, g19_s, flags_txt);
+           map_txt, kpa_txt, ref_txt, g19_txt, g19_s, lam_txt, lam_s, flags_txt);
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json; charset=utf-8", json);
 }

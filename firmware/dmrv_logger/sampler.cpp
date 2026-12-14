@@ -3,6 +3,7 @@
 #include "rpm_counter.h"
 #include "capture_control.h"
 #include "g19_output.h"
+#include "settings.h"
 #include "esp_timer.h"
 
 namespace sampler {
@@ -19,12 +20,16 @@ Sample s_latest{};
 bool s_has_latest = false;
 
 Stats s_stats{};
+volatile int16_t s_lambda_raw = 0;
+volatile bool s_lambda_err = false;
+volatile bool s_lambda_have = false;
 volatile bool s_reset_stats = false;
 
 void taskFn(void*) {
   TickType_t wake = xTaskGetTickCount();
   uint16_t consecutive_late = 0;
   int64_t due_us = 0;   // коли за розкладом мав початися цей цикл (0 — розклад ще не задано)
+  int64_t lambda_last_us = 0;   // останнє опитування лямбди (0 — ще не було)
 
   for (;;) {
     const uint16_t period = s_period_ms;
@@ -60,6 +65,29 @@ void taskFn(void*) {
     const rpm::Snapshot r = rpm::read();
     s.rpm_period_us = r.avg_period_us;
     if (!r.avg_period_us) s.flags |= FLAG_RPM_NO_SIGNAL;
+
+    // Лямбда (A2): лише якщо в налаштуваннях «підключено», раз на LAMBDA_POLL_MS, після ДАД і ДМРВ.
+    s.lambda_adc = LAMBDA_NONE;
+    if (settings::lambdaOn()) {
+      if (!lambda_last_us || t_map - lambda_last_us >= static_cast<int64_t>(LAMBDA_POLL_MS) * 1000) {
+        lambda_last_us = t_map;
+        int16_t v = 0;
+        s_stats.lambda_reads++;
+        if (s_ads->readSingle(ADS_CH_LAMBDA, v, ADS_PGA_LAMBDA_BITS)) {
+          s.lambda_adc = (v == LAMBDA_NONE) ? static_cast<int16_t>(v + 1) : v;
+          s_lambda_raw = s.lambda_adc;
+          s_lambda_err = false;
+        } else {
+          s.flags |= FLAG_LAMBDA_ERR;
+          s_stats.lambda_errors++;
+          s_lambda_err = true;
+        }
+        s_lambda_have = true;
+      }
+    } else {
+      lambda_last_us = 0;
+      s_lambda_have = false;
+    }
 
     // Тривалість вимірювальної частини циклу (обидва канали + RPM), без запису у flash.
     // Затримки через запис у flash видно окремо — як FLAG_LATE_SAMPLE у наступному записі.
@@ -126,6 +154,12 @@ uint8_t mode() { return s_mode; }
 
 Stats stats() { return s_stats; }   // 32-бітні поля; можлива розбіжність між полями на 1 цикл — несуттєво
 void resetStats() { s_reset_stats = true; }
+
+bool lastLambda(int16_t& raw, bool& err) {
+  raw = s_lambda_raw;
+  err = s_lambda_err;
+  return s_lambda_have;
+}
 
 bool latest(Sample& out) {
   portENTER_CRITICAL(&s_mux);

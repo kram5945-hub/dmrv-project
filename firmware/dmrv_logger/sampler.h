@@ -26,8 +26,14 @@ struct Stats {
   uint32_t max_cycle_us = 0;   // найдовша робоча частина циклу: АЦП + RPM + запис у ЦАП
   uint32_t max_late_us = 0;    // найбільше запізнення старту циклу проти розкладу
   uint32_t late_cycles = 0;    // циклів, що почалися пізніше, ніж на SAMPLER_LATE_US
+  uint32_t lambda_reads = 0;   // звернень до AIN2 (лямбда); з «Лямбда-зонд підключено: ні» не росте
+  uint32_t lambda_errors = 0;
 };
 Stats stats();
+
+// Останнє опитування лямбди для вебу: false — лямбда вимкнена або ще не опитувалась.
+// err — останнє опитування не вдалося.
+bool lastLambda(int16_t& raw, bool& err);
 void resetStats();
 
 }  // namespace sampler

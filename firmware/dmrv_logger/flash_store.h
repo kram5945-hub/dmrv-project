@@ -69,6 +69,7 @@ private:
   CaptureStats stats_{};
   void* file_ = nullptr;
   uint32_t read_ = 0;
+  size_t rec_size_ = sizeof(Sample);
   int64_t ref_us_ = 0;
   int64_t last_us_ = 0;
 };
