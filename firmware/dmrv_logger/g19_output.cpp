@@ -109,6 +109,28 @@ bool begin(TwoWire& wire, uint16_t start_mv) {
 }
 
 bool present() { return s_addr != 0; }
+
+namespace {
+uint32_t s_last_probe_ms = 0;
+volatile uint32_t s_probe_retries = 0;
+}
+
+bool retryProbe(uint32_t now_ms) {
+  if (s_addr || !s_wire) return false;
+  if (now_ms - s_last_probe_ms < G19_PROBE_RETRY_MS) return false;
+  s_last_probe_ms = now_ms;
+  s_probe_retries++;
+  const uint8_t a = probe(MCP4725_ADDR_1) ? MCP4725_ADDR_1 : (probe(MCP4725_ADDR_2) ? MCP4725_ADDR_2 : 0);
+  if (!a) return false;
+  s_addr = a;
+  uint16_t ee_code = 0;
+  uint8_t ee_pd = 0;
+  if (readEeprom(ee_code, ee_pd)) { s_ee_code = ee_code; s_ee_pd = ee_pd; s_ee_read = true; }
+  if (fastWrite(mvToCode(s_start_mv))) s_mv = s_start_mv;
+  return true;
+}
+
+uint32_t probeRetries() { return s_probe_retries; }
 uint8_t address() { return s_addr; }
 
 uint16_t startMillivolts() { return s_start_mv; }

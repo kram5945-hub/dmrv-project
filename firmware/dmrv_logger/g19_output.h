@@ -15,6 +15,11 @@ namespace g19 {
 // Викликати одразу після Wire.begin().
 bool begin(TwoWire& wire, uint16_t start_mv);
 bool present();
+// Якщо при старті ЦАП не відповів (наприклад, після подачі живлення він ще не готовий) —
+// цикл двигуна повторює пошук раз на G19_PROBE_RETRY_MS. true — саме зараз знайшовся
+// (і на вихід уже записано стартове значення). Лише цикл двигуна.
+bool retryProbe(uint32_t now_ms);
+uint32_t probeRetries();   // скільки разів шукали після старту
 uint8_t address();                   // 0, якщо не знайдено
 
 uint16_t startMillivolts();

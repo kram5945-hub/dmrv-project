@@ -327,7 +327,8 @@ void setup() {
   Wire.setTimeOut(5);
   const bool dac_ok = g19::begin(Wire, settings::get().g19_start_mv);
   // Байпас (заводська схема) зберігається: якщо був увімкнений — цикл одразу стартує в ньому.
-  if (dac_ok && settings::get().bypass_on) g19::setBypass(true);
+  // Якщо ЦАП при старті не відповів, цикл двигуна шукатиме його знову й увімкне байпас, щойно знайде.
+  if (g19::present() && settings::get().bypass_on) g19::setBypass(true);
   g_ads_ok = g_ads.begin(Wire, ADS1115_ADDR);
   rpm::begin(PIN_RPM, RPM_EDGE);
   const bool sampler_ok = sampler::begin(&g_ads);

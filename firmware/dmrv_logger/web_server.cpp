@@ -63,7 +63,11 @@ void forEachProblem(F item) {
              static_cast<unsigned long>(rs.rejected_pulses), static_cast<unsigned long>(RPM_MIN_PULSE_GAP_US));
     item("bad", buf);
   }
-  if (!g19::present()) item("bad", "ЦАП MCP4725 (вихід G19) не знайдено — тест виходу недоступний.");
+  if (!g19::present()) {
+    snprintf(buf, sizeof(buf), "ЦАП MCP4725 (вихід G19) не відповідає — шукаю знову (спроб: %lu). "
+             "На виході значення з пам'яті ЦАП; байпас не працює.", static_cast<unsigned long>(g19::probeRetries()));
+    item("bad", buf);
+  }
   else if (g19::lastWriteFailed()) item("bad", "ЦАП MCP4725: останній запис на виході G19 не вдався (помилка I²C).");
   else if (g19::bypassRequested() && sampler::bypassStale())
     item("bad", "Байпас: вхід ДМРВ (A1) не читається — вихід G19 завмер на останньому значенні.");

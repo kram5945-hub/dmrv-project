@@ -30,7 +30,8 @@ volatile bool s_bypass_stale = false;   // у байпасі A1 давно не 
 // Програмний байпас: працює, доки g19::bypassRequested(). Див. G19_BYPASS_* у config.h.
 void bypassLoop() {
   g19::setBypassActive(true);
-  const bool cont_ok = s_ads->startContinuous(ADS_CH_REF);
+  bool cont_ok = s_ads->startContinuous(ADS_CH_REF);
+  int64_t cont_retry_us = 0;
   TickType_t wake = xTaskGetTickCount();
   int64_t start_us = esp_timer_get_time();
   int64_t last_ok_us = start_us;
@@ -45,6 +46,12 @@ void bypassLoop() {
     const int64_t now = esp_timer_get_time();
     if (s_reset_stats) { s_stats = Stats{}; s_reset_stats = false; }
 
+    // Безперервний режим не запустився (АЦП не відповів) — пробуємо знову раз на 100 мс.
+    if (!cont_ok && now - cont_retry_us >= 100000) {
+      cont_retry_us = now;
+      cont_ok = s_ads->startContinuous(ADS_CH_REF);
+      if (cont_ok) start_us = now;
+    }
     // Перший результат безперервного режиму — через одне перетворення (~1,2 мс).
     int16_t raw = 0;
     const bool ok = cont_ok && now - start_us >= 2000 && s_ads->readLast(raw);
@@ -183,6 +190,9 @@ void taskFn(void*) {
       engine::update(rpm_now, lam_v, static_cast<uint32_t>(t_map / 1000));
       s.flags = static_cast<uint8_t>((s.flags & ~FLAG_ENGINE_MASK) | (engine::state() << FLAG_ENGINE_SHIFT));
     }
+
+    // ЦАП не знайшовся при старті — шукаємо знову; знайшовся — відновлюємо збережений байпас.
+    if (g19::retryProbe(static_cast<uint32_t>(start_us / 1000)) && settings::get().bypass_on) g19::setBypass(true);
 
     // Вихід G19: поки що безпечне або тестове значення; пише лише ця задача.
     g19::service();
