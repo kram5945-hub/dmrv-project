@@ -40,17 +40,22 @@ void printBegin(Print& out, const CaptureFixedMeta& m, const CaptureStats& st, c
     out.println("# lambda: не записувалась (лямбда-зонд вимкнено в налаштуваннях або старий формат файлу)");
   out.println("# flags: 1=MAP ADC err, 2=REF ADC err, 4=RPM no signal, 8=late sample, "
               "16=перед цим записом частину відкинуто (черга повна), 32=лямбда не прочиталась");
+  out.println("# bypass: 1 — програмний байпас (вихід G19 повторює ДМРВ): ДАД і лямбда не вимірювались, "
+              "колонки порожні; час — момент запису ДМРВ");
   out.println("# engine_state: 0 — невідомо, 1 — холодний, 2 — прогрітий (оцінка за обертами ХХ і лямбдою; "
               "у старих файлах — 0)");
   out.println("timestamp_ms,rpm,pulse_hz,map_adc,map_voltage_v,map_kpa,reference_adc,"
-              "reference_voltage_v,mode,flags,rpm_period_us,ref_dt_us,lambda_adc,lambda_v,lambda_rich,engine_state");
+              "reference_voltage_v,mode,flags,rpm_period_us,ref_dt_us,lambda_adc,lambda_v,lambda_rich,engine_state,bypass");
 }
 
 void printRow(Print& out, const CaptureFixedMeta& m, const Sample& s, int64_t t_us) {
   char buf[160];
+  const bool bypass = s.map_adc == MAP_NONE;
+  char map_adc[8] = "";
   char map_v[16] = "";
   char ref_v[16] = "";
-  if (!(s.flags & FLAG_MAP_ADC_ERR))
+  if (!bypass) snprintf(map_adc, sizeof(map_adc), "%d", s.map_adc);
+  if (!bypass && !(s.flags & FLAG_MAP_ADC_ERR))
     snprintf(map_v, sizeof(map_v), "%.4f", adcToSensorVolts(s.map_adc, m.ads_fsr_v, m.map_divider_ratio));
   if (!(s.flags & FLAG_REF_ADC_ERR))
     snprintf(ref_v, sizeof(ref_v), "%.4f", adcToSensorVolts(s.ref_adc, m.ads_fsr_v, m.ref_divider_ratio));
@@ -62,12 +67,13 @@ void printRow(Print& out, const CaptureFixedMeta& m, const Sample& s, int64_t t_
     snprintf(lam, sizeof(lam), "%d,%.4f,%d", s.lambda_adc, v, v > m.lambda_rich_v ? 1 : 0);
   }
 
-  const int n = snprintf(buf, sizeof(buf), "%.3f,%.1f,%.2f,%d,%s,,%d,%s,%u,%u,%lu,%u,%s,%u\n",
+  const int n = snprintf(buf, sizeof(buf), "%.3f,%.1f,%.2f,%s,%s,,%d,%s,%u,%u,%lu,%u,%s,%u,%d\n",
                          t_us / 1000.0, rpm::periodToRpm(s.rpm_period_us, m.rpm_pulses_per_rev),
-                         rpm::periodToHz(s.rpm_period_us), s.map_adc, map_v, s.ref_adc, ref_v,
+                         rpm::periodToHz(s.rpm_period_us), map_adc, map_v, s.ref_adc, ref_v,
                          s.mode, static_cast<unsigned>(s.flags & ~FLAG_ENGINE_MASK),
                          static_cast<unsigned long>(s.rpm_period_us), static_cast<unsigned>(s.ref_dt_us), lam,
-                         static_cast<unsigned>((s.flags & FLAG_ENGINE_MASK) >> FLAG_ENGINE_SHIFT));
+                         static_cast<unsigned>((s.flags & FLAG_ENGINE_MASK) >> FLAG_ENGINE_SHIFT),
+                         bypass ? 1 : 0);
   if (n > 0) out.write(reinterpret_cast<const uint8_t*>(buf), static_cast<size_t>(n));
 }
 

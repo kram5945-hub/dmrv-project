@@ -23,6 +23,8 @@ volatile uint8_t s_ee_pd = 0;
 volatile bool s_ee_read = false;
 volatile bool s_ee_req = false;
 volatile bool s_ee_failed = false;
+volatile bool s_bypass_req = false;
+volatile bool s_bypass_active = false;
 volatile bool s_write_failed = false;
 
 // Запит на зміну виходу: req_mv і req_test пишуться під s_mux, pending — прапорець.
@@ -123,6 +125,7 @@ bool eepromMatchesStart() {
 
 void requestEepromWrite() {
   if (!s_addr) return;
+  if (s_bypass_req || s_bypass_active) { s_ee_failed = true; return; }   // стоп циклу на 50 мс у байпасі — ні
   s_ee_failed = false;
   s_ee_req = true;
 }
@@ -131,7 +134,7 @@ bool eepromBusy() { return s_ee_req; }
 bool eepromLastFailed() { return s_ee_failed; }
 
 bool setTestMillivolts(uint16_t mv) {
-  if (!DAC_TEST_ENABLED || !s_addr) return false;
+  if (!DAC_TEST_ENABLED || !s_addr || s_bypass_req || s_bypass_active) return false;
   if (mv > MCP4725_VREF_MV) mv = MCP4725_VREF_MV;
   request(mv, true);
   return true;
@@ -177,6 +180,23 @@ void service() {
 }
 
 bool lastWriteFailed() { return s_write_failed; }
+
+void setBypass(bool on) { s_bypass_req = on; }
+bool bypassRequested() { return s_bypass_req; }
+bool bypassActive() { return s_bypass_active; }
+void setBypassActive(bool on) { s_bypass_active = on; if (on) s_active = false; }
+
+bool writeDirect(uint16_t mv) {
+  if (!s_addr) return false;
+  if (mv > MCP4725_VREF_MV) mv = MCP4725_VREF_MV;
+  if (fastWrite(mvToCode(mv))) {
+    s_mv = mv;
+    s_write_failed = false;
+    return true;
+  }
+  s_write_failed = true;
+  return false;
+}
 
 bool active() { return s_active; }
 uint16_t lastMillivolts() { return s_mv; }

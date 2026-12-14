@@ -38,6 +38,14 @@ uint16_t lastMillivolts();           // останнє фактично запи
 
 // Викликає лише цикл двигуна, щоциклу: застосовує запит, якщо він є.
 void service();
+
+// Програмний байпас. setBypass — запит з будь-якої задачі (веб, Serial); виконує цикл двигуна.
+// Поки байпас увімкнено, тестові значення (dac) і запис EEPROM не приймаються.
+void setBypass(bool on);
+bool bypassRequested();
+bool bypassActive();                 // цикл двигуна зараз у режимі байпасу
+void setBypassActive(bool on);       // лише цикл двигуна
+bool writeDirect(uint16_t mv);       // лише цикл двигуна: одразу в регістр ЦАП
 bool lastWriteFailed();              // остання спроба запису в ЦАП завершилась помилкою I²C
 
 

@@ -21,6 +21,7 @@ struct __attribute__((packed)) Sample {
 static_assert(sizeof(Sample) == 18, "Sample має бути 18 байт");
 constexpr size_t  SAMPLE_SIZE_V3 = 16;        // запис форматів 3–4 (без лямбди)
 constexpr int16_t LAMBDA_NONE = INT16_MIN;    // у цьому рядку лямбду не вимірювали
+constexpr int16_t MAP_NONE = INT16_MIN;       // ДАД не вимірювали: запис зроблено в програмному байпасі
 
 // Поля, що не змінюються впродовж одного файлу логу — пишуться в заголовок один раз.
 struct CaptureFixedMeta {

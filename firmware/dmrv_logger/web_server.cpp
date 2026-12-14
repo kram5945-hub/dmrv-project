@@ -64,6 +64,8 @@ void forEachProblem(F item) {
   }
   if (!g19::present()) item("warn", "ЦАП MCP4725 (вихід G19) не знайдено — тест виходу недоступний.");
   else if (g19::lastWriteFailed()) item("bad", "ЦАП MCP4725: останній запис на виході G19 не вдався (помилка I²C).");
+  else if (g19::bypassRequested())
+    item("warn", "Програмний байпас увімкнено: вихід G19 повторює вхід ДМРВ; ДАД і лямбда не пишуться в лог.");
   else if (!g19::eepromMatchesStart())
     item("warn", "Пам'ять ЦАП (EEPROM) не збігається зі стартовим значенням G19 — див. «Налаштування».");
   if (settings::get().upload_on && settings::ftpConfigured()) {
@@ -113,7 +115,8 @@ void trendTick() {
   p.t_ms = now;
   const float r = rpm::periodToRpm(s.rpm_period_us, m.rpm_pulses_per_rev);
   p.rpm = r > 65534.0f ? 65534 : static_cast<uint16_t>(r + 0.5f);
-  p.map_mv = (s.flags & FLAG_MAP_ADC_ERR) ? TREND_NA : toMv(s.map_adc * k * m.map_divider_ratio);
+  p.map_mv = ((s.flags & FLAG_MAP_ADC_ERR) || s.map_adc == MAP_NONE) ? TREND_NA
+                                                                     : toMv(s.map_adc * k * m.map_divider_ratio);
   p.ref_mv = (s.flags & FLAG_REF_ADC_ERR) ? TREND_NA : toMv(s.ref_adc * k * m.ref_divider_ratio);
   p.out_mv = g19::present() ? g19::lastMillivolts() : TREND_NA;   // задане значення, не виміряне
   int16_t lam_raw = 0;
@@ -297,11 +300,17 @@ void handleRoot() {
       "<div class=tile><div class=k>ДМРВ</div><div class=v id=l_ref>—</div></div>"
       "%s"
       "<div class='tile wide'><div class=k>Вихід G19 · задано ЦАП</div><div class=v id=l_g19>—</div>"
-      "<div class=s id=l_g19s>—</div></div>"
+      "<div class=s id=l_g19s>—</div>%s</div>"
       "</div><div class=muted id=l_err style='margin:8px 4px'></div>",
       RPM_PULSES_PER_REV, MAP_KPA_EST_ENABLED ? " · орієнтовно" : "",
       settings::lambdaOn() ? "<div class=tile><div class=k>Лямбда-зонд</div><div class=v id=l_lam>—</div>"
-                             "<div class=s id=l_lams>—</div></div>" : "");
+                             "<div class=s id=l_lams>—</div></div>" : "",
+      !g19::present() ? ""
+      : g19::bypassRequested()
+          ? "<form method=post action=/bypass style='margin:10px 0 0'><input type=hidden name=on value=0>"
+            "<input class='btn sec full' type=submit value='Вимкнути байпас'></form>"
+          : "<form method=post action=/bypass style='margin:10px 0 0'><input type=hidden name=on value=1>"
+            "<input class='btn sec full' type=submit value='Байпас: G19 повторює ДМРВ'></form>");
   out.print(
       "<script>"
       "function u(){fetch('/live').then(r=>r.json()).then(d=>{"
@@ -726,6 +735,13 @@ void handleG19Eeprom() {
   server.send(303);
 }
 
+// Програмний байпас: вмикає/вимикає цикл двигуна. Після перезавантаження — вимкнено.
+void handleBypass() {
+  g19::setBypass(server.arg("on") == "1");
+  server.sendHeader("Location", "/");
+  server.send(303);
+}
+
 void handleNasNow() {
   nas::requestNow();
   server.sendHeader("Location", "/");
@@ -774,7 +790,9 @@ void handleLive() {
   char map_txt[24] = "помилка";
   char kpa_txt[24] = "—";
   char ref_txt[24] = "помилка";
-  if (!(s.flags & FLAG_MAP_ADC_ERR)) {
+  if (s.map_adc == MAP_NONE) {
+    strlcpy(map_txt, "байпас", sizeof(map_txt));   // у байпасі ДАД не опитується
+  } else if (!(s.flags & FLAG_MAP_ADC_ERR)) {
     const float u = s.map_adc * k * m.map_divider_ratio;
     snprintf(map_txt, sizeof(map_txt), "%.3f В", u);
     if (MAP_KPA_EST_ENABLED)
@@ -811,7 +829,9 @@ void handleLive() {
     snprintf(g19_txt, sizeof(g19_txt), "%.3f В", g19::lastMillivolts() / 1000.0f);
     static char start_s[64];
     snprintf(start_s, sizeof(start_s), "стартове значення (%.2f В)", g19::startMillivolts() / 1000.0f);
-    g19_s = g19::active() ? "тестове значення (команда dac)" : start_s;
+    g19_s = g19::bypassActive() ? "байпас: повторює вхід ДМРВ"
+          : g19::active()       ? "тестове значення (команда dac)"
+                                : start_s;
   }
 
   char json[720];
@@ -962,6 +982,7 @@ void startAp() {
     server.on("/settings", HTTP_POST, handleSettingsSave);
     server.on("/nas/now", handleNasNow);
     server.on("/g19/eeprom", HTTP_POST, handleG19Eeprom);
+    server.on("/bypass", HTTP_POST, handleBypass);
     g_routes = true;
   }
   server.begin();

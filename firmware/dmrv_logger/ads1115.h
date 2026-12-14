@@ -12,6 +12,11 @@ public:
   // Те саме з власним діапазоном PGA (біти 11:9 регістра конфігурації, напр. ADS_PGA_LAMBDA_BITS).
   // Конфігурація пишеться повністю в кожному перетворенні, тож readSingle(ch, raw) і далі на ADS_PGA_BITS.
   bool readSingle(uint8_t channel, int16_t& raw, uint16_t pga_bits);
+  // Безперервний режим на одному каналі (для байпасу): АЦП сам міряє ADS_DR_BITS разів/с,
+  // readLast() лише забирає останній результат (~0,1 мс на I²C 400 кГц). Вихід із режиму —
+  // будь-який readSingle() (він пише повну конфігурацію з одиночним режимом).
+  bool startContinuous(uint8_t channel);
+  bool readLast(int16_t& raw);
   static float rawToVolts(int16_t raw);   // напруга на виводі ADS1115
 
 private:

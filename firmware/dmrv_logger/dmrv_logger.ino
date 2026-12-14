@@ -56,6 +56,7 @@ void printHelp() {
       "#   del N | delall  видалити файл N / усі закриті файли\n"
       "#   format YES      відформатувати flash (стирає ВСІ логи; лише якщо пам'ять пошкоджена)\n"
       "#   dac MV | dac off  стендовий тест виходу G19 (MCP4725); off — стартове значення\n"
+      "#   bypass on|off   програмний байпас: вихід G19 повторює вхід ДМРВ (ДАД і лямбда не пишуться)\n"
       "#   dac start MV    стартове значення G19 (зберігається); dac eeprom — записати його в EEPROM ЦАП\n"
       "# Веб: підключіться до Wi-Fi DMRV-logger і відкрийте http://192.168.4.1/"));
 }
@@ -95,6 +96,10 @@ void printStatus() {
                 static_cast<unsigned long>(cs.cycles), static_cast<unsigned long>(cs.max_cycle_us),
                 static_cast<unsigned long>(cs.max_late_us), static_cast<unsigned long>(SAMPLER_LATE_US),
                 static_cast<unsigned long>(cs.late_cycles));
+  if (g19::bypassActive())
+    Serial.printf("# БАЙПАС: G19 = вхід ДМРВ; ітерацій %lu, макс. проміжок між записами в ЦАП %lu мкс, "
+                  "помилок читання A1 %lu\n", static_cast<unsigned long>(cs.bypass_loops),
+                  static_cast<unsigned long>(cs.bypass_max_gap_us), static_cast<unsigned long>(cs.bypass_read_errors));
   Serial.printf("# лямбда (A2): %s, звернень %lu, помилок %lu\n", settings::lambdaOn() ? "підключено" : "вимкнено",
                 static_cast<unsigned long>(cs.lambda_reads), static_cast<unsigned long>(cs.lambda_errors));
   if (web::running()) Serial.printf("# веб: http://%s/ (SSID %s)\n", web::apIp(), AP_SSID);
@@ -143,6 +148,15 @@ void handleCommand(char* line) {
     printHelp();
   } else if (!strcmp(cmd, "status")) {
     printStatus();
+  } else if (!strcmp(cmd, "bypass")) {
+    if (!g19::present()) { Serial.println("# MCP4725 не знайдено"); return; }
+    if (arg && (!strcmp(arg, "on") || !strcmp(arg, "off"))) {
+      g19::setBypass(!strcmp(arg, "on"));
+      Serial.printf("# байпас %s\n", g19::bypassRequested() ? "увімкнено: G19 = вхід ДМРВ, ДАД і лямбда не пишуться"
+                                                              : "вимкнено: вихід — стартове значення");
+    } else {
+      Serial.printf("# байпас зараз %s; bypass on | bypass off\n", g19::bypassRequested() ? "увімкнено" : "вимкнено");
+    }
   } else if (!strcmp(cmd, "cycle")) {
     if (arg && !strcmp(arg, "reset")) {
       sampler::resetStats();

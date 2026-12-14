@@ -66,6 +66,20 @@ bool Ads1115::readSingle(uint8_t channel, int16_t& raw, uint16_t pga_bits) {
   return true;
 }
 
+bool Ads1115::startContinuous(uint8_t channel) {
+  if (channel > 3) return false;
+  const uint16_t mux = static_cast<uint16_t>(0x4 + channel) << 12;   // AINx vs GND
+  // Біт MODE = 0 — безперервний режим (CFG_MODE_SINGLE не ставимо).
+  return writeReg(REG_CONFIG, mux | ADS_PGA_BITS | ADS_DR_BITS | CFG_COMP_OFF);
+}
+
+bool Ads1115::readLast(int16_t& raw) {
+  uint16_t value;
+  if (!readReg(REG_CONVERSION, value)) return false;
+  raw = static_cast<int16_t>(value);
+  return true;
+}
+
 float Ads1115::rawToVolts(int16_t raw) {
   return static_cast<float>(raw) * (ADS_FSR_V / 32768.0f);
 }

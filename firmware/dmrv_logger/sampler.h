@@ -28,6 +28,10 @@ struct Stats {
   uint32_t late_cycles = 0;    // циклів, що почалися пізніше, ніж на SAMPLER_LATE_US
   uint32_t lambda_reads = 0;   // звернень до AIN2 (лямбда); з «Лямбда-зонд підключено: ні» не росте
   uint32_t lambda_errors = 0;
+  // Програмний байпас (з моменту старту/скидання):
+  uint32_t bypass_loops = 0;       // ітерацій байпасу (раз на ~1 мс)
+  uint32_t bypass_max_gap_us = 0;  // найбільший проміжок між записами в ЦАП
+  uint32_t bypass_read_errors = 0; // A1 не прочитався
 };
 Stats stats();
 

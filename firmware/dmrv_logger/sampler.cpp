@@ -26,6 +26,78 @@ volatile bool s_lambda_err = false;
 volatile bool s_lambda_have = false;
 volatile bool s_reset_stats = false;
 
+// Програмний байпас: працює, доки g19::bypassRequested(). Див. G19_BYPASS_* у config.h.
+void bypassLoop() {
+  g19::setBypassActive(true);
+  const bool cont_ok = s_ads->startContinuous(ADS_CH_REF);
+  TickType_t wake = xTaskGetTickCount();
+  int64_t start_us = esp_timer_get_time();
+  int64_t last_ok_us = start_us;
+  int64_t last_write_us = 0;
+  int64_t last_log_us = 0;
+  int16_t ref_raw = 0;
+  bool have = false;
+  bool fallback = false;
+  const float k = ADS_FSR_V / 32768.0f * REF_DIVIDER_RATIO * 1000.0f;   // код A1 → мВ на вході ДМРВ
+
+  while (g19::bypassRequested()) {
+    xTaskDelayUntil(&wake, 1);
+    const int64_t now = esp_timer_get_time();
+    if (s_reset_stats) { s_stats = Stats{}; s_reset_stats = false; }
+
+    // Перший результат безперервного режиму — через одне перетворення (~1,2 мс).
+    int16_t raw = 0;
+    const bool ok = cont_ok && now - start_us >= 2000 && s_ads->readLast(raw);
+    if (ok) {
+      ref_raw = raw;
+      have = true;
+      fallback = false;
+      last_ok_us = now;
+      const float mv = raw > 0 ? raw * k : 0.0f;
+      g19::writeDirect(static_cast<uint16_t>(mv > 65535.0f ? 65535.0f : mv + 0.5f));
+      if (last_write_us && now - last_write_us > s_stats.bypass_max_gap_us)
+        s_stats.bypass_max_gap_us = static_cast<uint32_t>(now - last_write_us);
+      last_write_us = now;
+    } else {
+      if (now - start_us >= 2000) s_stats.bypass_read_errors++;
+      // A1 не читається довше за межу — стартове значення (один раз).
+      if (!fallback && now - last_ok_us > static_cast<int64_t>(G19_BYPASS_HOLD_MS) * 1000) {
+        g19::writeDirect(g19::startMillivolts());
+        fallback = true;
+        have = false;
+      }
+    }
+    s_stats.bypass_loops++;
+
+    // Запис у лог і для вебу — з тим самим періодом, що й звичайний цикл.
+    if (now - last_log_us >= static_cast<int64_t>(s_period_ms) * 1000) {
+      last_log_us = now;
+      Sample s{};
+      s.mode = s_mode;
+      s.t_us = static_cast<uint32_t>(now);
+      s.map_adc = MAP_NONE;
+      s.lambda_adc = LAMBDA_NONE;
+      s.ref_adc = have ? ref_raw : 0;
+      if (!have) s.flags |= FLAG_REF_ADC_ERR;
+      const rpm::Snapshot r = rpm::read();
+      s.rpm_period_us = r.avg_period_us;
+      if (!r.avg_period_us) s.flags |= FLAG_RPM_NO_SIGNAL;
+      const float rpm_now = r.avg_period_us ? rpm::periodToRpm(r.avg_period_us, RPM_PULSES_PER_REV) : 0.0f;
+      engine::update(rpm_now, -1.0f, static_cast<uint32_t>(now / 1000));
+      s.flags = static_cast<uint8_t>((s.flags & ~FLAG_ENGINE_MASK) | (engine::state() << FLAG_ENGINE_SHIFT));
+      portENTER_CRITICAL(&s_mux);
+      s_latest = s;
+      s_has_latest = true;
+      portEXIT_CRITICAL(&s_mux);
+      capture::onSample(s, static_cast<uint32_t>(esp_timer_get_time() - now));
+    }
+  }
+
+  // Вихід із байпасу: стартове значення; наступний readSingle() поверне АЦП в одиночний режим.
+  g19::writeDirect(g19::startMillivolts());
+  g19::setBypassActive(false);
+}
+
 void taskFn(void*) {
   TickType_t wake = xTaskGetTickCount();
   uint16_t consecutive_late = 0;
@@ -33,6 +105,14 @@ void taskFn(void*) {
   int64_t lambda_last_us = 0;   // останнє опитування лямбди (0 — ще не було)
 
   for (;;) {
+    if (g19::bypassRequested()) {
+      bypassLoop();
+      wake = xTaskGetTickCount();
+      due_us = 0;
+      consecutive_late = 0;
+      lambda_last_us = 0;
+      continue;
+    }
     const uint16_t period = s_period_ms;
     const bool on_time = xTaskDelayUntil(&wake, pdMS_TO_TICKS(period)) == pdTRUE;
     const int64_t start_us = esp_timer_get_time();
