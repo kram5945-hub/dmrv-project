@@ -348,7 +348,7 @@ void taskFn(void*) {
     const settings::Net n = settings::get();
     // Очищення NAS на запит власника — незалежно від того, чи ввімкнена відправка.
     if (g_clear_req) {
-      char res[96];
+      char res[160];
       if (!settings::ftpConfigured()) strlcpy(res, "Не очищено: NAS не налаштовано", sizeof(res));
       else if (!home_net::connected()) strlcpy(res, "Не очищено: немає домашньої мережі", sizeof(res));
       else clearAll(n, res, sizeof(res));
