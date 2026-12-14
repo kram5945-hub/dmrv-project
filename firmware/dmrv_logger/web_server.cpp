@@ -632,7 +632,7 @@ void handleSettings() {
   out.print("<h2>Вихід G19</h2><div class=card>");
   char g19mv[8];
   snprintf(g19mv, sizeof(g19mv), "%u", n.g19_start_mv);
-  char g19hint[200];
+  char g19hint[320];
   snprintf(g19hint, sizeof(g19hint),
            "Напруга рідного ДМРВ при ввімкненому запалюванні й заглушеному двигуні, мВ (%u–%u). "
            "Плата виставляє її при старті й командою dac off.", G19_START_MIN_MV, G19_START_MAX_MV);
