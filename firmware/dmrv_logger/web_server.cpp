@@ -8,6 +8,7 @@
 #include "rpm_counter.h"
 #include "g19_output.h"
 #include "settings.h"
+#include "engine_state.h"
 #include "home_net.h"
 #include "nas_upload.h"
 
@@ -288,7 +289,7 @@ void handleRoot() {
   out.printf(
       "<h2>Наживо</h2><div class=tiles>"
       "<div class='tile big'><div class=k>RPM · %.0f імп/об</div><div class=v id=l_rpm>—</div>"
-      "<div class=s>частота імпульсів <span id=l_hz>—</span></div></div>"
+      "<div class=s>частота імпульсів <span id=l_hz>—</span> · двигун <span id=l_eng>—</span></div></div>"
       "<div class=tile><div class=k>ДАД (MAP)%s</div><div class=v id=l_map_kpa>—</div>"
       "<div class=s id=l_map>—</div></div>"
       "<div class=tile><div class=k>ДМРВ</div><div class=v id=l_ref>—</div></div>"
@@ -759,9 +760,10 @@ void handleLive() {
 
   char json[720];
   snprintf(json, sizeof(json),
-           "{\"rpm\":\"%.0f\",\"hz\":\"%.1f Гц\",\"map\":\"%s\",\"map_kpa\":\"%s\",\"ref\":\"%s\",\"g19\":\"%s\",\"g19s\":\"%s\",\"lam\":\"%s\",\"lams\":\"%s\",\"flags\":\"%s\"}",
+           "{\"rpm\":\"%.0f\",\"hz\":\"%.1f Гц\",\"map\":\"%s\",\"map_kpa\":\"%s\",\"ref\":\"%s\",\"g19\":\"%s\",\"g19s\":\"%s\",\"lam\":\"%s\",\"lams\":\"%s\",\"eng\":\"%s\",\"flags\":\"%s\"}",
            rpm::periodToRpm(s.rpm_period_us, m.rpm_pulses_per_rev), rpm::periodToHz(s.rpm_period_us),
-           map_txt, kpa_txt, ref_txt, g19_txt, g19_s, lam_txt, lam_s, flags_txt);
+           map_txt, kpa_txt, ref_txt, g19_txt, g19_s, lam_txt, lam_s,
+           engine::name(static_cast<engine::State>((s.flags & FLAG_ENGINE_MASK) >> FLAG_ENGINE_SHIFT)), flags_txt);
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json; charset=utf-8", json);
 }

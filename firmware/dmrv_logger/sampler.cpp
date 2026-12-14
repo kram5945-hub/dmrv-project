@@ -4,6 +4,7 @@
 #include "capture_control.h"
 #include "g19_output.h"
 #include "settings.h"
+#include "engine_state.h"
 #include "esp_timer.h"
 
 namespace sampler {
@@ -92,6 +93,14 @@ void taskFn(void*) {
     // Тривалість вимірювальної частини циклу (обидва канали + RPM), без запису у flash.
     // Затримки через запис у flash видно окремо — як FLAG_LATE_SAMPLE у наступному записі.
     const uint32_t measure_us = static_cast<uint32_t>(esp_timer_get_time() - t_map);
+
+    // Стан двигуна (холодний/прогрітий) — лише для логів і вебу; кілька операцій з float.
+    {
+      const float rpm_now = r.avg_period_us ? rpm::periodToRpm(r.avg_period_us, RPM_PULSES_PER_REV) : 0.0f;
+      const float lam_v = (s.lambda_adc != LAMBDA_NONE) ? s.lambda_adc * (ADS_FSR_LAMBDA_V / 32768.0f) : -1.0f;
+      engine::update(rpm_now, lam_v, static_cast<uint32_t>(t_map / 1000));
+      s.flags = static_cast<uint8_t>((s.flags & ~FLAG_ENGINE_MASK) | (engine::state() << FLAG_ENGINE_SHIFT));
+    }
 
     // Вихід G19: поки що безпечне або тестове значення; пише лише ця задача.
     g19::service();

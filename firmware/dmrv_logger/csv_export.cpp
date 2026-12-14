@@ -40,8 +40,10 @@ void printBegin(Print& out, const CaptureFixedMeta& m, const CaptureStats& st, c
     out.println("# lambda: не записувалась (лямбда-зонд вимкнено в налаштуваннях або старий формат файлу)");
   out.println("# flags: 1=MAP ADC err, 2=REF ADC err, 4=RPM no signal, 8=late sample, "
               "16=перед цим записом частину відкинуто (черга повна), 32=лямбда не прочиталась");
+  out.println("# engine_state: 0 — невідомо, 1 — холодний, 2 — прогрітий (оцінка за обертами ХХ і лямбдою; "
+              "у старих файлах — 0)");
   out.println("timestamp_ms,rpm,pulse_hz,map_adc,map_voltage_v,map_kpa,reference_adc,"
-              "reference_voltage_v,mode,flags,rpm_period_us,ref_dt_us,lambda_adc,lambda_v,lambda_rich");
+              "reference_voltage_v,mode,flags,rpm_period_us,ref_dt_us,lambda_adc,lambda_v,lambda_rich,engine_state");
 }
 
 void printRow(Print& out, const CaptureFixedMeta& m, const Sample& s, int64_t t_us) {
@@ -60,11 +62,12 @@ void printRow(Print& out, const CaptureFixedMeta& m, const Sample& s, int64_t t_
     snprintf(lam, sizeof(lam), "%d,%.4f,%d", s.lambda_adc, v, v > m.lambda_rich_v ? 1 : 0);
   }
 
-  const int n = snprintf(buf, sizeof(buf), "%.3f,%.1f,%.2f,%d,%s,,%d,%s,%u,%u,%lu,%u,%s\n",
+  const int n = snprintf(buf, sizeof(buf), "%.3f,%.1f,%.2f,%d,%s,,%d,%s,%u,%u,%lu,%u,%s,%u\n",
                          t_us / 1000.0, rpm::periodToRpm(s.rpm_period_us, m.rpm_pulses_per_rev),
                          rpm::periodToHz(s.rpm_period_us), s.map_adc, map_v, s.ref_adc, ref_v,
-                         s.mode, s.flags, static_cast<unsigned long>(s.rpm_period_us),
-                         static_cast<unsigned>(s.ref_dt_us), lam);
+                         s.mode, static_cast<unsigned>(s.flags & ~FLAG_ENGINE_MASK),
+                         static_cast<unsigned long>(s.rpm_period_us), static_cast<unsigned>(s.ref_dt_us), lam,
+                         static_cast<unsigned>((s.flags & FLAG_ENGINE_MASK) >> FLAG_ENGINE_SHIFT));
   if (n > 0) out.write(reinterpret_cast<const uint8_t*>(buf), static_cast<size_t>(n));
 }
 

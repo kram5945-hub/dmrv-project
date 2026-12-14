@@ -93,6 +93,23 @@ constexpr float    ADS_FSR_LAMBDA_V     = 2.048f;   // має відповіда
 constexpr uint16_t LAMBDA_POLL_MS       = 100;      // пропозиція: 10 разів на секунду
 constexpr float    LAMBDA_RICH_V        = 0.45f;    // пропозиція: вище — «багата», нижче — «бідна»
 
+// Стан двигуна без датчика температури («Завдання прошивки», п. 2; engine_state.cpp).
+// Усі числа — пропозиції з тесту на авто 11.12.2026 (KME: холодний ХХ ≈906–909 об/хв,
+// прогрітий ≈833–847); уточнити за логами.
+constexpr float    ENGINE_IDLE_MIN_RPM   = 600.0f;    // ХХ — оберти в цих межах
+constexpr float    ENGINE_IDLE_MAX_RPM   = 1100.0f;
+constexpr uint32_t ENGINE_IDLE_TAU_MS    = 5000;      // згладжування обертів ХХ
+constexpr uint32_t ENGINE_IDLE_MIN_MS    = 10000;     // менше спостереження на ХХ — стан «невідомо»
+constexpr float    ENGINE_COLD_IDLE_RPM  = 880.0f;    // згладжені оберти ХХ від цього — «холодний»
+constexpr float    ENGINE_WARM_IDLE_RPM  = 860.0f;    // не вище цього ENGINE_WARM_STABLE_MS поспіль — «прогрітий»
+constexpr uint32_t ENGINE_WARM_STABLE_MS = 60000;
+// Лямбда (якщо підключено): перетини ENGINE_LAMBDA_LOW_V/HIGH_V (гістерезис навколо порогу).
+// ENGINE_LAMBDA_WARM_SWITCHES перетинів за ENGINE_LAMBDA_WINDOW_MS — «прогрітий».
+constexpr float    ENGINE_LAMBDA_LOW_V   = 0.30f;
+constexpr float    ENGINE_LAMBDA_HIGH_V  = 0.60f;
+constexpr uint8_t  ENGINE_LAMBDA_WARM_SWITCHES = 10;  // ≈5 повних коливань
+constexpr uint32_t ENGINE_LAMBDA_WINDOW_MS     = 20000;
+
 // Вхідні дільники за принциповою схемою v0.20 (10.12.2026: 33 кОм у власника немає → 47к/100к):
 // MAP — R1 (верхній) / R2 (нижній), ДМРВ — R3 / R4. На АЦП приходить R_низ/(R_верх+R_низ)
 // від напруги датчика (47к/100к → 0,680; MAP 5 В → 3,40 В на вході ADS1115). Прошивка множить
@@ -213,3 +230,7 @@ constexpr uint8_t FLAG_RPM_NO_SIGNAL = 0x04;  // немає імпульсів �
 constexpr uint8_t FLAG_LATE_SAMPLE   = 0x08;  // цикл не вклався в період
 constexpr uint8_t FLAG_DROPPED_BEFORE = 0x10; // перед цим записом частину відкинуто (черга повна)
 constexpr uint8_t FLAG_LAMBDA_ERR    = 0x20;  // у цьому записі лямбду опитували, але ADS1115 не відповів
+// Біти 6–7 — стан двигуна (engine::State: 0 невідомо, 1 холодний, 2 прогрітий). У CSV —
+// окрема колонка engine_state; у колонці flags ці біти не показуються.
+constexpr uint8_t FLAG_ENGINE_SHIFT  = 6;
+constexpr uint8_t FLAG_ENGINE_MASK   = 0xC0;
