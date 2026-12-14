@@ -304,7 +304,7 @@ void svcTask(void*) {
     static uint32_t led_check_ms = 0;
     static bool led_err = false;
     if (millis() - led_check_ms >= STATUS_LED_CHECK_MS) { led_check_ms = millis(); led_err = web::hasProblems(); }
-    status_led::update(web::running(), led_err);
+    status_led::update(web::running(), led_err, g19::bypassActive());
 
     if (g_live && millis() - g_last_live >= LIVE_INTERVAL_MS) {
       g_last_live = millis();

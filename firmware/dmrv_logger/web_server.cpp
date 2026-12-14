@@ -1068,7 +1068,7 @@ bool autoOff() { return g_wifi_off; }
 bool hasProblems() {
   bool any = false;
   forEachProblem([&](const char* cls, const char*) {
-    if (cls[0] != 'm') any = true;   // "muted" — довідка, не помилка
+    if (cls[0] == 'b') any = true;   // лише "bad" (червоні); "warn" — стан, не збій; "muted" — довідка
   });
   return any;
 }

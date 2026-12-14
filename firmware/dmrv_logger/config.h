@@ -24,6 +24,7 @@ constexpr bool     STATUS_LED_ACTIVE_HIGH = true;
 constexpr uint32_t STATUS_LED_BLINK_MS    = 150;  // тривалість спалаху і проміжку в серії з 3
 constexpr uint32_t STATUS_LED_PAUSE_MS    = 1000; // пауза між серіями (рішення власника)
 constexpr uint32_t STATUS_LED_CHECK_MS    = 3000; // як часто перевіряти помилки (рішення власника)
+constexpr uint32_t STATUS_LED_BYPASS_MS   = 500;  // байпас: 0,5 с увімк. / 0,5 с вимк. (пропозиція)
 // Кнопка BOOT (GPIO0, на платі є підтяжка до 3,3 В, натиснута = LOW): коротке натискання
 // вмикає/вимикає Wi-Fi (рішення власника 09.12.2026). НЕ тримати під час увімкнення живлення —
 // плата стартує в режим прошивки.
