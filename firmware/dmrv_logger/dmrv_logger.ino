@@ -27,7 +27,6 @@
 #include "settings.h"
 #include "home_net.h"
 #include "nas_upload.h"
-#include "esp_timer.h"
 
 namespace {
 
@@ -86,8 +85,6 @@ void printStatus() {
   Serial.printf("# вільна купа: %u байт\n", static_cast<unsigned>(ESP.getFreeHeap()));
   if (g19::active()) Serial.printf("# DAC тест: %u мВ (номінально)\n", g19::lastMillivolts());
   if (g19::present() && g19::lastWriteFailed()) Serial.println("# УВАГА: останній запис у ЦАП — помилка I2C");
-  const int64_t g19_first = g19::firstWriteUs();
-  if (g19_first) Serial.printf("# G19: перший запис у ЦАП через %.1f мс від старту прошивки\n", g19_first / 1000.0);
   const sampler::Stats cs = sampler::stats();
   Serial.printf("# цикл G19 (ядро 1): %lu циклів, макс. робота %lu мкс, макс. запізнення старту %lu мкс, "
                 "запізнілих (>%lu мкс) %lu\n",
@@ -111,7 +108,7 @@ void dumpFile(uint16_t index) {
   }
   char src[16];
   snprintf(src, sizeof(src), "flash:%u", index);
-  csv::printBegin(Serial, r.fixedMeta(), r.stats(), src, nullptr, flash::bootG19Ms(index));
+  csv::printBegin(Serial, r.fixedMeta(), r.stats(), src);
   Sample s;
   uint32_t rows = 0;
   while (r.next(s)) {
@@ -285,19 +282,16 @@ void setup() {
   g_ads_ok = g_ads.begin(Wire, ADS1115_ADDR);
   rpm::begin(PIN_RPM, RPM_EDGE);
   const bool sampler_ok = sampler::begin(&g_ads);
-  const int64_t engine_start_us = esp_timer_get_time();
 
   Serial.begin(SERIAL_BAUD);
   delay(300);
   Serial.printf("\n# DMRV logger %s\n", FW_VERSION);
   if (dac_ok)
-    Serial.printf("# MCP4725 (вихід G19) знайдено: 0x%02X, безпечні %u мВ%s; перший запис у ЦАП через %.1f мс\n",
-                  g19::address(), G19_SAFE_MV, g19::eepromUpdated() ? " (EEPROM оновлено)" : "",
-                  g19::firstWriteUs() / 1000.0);
+    Serial.printf("# MCP4725 (вихід G19) знайдено: 0x%02X, безпечні %u мВ%s\n", g19::address(), G19_SAFE_MV,
+                  g19::eepromUpdated() ? " (EEPROM оновлено)" : "");
   else Serial.println("# MCP4725 (вихід G19) не знайдено — тест DAC недоступний; на збір даних не впливає");
   if (!g_ads_ok) Serial.println("# УВАГА: ADS1115 не відповідає. Перевірте живлення, SDA/SCL, адресу");
-  if (sampler_ok) Serial.printf("# цикл G19 (ядро 1) запущено через %.1f мс від старту прошивки\n", engine_start_us / 1000.0);
-  else Serial.println("# ПОМИЛКА: не вдалося створити задачу збору");
+  if (!sampler_ok) Serial.println("# ПОМИЛКА: не вдалося створити задачу збору");
 
   g_flash_ok = flash::begin();
   if (flash::autoFormatted()) Serial.println("# пам'ять для логів була порожня — відформатовано автоматично");
@@ -310,8 +304,6 @@ void setup() {
   // Без ADS1115 запис заблоковано: CSV з невалідними даними не створюється.
   if (capture::begin(g_ads_ok)) {
     Serial.printf("# логування почато, файл %u\n", capture::currentFileIndex());
-    if (g19::firstWriteUs())
-      flash::setBootG19Ms(capture::currentFileIndex(), static_cast<uint32_t>(g19::firstWriteUs() / 1000));
   } else if (!g_ads_ok) {
     Serial.println("# логування ЗАБЛОКОВАНО: ADS1115 не ініціалізувався. Live/status працюють");
   } else if (!g_flash_ok) {

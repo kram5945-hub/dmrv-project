@@ -40,11 +40,6 @@ void setBusy(uint16_t index);  // файл відправляється на NAS
 bool setStartEpochMs(uint16_t index, int64_t epoch_ms);
 bool startEpochMs(uint16_t index, int64_t& epoch_ms);
 
-// Для першого файлу після ввімкнення плати: через скільки мс від старту прошивки
-// відбувся перший запис у ЦАП (вихід G19) — окремий файл «/cap_NNN.b». -1 — немає.
-bool setBootG19Ms(uint16_t index, uint32_t ms);
-int32_t bootG19Ms(uint16_t index);
-
 // --- Безперервний запис ---
 // Перед створенням нового файлу звільняє місце, видаляючи найстаріші закриті
 // файли, доки вільно не стане щонайменше FLASH_RESERVE_BYTES. Повертає номер

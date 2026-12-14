@@ -649,7 +649,7 @@ void handleDownload() {
 
   ChunkedPrint out(server);
   beginChunked("text/csv");
-  csv::printBegin(out, r.fixedMeta(), r.stats(), src, nullptr, flash::bootG19Ms(idx));
+  csv::printBegin(out, r.fixedMeta(), r.stats(), src);
   Sample s;
   uint32_t rows = 0;
   while (r.next(s)) {

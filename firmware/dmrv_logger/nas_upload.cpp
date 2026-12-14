@@ -293,8 +293,7 @@ bool uploadOne(uint16_t idx, const settings::Net& n, char* out_name, size_t name
     char src[16];
     snprintf(src, sizeof(src), "flash:%u", idx);
     ok = ftp.store(tmp, name, [&](Print& out) {
-      csv::printBegin(out, r.fixedMeta(), r.stats(), src, start_local[0] ? start_local : nullptr,
-                       flash::bootG19Ms(idx));
+      csv::printBegin(out, r.fixedMeta(), r.stats(), src, start_local[0] ? start_local : nullptr);
       Sample s;
       uint32_t rows = 0;
       while (r.next(s)) {

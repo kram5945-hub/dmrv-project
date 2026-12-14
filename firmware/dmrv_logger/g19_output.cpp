@@ -1,6 +1,5 @@
 #include "g19_output.h"
 #include "config.h"
-#include "esp_timer.h"
 
 // MCP4725 (за даташитом):
 //  - fast write, 2 байти: [0 0 PD1 PD0 D11..D8] [D7..D0] — лише регістр ЦАП;
@@ -19,7 +18,6 @@ bool s_active = false;
 bool s_eeprom_updated = false;
 volatile uint16_t s_mv = 0;
 volatile bool s_write_failed = false;
-int64_t s_first_write_us = 0;
 
 // Запит на зміну виходу: req_mv і req_test пишуться під s_mux, pending — прапорець.
 portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -45,9 +43,7 @@ bool fastWrite(uint16_t code) {
   s_wire->beginTransmission(s_addr);
   s_wire->write(static_cast<uint8_t>((PD_NORMAL << 4) | (code >> 8)));
   s_wire->write(static_cast<uint8_t>(code & 0xFF));
-  const bool ok = s_wire->endTransmission() == 0;
-  if (ok && !s_first_write_us) s_first_write_us = esp_timer_get_time();
-  return ok;
+  return s_wire->endTransmission() == 0;
 }
 
 void request(uint16_t mv, bool test) {
@@ -73,7 +69,6 @@ bool writeDacAndEeprom(uint16_t code) {
   s_wire->write(static_cast<uint8_t>(code >> 4));
   s_wire->write(static_cast<uint8_t>((code & 0x0F) << 4));
   if (s_wire->endTransmission() != 0) return false;
-  if (!s_first_write_us) s_first_write_us = esp_timer_get_time();   // регістр ЦАП оновлено одразу
   // Запис EEPROM триває до ~50 мс; чекаємо прапорець RDY (біт 7 першого байта).
   for (int i = 0; i < 20; ++i) {
     delay(5);
@@ -142,7 +137,6 @@ void service() {
 }
 
 bool lastWriteFailed() { return s_write_failed; }
-int64_t firstWriteUs() { return s_first_write_us; }
 
 bool active() { return s_active; }
 uint16_t lastMillivolts() { return s_mv; }
