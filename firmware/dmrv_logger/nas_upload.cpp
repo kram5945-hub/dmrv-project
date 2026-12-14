@@ -5,6 +5,8 @@
 #include "flash_store.h"
 #include "csv_export.h"
 #include <WiFi.h>
+#include <vector>
+#include <algorithm>
 #include <sys/time.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -73,6 +75,46 @@ public:
       return fail("NAS: не вдалося перейменувати файл");
     return true;
   }
+
+  // Імена файлів у поточній папці (NLST). Лише ті, що пройшли фільтр keep(name).
+  template <typename P>
+  bool list(std::vector<String>& out, P keep) {
+    IPAddress dip;
+    uint16_t dport = 0;
+    if (!pasv(dip, dport)) return false;
+    WiFiClient data;
+    if (!data.connect(dip, dport, NAS_IO_TIMEOUT_MS)) return fail("NAS: не вдалося відкрити канал даних");
+    const int c = cmd("NLST");
+    if (c != 150 && c != 125) { data.stop(); return fail("NAS: список файлів відхилено"); }
+    char line[96];
+    size_t n = 0;
+    bool overflow = false;
+    const uint32_t t0 = millis();
+    while (millis() - t0 < NAS_IO_TIMEOUT_MS) {
+      if (!data.available()) {
+        if (!data.connected()) break;
+        vTaskDelay(pdMS_TO_TICKS(5));
+        continue;
+      }
+      const char ch = static_cast<char>(data.read());
+      if (ch == '\r') continue;
+      if (ch != '\n') { if (n < sizeof(line) - 1) line[n++] = ch; continue; }
+      line[n] = 0;
+      n = 0;
+      const char* base = strrchr(line, '/');   // деякі сервери віддають шлях
+      base = base ? base + 1 : line;
+      if (!keep(base)) continue;
+      if (out.size() >= NAS_LIST_MAX) { overflow = true; continue; }
+      out.emplace_back(base);
+    }
+    data.stop();
+    const int done = reply();
+    if (done != 226 && done != 250) return fail("NAS: список файлів не завершено");
+    if (overflow) return fail("NAS: забагато файлів у папці");
+    return true;
+  }
+
+  bool remove(const char* name) { return cmd("DELE %s", name) == 250; }
 
   void close() {
     if (ctrl_.connected()) { send("QUIT"); reply(); }
@@ -194,6 +236,34 @@ private:
   }
 };
 
+// Наш лог: dmrv_*.csv (не тимчасовий .part, не чужі файли).
+bool isOurLog(const char* name) {
+  const size_t n = strlen(name);
+  return n > 9 && strncmp(name, "dmrv_", 5) == 0 && strcmp(name + n - 4, ".csv") == 0;
+}
+
+// Лишає на NAS не більше NAS_KEEP_FILES наших логів: видаляє найстаріші.
+// Імена з датою (dmrv_РРРР-ММ-ДД_...) сортуються за часом; dmrv_notime_* — після них.
+// Помилка тут не скасовує вже успішну відправку: лише рядок у Serial.
+void pruneOld(Ftp& ftp) {
+  if (NAS_KEEP_FILES == 0) return;
+  std::vector<String> names;
+  if (!ftp.list(names, isOurLog)) {
+    Serial.printf("# NAS: ліміт %u файлів не перевірено: %s\n", NAS_KEEP_FILES, ftp.err);
+    return;
+  }
+  if (names.size() <= NAS_KEEP_FILES) return;
+  std::sort(names.begin(), names.end(), [](const String& a, const String& b) { return strcmp(a.c_str(), b.c_str()) < 0; });
+  const size_t extra = names.size() - NAS_KEEP_FILES;
+  size_t removed = 0;
+  for (size_t i = 0; i < extra; i++) {
+    if (ftp.remove(names[i].c_str())) removed++;
+    else Serial.printf("# NAS: не вдалося видалити старий %s\n", names[i].c_str());
+  }
+  Serial.printf("# NAS: на NAS було %u логів, видалено %u найстаріших (ліміт %u)\n",
+                static_cast<unsigned>(names.size()), static_cast<unsigned>(removed), NAS_KEEP_FILES);
+}
+
 // Відправляє один закритий файл. true — NAS підтвердив отримання.
 bool uploadOne(uint16_t idx, const settings::Net& n, char* out_name, size_t name_len, char* err, size_t err_len) {
   flash::Reader r;
@@ -236,6 +306,7 @@ bool uploadOne(uint16_t idx, const settings::Net& n, char* out_name, size_t name
     });
   }
   if (!ok) strlcpy(err, ftp.err, err_len);
+  if (ok) pruneOld(ftp);
   ftp.close();
   r.close();
   if (ok) strlcpy(out_name, name, name_len);

@@ -176,6 +176,11 @@ constexpr char     NET_NTP1[]           = "pool.ntp.org";
 constexpr char     NET_NTP2[]           = "time.google.com";
 constexpr uint32_t NAS_RETRY_MS         = 60UL * 1000UL;   // після помилки — повтор через хвилину
 constexpr uint32_t NAS_IO_TIMEOUT_MS    = 15000;           // тайм-аут відповіді FTP
+// Скільки логів тримати на NAS (рішення власника 12.12.2026). Після кожної відправки
+// плата видаляє в папці NAS найстаріші файли dmrv_*.csv понад цю кількість.
+// Інші файли в папці не чіпаються. 0 — без обмеження.
+constexpr uint16_t NAS_KEEP_FILES       = 100;
+constexpr uint16_t NAS_LIST_MAX         = 600;             // межа списку з NAS (захист пам'яті)
 
 constexpr uint32_t TREND_STEP_MS = 100;
 constexpr uint16_t TREND_LEN     = 600;
