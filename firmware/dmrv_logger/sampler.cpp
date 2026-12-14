@@ -247,6 +247,26 @@ Stats stats() { return s_stats; }   // 32-бітні поля; можлива р
 void resetStats() { s_reset_stats = true; }
 bool bypassStale() { return s_bypass_stale; }
 
+bool engineRunning() {
+  Sample s;
+  return latest(s) && s.rpm_period_us != 0;
+}
+
+bool setBypass(bool on, const char** why) {
+  if (!g19::present()) { if (why) *why = "ЦАП MCP4725 не знайдено"; return false; }
+  if (!on && g19::bypassRequested() && engineRunning()) {
+    if (why) *why = "двигун працює: вихід упав би на стартове значення. Заглушіть двигун і вимкніть байпас";
+    return false;
+  }
+  g19::setBypass(on);
+  settings::Net n = settings::get();
+  if (n.bypass_on != on) {
+    n.bypass_on = on;
+    settings::set(n);
+  }
+  return true;
+}
+
 bool lastLambda(int16_t& raw, bool& err) {
   raw = s_lambda_raw;
   err = s_lambda_err;

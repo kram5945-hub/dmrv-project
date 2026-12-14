@@ -151,9 +151,10 @@ void handleCommand(char* line) {
   } else if (!strcmp(cmd, "bypass")) {
     if (!g19::present()) { Serial.println("# MCP4725 не знайдено"); return; }
     if (arg && (!strcmp(arg, "on") || !strcmp(arg, "off"))) {
-      g19::setBypass(!strcmp(arg, "on"));
-      Serial.printf("# байпас %s\n", g19::bypassRequested() ? "увімкнено: G19 = вхід ДМРВ, ДАД і лямбда не пишуться"
-                                                              : "вимкнено: вихід — стартове значення");
+      const char* why = nullptr;
+      if (!sampler::setBypass(!strcmp(arg, "on"), &why)) { Serial.printf("# байпас не змінено: %s\n", why); return; }
+      Serial.printf("# байпас %s (збережено)\n", g19::bypassRequested() ? "увімкнено: G19 = вхід ДМРВ, ДАД і лямбда не пишуться"
+                                                                         : "вимкнено: вихід — стартове значення");
     } else {
       Serial.printf("# байпас зараз %s; bypass on | bypass off\n", g19::bypassRequested() ? "увімкнено" : "вимкнено");
     }
@@ -325,6 +326,8 @@ void setup() {
   Wire.begin(static_cast<int>(PIN_I2C_SDA), static_cast<int>(PIN_I2C_SCL), I2C_CLOCK_HZ);
   Wire.setTimeOut(5);
   const bool dac_ok = g19::begin(Wire, settings::get().g19_start_mv);
+  // Байпас (заводська схема) зберігається: якщо був увімкнений — цикл одразу стартує в ньому.
+  if (dac_ok && settings::get().bypass_on) g19::setBypass(true);
   g_ads_ok = g_ads.begin(Wire, ADS1115_ADDR);
   rpm::begin(PIN_RPM, RPM_EDGE);
   const bool sampler_ok = sampler::begin(&g_ads);

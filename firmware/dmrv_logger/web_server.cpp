@@ -270,6 +270,10 @@ void handleRoot() {
       g_ads_ok_ref ? "ok" : "bad", g_ads_ok_ref ? "OK" : "немає",
       flash::mounted() ? "ok" : "bad", flash::mounted() ? "OK" : "помилка");
 
+  if (server.hasArg("bp"))
+    out.print("<div class=card style='margin-top:10px'><p class=bad style='margin:0'>Байпас не вимкнено: двигун "
+              "працює — вихід G19 упав би на стартове значення. Заглушіть двигун і повторіть.</p></div>");
+
   // Пам'ять для логів пошкоджена (порожня нова плата форматується сама при старті).
   if (!flash::mounted()) {
     out.print(
@@ -737,10 +741,11 @@ void handleG19Eeprom() {
   server.send(303);
 }
 
-// Програмний байпас: вмикає/вимикає цикл двигуна. Після перезавантаження — вимкнено.
+// Програмний байпас: вмикає/вимикає цикл двигуна; стан зберігається (NVS). Вимкнення на працюючому
+// двигуні заборонене.
 void handleBypass() {
-  g19::setBypass(server.arg("on") == "1");
-  server.sendHeader("Location", "/");
+  const bool ok = sampler::setBypass(server.arg("on") == "1");
+  server.sendHeader("Location", ok ? "/" : "/?bp=run");
   server.send(303);
 }
 

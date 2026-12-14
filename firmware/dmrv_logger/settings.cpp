@@ -51,6 +51,7 @@ void begin() {
     n.upload_on = p.getBool("upload_on", true);
     n.lambda_on = p.getBool("lambda_on", false);
     n.g19_start_mv = p.getUShort("g19_start", G19_SAFE_MV);
+    n.bypass_on = p.getBool("bypass_on", false);
     p.end();
   }
   if (n.g19_start_mv < G19_START_MIN_MV || n.g19_start_mv > G19_START_MAX_MV) n.g19_start_mv = G19_SAFE_MV;
@@ -88,6 +89,7 @@ void set(const Net& n) {
     p.putBool("upload_on", n.upload_on);
     p.putBool("lambda_on", n.lambda_on);
     p.putUShort("g19_start", n.g19_start_mv);
+    p.putBool("bypass_on", n.bypass_on);
     p.end();
   }
   lock();
