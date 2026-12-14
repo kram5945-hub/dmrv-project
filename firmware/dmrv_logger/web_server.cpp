@@ -64,6 +64,8 @@ void forEachProblem(F item) {
   }
   if (!g19::present()) item("warn", "ЦАП MCP4725 (вихід G19) не знайдено — тест виходу недоступний.");
   else if (g19::lastWriteFailed()) item("bad", "ЦАП MCP4725: останній запис на виході G19 не вдався (помилка I²C).");
+  else if (g19::bypassRequested() && sampler::bypassStale())
+    item("bad", "Байпас: вхід ДМРВ (A1) не читається — вихід G19 завмер на останньому значенні.");
   else if (g19::bypassRequested())
     item("warn", "Програмний байпас увімкнено: вихід G19 повторює вхід ДМРВ; ДАД і лямбда не пишуться в лог.");
   else if (!g19::eepromMatchesStart())

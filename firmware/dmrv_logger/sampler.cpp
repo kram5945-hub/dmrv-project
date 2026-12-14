@@ -25,6 +25,7 @@ volatile int16_t s_lambda_raw = 0;
 volatile bool s_lambda_err = false;
 volatile bool s_lambda_have = false;
 volatile bool s_reset_stats = false;
+volatile bool s_bypass_stale = false;   // у байпасі A1 давно не читається — вихід завмер
 
 // Програмний байпас: працює, доки g19::bypassRequested(). Див. G19_BYPASS_* у config.h.
 void bypassLoop() {
@@ -37,7 +38,6 @@ void bypassLoop() {
   int64_t last_log_us = 0;
   int16_t ref_raw = 0;
   bool have = false;
-  bool fallback = false;
   const float k = ADS_FSR_V / 32768.0f * REF_DIVIDER_RATIO * 1000.0f;   // код A1 → мВ на вході ДМРВ
 
   while (g19::bypassRequested()) {
@@ -51,8 +51,8 @@ void bypassLoop() {
     if (ok) {
       ref_raw = raw;
       have = true;
-      fallback = false;
       last_ok_us = now;
+      s_bypass_stale = false;
       const float mv = raw > 0 ? raw * k : 0.0f;
       g19::writeDirect(static_cast<uint16_t>(mv > 65535.0f ? 65535.0f : mv + 0.5f));
       if (last_write_us && now - last_write_us > s_stats.bypass_max_gap_us)
@@ -60,10 +60,11 @@ void bypassLoop() {
       last_write_us = now;
     } else {
       if (now - start_us >= 2000) s_stats.bypass_read_errors++;
-      // A1 не читається довше за межу — стартове значення (один раз).
-      if (!fallback && now - last_ok_us > static_cast<int64_t>(G19_BYPASS_HOLD_MS) * 1000) {
-        g19::writeDirect(g19::startMillivolts());
-        fallback = true;
+      // A1 не читається: вихід ЗАВМИРАЄ на останньому значенні (рішення власника 14.12.2026 —
+      // байпас — це робота за заводською схемою, падіння на стартове значення заглушило б двигун).
+      // Довше G19_BYPASS_STALE_MS — лише попередження у вебі й позначка в лозі.
+      if (now - last_ok_us > static_cast<int64_t>(G19_BYPASS_STALE_MS) * 1000) {
+        s_bypass_stale = true;
         have = false;
       }
     }
@@ -96,6 +97,7 @@ void bypassLoop() {
   // Вихід із байпасу: стартове значення; наступний readSingle() поверне АЦП в одиночний режим.
   g19::writeDirect(g19::startMillivolts());
   g19::setBypassActive(false);
+  s_bypass_stale = false;
 }
 
 void taskFn(void*) {
@@ -243,6 +245,7 @@ uint8_t mode() { return s_mode; }
 
 Stats stats() { return s_stats; }   // 32-бітні поля; можлива розбіжність між полями на 1 цикл — несуттєво
 void resetStats() { s_reset_stats = true; }
+bool bypassStale() { return s_bypass_stale; }
 
 bool lastLambda(int16_t& raw, bool& err) {
   raw = s_lambda_raw;
