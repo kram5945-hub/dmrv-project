@@ -36,7 +36,7 @@ with schemdraw.Drawing(show=False) as d:
     d.config(bgcolor='white', margin=1.5)
 
     d += elm.Label().at((-16, 40)).label(
-        'ДМРВ — повна схема підключення, v2.4 (за схемою v0.23)', fontsize=16.1, halign='left')
+        'ДМРВ — повна схема підключення, v2.6 (за схемою v0.25)', fontsize=16.1, halign='left')
 
     # ---------- Живлення ----------
     conn(d, (0, 36.5), 'X1:3  маса датчиків ЕБУ')
@@ -188,6 +188,22 @@ with schemdraw.Drawing(show=False) as d:
         'Дроти нагрівача зонда (зазвичай два білі) не підключаються. Лінія λ перетинає лінію RPM без з\'єднання.',
         halign='left', **F_NOTE)
 
+    # ---------- microSD (навісний монтаж, v0.25) ----------
+    bx0, bx1, by0, by1 = 60.0, 64.0, -12.0, -4.0
+    for (xa, ya), (xb, yb) in (((bx0, by0), (bx1, by0)), ((bx1, by0), (bx1, by1)), ((bx1, by1), (bx0, by1)), ((bx0, by1), (bx0, by0))):
+        d += elm.Line().at((xa, ya)).to((xb, yb))
+    d += elm.Label().at(((bx0 + bx1) / 2, by0 - 0.4)).label('A4  міні-модуль microSD (SPI)\nнавісний монтаж', fontsize=13.8, valign='top')
+    for k, (pin, lab) in enumerate((('VCC', '+5V — A1 «VIN», отвір C35'), ('GND', 'GND — A1 «GND», отвір D25'),
+                                    ('CS', 'A1 «D4», отвір G25'), ('SCK', 'A1 «D18», отвір K25'),
+                                    ('MOSI', 'A1 «D23», отвір Q25'), ('MISO', 'A1 «D19», отвір L25'))):
+        yy = by1 - 0.9 - k * 1.25
+        d += elm.Label().at((bx0 + 0.3, yy)).label(pin, loc='right', fontsize=12, halign='left')
+        d += elm.Line().at((bx0, yy)).left().length(1.4).linestyle('--')
+        d += elm.Label().at(d.here).label(lab, loc='left', fontsize=11, color='#0040c0')
+    d += elm.Label().at((44.0, -15.2)).label(
+        'A4 паяти дротами до ніжок гнізда A1 з боку доріжок (бік з написами); розводку v7.2 не змінювати.\n'
+        'VCC — від +5V (VIN): стабілізатор 3,3 В є на модулі. CS — GPIO4 (D4). Порядок виводів звірити з написами модуля.', halign='left', **F_NOTE)
+
     # ---------- Вихід G19 ----------
     d += elm.Line().at(mcp.OUT).right().length(0.8)
     d += elm.Resistor().right().label('R8\n1 кОм*')
@@ -211,6 +227,6 @@ with schemdraw.Drawing(show=False) as d:
     conn(d, la.end, 'X1:6  → вхід G19 ЕБУ', side='right')
 
     for ext in ('svg', 'pdf'):
-        d.save(f'/home/claude/out/DMRV wiring v2.4 print.{ext}')
-    d.save('/home/claude/out/DMRV wiring v2.4 print.png', dpi=110)
+        d.save(f'/home/claude/out/DMRV wiring v2.6 print.{ext}')
+    d.save('/home/claude/out/DMRV wiring v2.6 print.png', dpi=110)
 print('ok')

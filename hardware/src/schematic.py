@@ -70,16 +70,20 @@ with schemdraw.Drawing(show=False) as d:
 
     # ===== 2. ESP32 =====
     ex, ey = 31, -1.0
-    header(d, (ex - 6, 2.6), '2. Контролер')
+    header(d, (ex - 6, 3.9), '2. Контролер')
     a1 = elm.Ic(pins=[elm.IcPin(name='VIN', side='left', slot='3/3'),
                       elm.IcPin(name='3V3', side='left', slot='2/3'),
                       elm.IcPin(name='GND', side='left', slot='1/3'),
-                      elm.IcPin(name='D21 (SDA)', side='right', slot='3/3'),
-                      elm.IcPin(name='D22 (SCL)', side='right', slot='2/3'),
-                      elm.IcPin(name='D34 (RPM)', side='right', slot='1/3')],
-                size=(5.6, 4.4)).anchor('center').at((ex, ey))
+                      elm.IcPin(name='D21 (SDA)', side='right', slot='7/7'),
+                      elm.IcPin(name='D22 (SCL)', side='right', slot='6/7'),
+                      elm.IcPin(name='D34 (RPM)', side='right', slot='5/7'),
+                      elm.IcPin(name='D18 (SCK)', side='right', slot='4/7'),
+                      elm.IcPin(name='D19 (MISO)', side='right', slot='3/7'),
+                      elm.IcPin(name='D23 (MOSI)', side='right', slot='2/7'),
+                      elm.IcPin(name='D4 (SD CS)', side='right', slot='1/7')],
+                size=(5.6, 6.4)).anchor('center').at((ex, ey))
     d += a1
-    ic_title(d, a1, 4.4, 'A1  ESP32 DevKit V1, 30 виводів (ESP-WROOM-32)')
+    ic_title(d, a1, 6.4, 'A1  ESP32 DevKit V1, 30 виводів (ESP-WROOM-32)')
     d += elm.Line().at(a1['VIN']).left().length(0.8)
     net(d, d.here, '+5V', 'left')
     d += elm.Line().at(a1['3V3']).left().length(0.8)
@@ -87,7 +91,8 @@ with schemdraw.Drawing(show=False) as d:
     d += elm.Line().at(a1['GND']).left().length(0.8)
     gnd(d, d.here)
     for pin, n in [('D21 (SDA)', 'SDA'), ('D22 (SCL)', 'SCL'),
-                   ('D34 (RPM)', 'RPM')]:
+                   ('D34 (RPM)', 'RPM'), ('D18 (SCK)', 'SD_SCK'), ('D19 (MISO)', 'SD_MISO'),
+                   ('D23 (MOSI)', 'SD_MOSI'), ('D4 (SD CS)', 'SD_CS')]:
         d += elm.Line().at(a1[pin]).right().length(0.8)
         net(d, d.here, n)
 
@@ -238,6 +243,33 @@ with schemdraw.Drawing(show=False) as d:
          'R9 обмежує струм у вхід ADS1115 при замиканні на +12 В нагрівача (≤ 1,2 мА).\n'
          'Дроти нагрівача зонда (зазвичай два білі) до схеми не підключаються.')
 
+    # ===== 9. microSD (навісний монтаж) =====
+    sx, sy = 31, -53
+    header(d, (sx - 6, sy + 4.4), '9. Модуль microSD — логи (навісний монтаж, SPI)')
+    a4 = elm.Ic(pins=[elm.IcPin(name='VCC', side='left', slot='2/2'),
+                      elm.IcPin(name='GND', side='left', slot='1/2'),
+                      elm.IcPin(name='CS', side='right', slot='4/4'),
+                      elm.IcPin(name='SCK', side='right', slot='3/4'),
+                      elm.IcPin(name='MOSI', side='right', slot='2/4'),
+                      elm.IcPin(name='MISO', side='right', slot='1/4')],
+                size=(4.0, 4.0)).anchor('center').at((sx, sy))
+    d += a4
+    ic_title(d, a4, 4.0, 'A4  міні-модуль microSD SPI (стабілізатор 3,3 В на модулі)')
+    d += elm.Line().at(a4.VCC).left().length(0.8)
+    net(d, d.here, '+5V (A1 «VIN»)', 'left')
+    d += elm.Line().at(a4.GND).left().length(0.8)
+    gnd(d, d.here)
+    for pin, n in [('CS', 'SD_CS → A1 «D4»'), ('SCK', 'SD_SCK → A1 «D18»'),
+                   ('MOSI', 'SD_MOSI → A1 «D23»'), ('MISO', 'SD_MISO → A1 «D19»')]:
+        d += elm.Line().at(a4[pin]).right().length(0.8)
+        net(d, d.here, n)
+    note(d, (sx - 6, sy - 3.2),
+         'Навісний монтаж дротами до ніжок гнізд A1 з боку доріжок; розводка v7.2 не змінюється.\n'
+         'Живлення VCC — +5V (вивід VIN ESP32): стабілізатор U1 модуля дає картці 3,3 В; пікові струми запису\n'
+         '(до 100–200 мА) не навантажують стабілізатор ESP32. Перетворювача рівнів на модулі немає — сигнали 3,3 В\n'
+         'від ESP32 ідуть на картку напряму. CS — GPIO4 (GPIO5 не використовується — рішення власника 14.12.2026).\n'
+         'Порядок виводів (зазвичай GND, VCC, MISO, MOSI, SCK, CS) звірити з написами на екземплярі.')
+
     # ===== Примітки =====
     d += elm.Label().at((25, -35.5)).label(
         'Примітки\n'
@@ -254,12 +286,12 @@ with schemdraw.Drawing(show=False) as d:
         '4. D21 = GPIO21 (SDA), D22 = GPIO22 (SCL), D34 = GPIO34 (RPM) — збігаються з config.h прошивки.\n    +5V — на вивід VIN. DAC ESP32 (GPIO25) не використовується.\n'
         '5. G42 до схеми не підключається; його штатна проводка не змінюється. JP2 замінено тумблером SA1.\n'
         '6. U1 — регульований модуль: ДО підключення плати виставити підстроювальним резистором 5,0 В на виході\n    (без навантаження, від 12 В) і перевірити мультиметром.\n'
-        '7. Другий GND MCP4725 не підключається (з\'єднаний на самому модулі). A3 і ALRT ADS1115 не підключаються.\n'
+        '7. Другий GND MCP4725 не підключається (з\'єднаний на самому модулі). A3 і ALRT ADS1115 не підключаються.\n    A4 microSD — навісний монтаж поверх плати v7.2, SPI: D18 SCK, D19 MISO, D23 MOSI, D4 CS; VCC від +5V (VIN).\n'
         '8. Датчик MAP — Delphi 16137039 (AS4954 виключено з проєкту 10.12.2026). Розпіновка підтверджена:\n    A — маса, B — сигнал, C — +5 В. Не плутати C і B — датчик виходить з ладу.\n'
         '9. Схема попередня. Входи RPM і MAP перевірено на авто 11.12.2026; решта на стенді й на авто не перевірена.',
         halign='left', fontsize=10)
 
     for ext in ('svg', 'pdf'):
-        d.save(f'/home/claude/out/DMRV schema v0.23.{ext}')
-    d.save('/home/claude/out/DMRV schema v0.23.png', dpi=110)
+        d.save(f'/home/claude/out/DMRV schema v0.25.{ext}')
+    d.save('/home/claude/out/DMRV schema v0.25.png', dpi=110)
 print('ok')
