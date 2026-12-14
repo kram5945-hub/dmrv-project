@@ -569,6 +569,15 @@ void handleSettings() {
     if (ns.last_err[0]) out.printf("<div class=warn style='margin-top:8px'>%s</div>", ns.last_err);
     if (n.upload_on && home_net::connected())
       out.print("<a class='btn sec full' href=/nas/now>Відправити зараз</a>");
+    // Очищення логів на NAS (запит власника 14.12.2026): лише наші dmrv_*.csv у папці з налаштувань.
+    if (nas::clearPending())
+      out.print("<div class=muted style='margin-top:8px'>Очищення NAS виконується… оновіть сторінку.</div>");
+    else if (ns.clear_result[0])
+      out.printf("<div class=muted style='margin-top:8px'>%s</div>", ns.clear_result);
+    if (settings::ftpConfigured())
+      out.print("<form method=post action=/nas/clear style='margin:0' "
+                "onsubmit=\"return confirm('Видалити ВСІ логи dmrv_*.csv на NAS? Відновити їх буде неможливо.')\">"
+                "<input class='btn danger full' type=submit value='Видалити всі логи на NAS'></form>");
     out.print("</div>");
   }
 
@@ -750,6 +759,12 @@ void handleG19Eeprom() {
 void handleBypass() {
   const bool ok = sampler::setBypass(server.arg("on") == "1");
   server.sendHeader("Location", ok ? "/" : "/?bp=run");
+  server.send(303);
+}
+
+void handleNasClear() {
+  nas::requestClear();
+  server.sendHeader("Location", "/settings");
   server.send(303);
 }
 
@@ -992,6 +1007,7 @@ void startAp() {
     server.on("/settings", HTTP_GET, handleSettings);
     server.on("/settings", HTTP_POST, handleSettingsSave);
     server.on("/nas/now", handleNasNow);
+    server.on("/nas/clear", HTTP_POST, handleNasClear);
     server.on("/g19/eeprom", HTTP_POST, handleG19Eeprom);
     server.on("/bypass", HTTP_POST, handleBypass);
     g_routes = true;

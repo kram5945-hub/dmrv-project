@@ -15,10 +15,15 @@ struct Status {
   uint32_t last_ok_uptime; // millis() останньої успішної відправки
   uint32_t sent_count;     // відправлено з моменту ввімкнення
   uint16_t sending_index;  // номер файлу, що відправляється (0 — нічого)
+  char clear_result[96];   // результат останнього очищення NAS ("" — не було)
 };
 
 void begin();              // запускає задачу відправки
 Status status();
 void requestNow();         // скинути паузу після помилки й спробувати одразу
+// Видалити на NAS усі логи dmrv_*.csv у папці з налаштувань (інші файли не чіпаються).
+// Виконує задача відправки, щойно є домашня мережа; результат — Status::clear_result.
+void requestClear();
+bool clearPending();
 
 }  // namespace nas

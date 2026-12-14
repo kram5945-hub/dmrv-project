@@ -18,6 +18,7 @@ SemaphoreHandle_t g_mtx = nullptr;
 Status g_st{};
 volatile uint32_t g_next_try_ms = 0;
 volatile bool g_retry_wait = false;
+volatile bool g_clear_req = false;
 
 void setState(const char* s) {
   xSemaphoreTake(g_mtx, portMAX_DELAY);
@@ -264,6 +265,34 @@ void pruneOld(Ftp& ftp) {
                 static_cast<unsigned>(names.size()), static_cast<unsigned>(removed), NAS_KEEP_FILES);
 }
 
+// Видаляє на NAS усі наші логи (dmrv_*.csv). Повертає текст результату в res.
+void clearAll(const settings::Net& n, char* res, size_t len) {
+  Ftp ftp;
+  if (!ftp.open(n)) {
+    snprintf(res, len, "Не очищено: %s", ftp.err);
+    ftp.close();
+    return;
+  }
+  std::vector<String> names;
+  if (!ftp.list(names, isOurLog)) {
+    snprintf(res, len, "Не очищено: %s", ftp.err);
+    ftp.close();
+    return;
+  }
+  size_t removed = 0;
+  for (const String& name : names) {
+    if (ftp.remove(name.c_str())) removed++;
+    vTaskDelay(1);
+  }
+  ftp.close();
+  if (removed == names.size())
+    snprintf(res, len, "Видалено логів на NAS: %u", static_cast<unsigned>(removed));
+  else
+    snprintf(res, len, "Видалено %u з %u (решту NAS не дозволив)", static_cast<unsigned>(removed),
+             static_cast<unsigned>(names.size()));
+  Serial.printf("# NAS: очищення — %s\n", res);
+}
+
 // Відправляє один закритий файл. true — NAS підтвердив отримання.
 bool uploadOne(uint16_t idx, const settings::Net& n, char* out_name, size_t name_len, char* err, size_t err_len) {
   flash::Reader r;
@@ -317,6 +346,18 @@ void taskFn(void*) {
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(2000));
     const settings::Net n = settings::get();
+    // Очищення NAS на запит власника — незалежно від того, чи ввімкнена відправка.
+    if (g_clear_req) {
+      char res[96];
+      if (!settings::ftpConfigured()) strlcpy(res, "Не очищено: NAS не налаштовано", sizeof(res));
+      else if (!home_net::connected()) strlcpy(res, "Не очищено: немає домашньої мережі", sizeof(res));
+      else clearAll(n, res, sizeof(res));
+      xSemaphoreTake(g_mtx, portMAX_DELAY);
+      strlcpy(g_st.clear_result, res, sizeof(g_st.clear_result));
+      xSemaphoreGive(g_mtx);
+      g_clear_req = false;
+      continue;
+    }
     if (!n.upload_on) { setState("вимкнено в налаштуваннях"); continue; }
     if (!settings::ftpConfigured()) { setState("NAS не налаштовано"); continue; }
     if (!home_net::connected()) { setState("немає домашньої мережі"); continue; }
@@ -385,5 +426,12 @@ Status status() {
 void requestNow() {
   g_retry_wait = false;
 }
+
+void requestClear() {
+  g_clear_req = true;
+  g_retry_wait = false;
+}
+
+bool clearPending() { return g_clear_req; }
 
 }  // namespace nas
