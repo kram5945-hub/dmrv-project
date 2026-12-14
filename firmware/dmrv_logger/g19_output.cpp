@@ -168,7 +168,19 @@ bool toSafe() {
   return true;
 }
 
+namespace {
+uint32_t s_last_refresh_ms = 0;
+}
+
 void service() {
+  // Періодичне оновлення регістра ЦАП тим самим значенням (лише fast write, EEPROM не чіпаємо).
+  if (s_addr && !s_pending && !s_ee_req && !s_bypass_active) {
+    const uint32_t now = millis();
+    if (now - s_last_refresh_ms >= G19_REFRESH_MS) {
+      s_last_refresh_ms = now;
+      s_write_failed = !fastWrite(mvToCode(s_mv));
+    }
+  }
   if (s_ee_req && s_addr) {
     // Явна дія власника: стартове значення в EEPROM (і в регістр ЦАП — вихід стає стартовим).
     const uint16_t code = mvToCode(s_start_mv);
