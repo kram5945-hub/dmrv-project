@@ -41,7 +41,10 @@ ESPN.update({f'R{i+1}': n for i, n in enumerate(J3)})
 LABEL = {'R1': 'R1 47к', 'R2': 'R2 100к', 'R3': 'R3 47к', 'R4': 'R4 100к', 'R5': 'R5 20к', 'R6': 'R6 4,7к',
          'R7': 'R7 47к', 'R8': 'R8 1к', 'R9': 'R9 10к', 'R10': 'R10 10к', 'VD1': 'VD1 1N5819'}
 PADN = {k: v[0] for k, v in PADS.items()}
-PADS_SHORT = {'P12': '+12 В', 'PGE': 'МАСА ЕБУ', 'PM5': 'MAP C +5', 'PMS': 'MAP B сиг.', 'PMG': 'MAP A GND',
+# кольори дротів джгута до авто (власник, 15.12.2026)
+WIRE_COL = {'P12': ('#e00000', 'червоний'), 'PGE': ('#111111', 'чорний'), 'PRP': ('#00a000', 'зелений'),
+            'PLS': ('#ffffff', 'білий'), 'PDM': ('#f0d000', 'жовтий'), 'PEC': ('#1060ff', 'синій')}
+PADS_SHORT = {'P12': '+12 В (кл. 15)', 'PGE': 'МАСА ЕБУ', 'PM5': 'MAP C +5', 'PMS': 'MAP B сиг.', 'PMG': 'MAP A GND',
               'PDM': 'ДМРВ', 'PEC': 'ЕБУ G19', 'PRP': 'RPM',
               'PLS': 'λ сигнал', 'PLG': 'λ маса дв.'}
 
@@ -175,7 +178,13 @@ def board(ax, mirror, top):
             if kind == 'PAD':
                 ax.add_patch(Circle((X(p[0]), p[1]), 0.36, fc='#ffe9a8', ec='black', lw=1.8, zorder=8))
                 lx = -1.9 if not mirror else NC + 0.9
-                ax.text(lx, p[1], f'{PADS_SHORT[ref]}  ({hole(p)})', ha='right' if not mirror else 'left', va='center', fontsize=8,
+                if ref in WIRE_COL:
+                    import matplotlib.patheffects as pe
+                    xe = -0.75 if not mirror else NC - 0.25
+                    ax.plot([X(p[0]), xe], [p[1], p[1]], color=WIRE_COL[ref][0], lw=5, solid_capstyle='round', zorder=7.5,
+                            path_effects=[pe.Stroke(linewidth=6.6, foreground='black'), pe.Normal()])
+                cname = f' — {WIRE_COL[ref][1]}' if ref in WIRE_COL else ''
+                ax.text(lx, p[1], f'{PADS_SHORT[ref]}  ({hole(p)}){cname}', ha='right' if not mirror else 'left', va='center', fontsize=8,
                         weight='bold', zorder=9, bbox=dict(fc='#ffe9a8' if ref != 'PLS' else '#ffd0f0', ec='black' if ref != 'PLS' else '#c00080', lw=0.6 if ref != 'PLS' else 1.6, pad=0.8))
                 continue
             ax.add_patch(Rectangle((X(p[0]) - 0.28, p[1] - 0.28), 0.56, 0.56, fc='black' if on else 'white',
@@ -241,7 +250,7 @@ def reorient(ax, top):
     for j in range(NC):
         ax.text(-1.3, j, COLN[j], ha='center', va='center', fontsize=7, weight='bold')
     ax.set_xlim(-2.2, NR + 0.2)
-    ax.set_ylim(NC + 0.4, -8.2)
+    ax.set_ylim(NC + 0.4, -10.2)
 
 
 def place_usb_top():

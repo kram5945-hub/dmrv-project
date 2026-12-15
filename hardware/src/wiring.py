@@ -36,14 +36,14 @@ with schemdraw.Drawing(show=False) as d:
     d.config(bgcolor='white', margin=1.5)
 
     d += elm.Label().at((-16, 40)).label(
-        'ДМРВ — повна схема підключення, v2.6 (за схемою v0.25)', fontsize=16.1, halign='left')
+        'ДМРВ — повна схема підключення, v2.7 (за схемою v0.25)', fontsize=16.1, halign='left')
 
     # ---------- Живлення ----------
-    conn(d, (0, 36.5), 'X1:3  маса датчиків ЕБУ')
+    conn(d, (0, 36.5), 'X1:3  маса датчиків ЕБУ — ЧОРНИЙ')
     d += elm.Line().at((0, 36.5)).right().length(1.2)
     gnd(d, d.here)
 
-    conn(d, (0, 32), 'X1:1  +12 В (окреме живлення)')
+    conn(d, (0, 32), 'X1:1  +12 В, клема 15 — ЧЕРВОНИЙ')
     d += elm.Fuse().at((0, 32)).right().label('F1\n0,5 А')
     d += elm.Line().right().length(1.0)
     u1 = elm.Ic(pins=[elm.IcPin(name='VIN', side='left'),
@@ -138,7 +138,7 @@ with schemdraw.Drawing(show=False) as d:
     d += elm.Wire('|-').at(l1.end).to(ads.A0)
 
     # ---------- Навчальний ДМРВ ----------
-    conn(d, (0, 7.0), 'X1:5  вихід безконтактного ДМРВ\n(провід ДМРВ→ЕБУ розрізано: від ДМРВ)')
+    conn(d, (0, 7.0), 'X1:5  вихід безконтактного ДМРВ — ЖОВТИЙ\n(провід ДМРВ→ЕБУ розрізано: від ДМРВ)')
     d += elm.Line().at((0, 7.0)).right().length(1.3)
     d += elm.Dot()
     dm = d.here
@@ -156,7 +156,7 @@ with schemdraw.Drawing(show=False) as d:
 
     # ---------- RPM ----------
     yr = -4.0
-    conn(d, (0, yr), 'X1:4  сигнал ЕБУ → комутатор\n(відвід, ≤15 В)')
+    conn(d, (0, yr), 'X1:4  сигнал ЕБУ → комутатор — ЗЕЛЕНИЙ\n(відвід, ≤15 В)')
     d += elm.Line().at((0, yr)).right().length(2.6)
     d += elm.Resistor().right().label('R5\n20 кОм*')
     d += elm.Line().right().length(2.4)
@@ -175,7 +175,7 @@ with schemdraw.Drawing(show=False) as d:
     d += elm.Wire('-|').at(k).to(esp.D34)
 
     # ---------- Лямбда-зонд (диференційний вхід A2 − A3) ----------
-    for yl, cname, rn, pin in ((-9.0, 'X1:7  сигнал лямбда-зонда\n(відвід, провід не розрізати)', 'R9', ads.A2),):
+    for yl, cname, rn, pin in ((-9.0, 'X1:7  сигнал лямбда-зонда — БІЛИЙ\n(відвід, провід не розрізати)', 'R9', ads.A2),):
         conn(d, (0, yl), cname)
         d += elm.Line().at((0, yl)).right().length(2.6)
         rr = elm.Resistor().right().label(f'{rn}\n10 кОм')
@@ -224,9 +224,9 @@ with schemdraw.Drawing(show=False) as d:
     d += elm.Label().at((X - 0.7, lb.end[1] + 0.25)).label('ДМРВ (X1:5)', fontsize=11.5, color='#0b4f9c', valign='bottom', halign='right')
     la = elm.Line().at(cc).right().length(1.2)
     d += la
-    conn(d, la.end, 'X1:6  → вхід G19 ЕБУ', side='right')
+    conn(d, la.end, 'X1:6  → вхід G19 ЕБУ — СИНІЙ', side='right')
 
     for ext in ('svg', 'pdf'):
-        d.save(f'/home/claude/out/DMRV wiring v2.6 print.{ext}')
-    d.save('/home/claude/out/DMRV wiring v2.6 print.png', dpi=110)
+        d.save(f'/home/claude/out/DMRV wiring v2.7 print.{ext}')
+    d.save('/home/claude/out/DMRV wiring v2.7 print.png', dpi=110)
 print('ok')
