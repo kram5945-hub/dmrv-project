@@ -398,10 +398,14 @@ if(v===null||v===undefined||x<l){pen=false;return;}
 if(pen&&p[0]-pt>3*step)pen=false;
 const y=Y(v/1000);if(pen)X2.lineTo(x,y);else X2.moveTo(x,y);pen=true;pt=p[0];});
 X2.stroke();}
-function poll(){fetch('/trend?since='+last).then(r=>r.json()).then(d=>{
+// Один запит за раз: інакше два одночасні запити з тим самим since додавали ті самі точки двічі
+// (лінія «поверталась назад у часі»). Додатково відкидаємо точки, не новіші за останню.
+let busy=false;
+function poll(){if(busy)return;busy=true;fetch('/trend?since='+last).then(r=>r.json()).then(d=>{
 step=d.step;W=d.win;if(d.now<last){P=[];last=0;}
-if(d.p.length){P=P.concat(d.p);last=P[P.length-1][0];}
-while(P.length&&P[0][0]<last-W)P.shift();draw();}).catch(()=>{});}
+const np=d.p.filter(p=>p[0]>last);
+if(np.length){P=P.concat(np);last=P[P.length-1][0];}
+while(P.length&&P[0][0]<last-W)P.shift();draw();}).catch(()=>{}).finally(()=>{busy=false;});}
 // Опитування лише коли розкритий хоча б один із двох спойлерів — без зайвого трафіку Wi-Fi.
 const D=document.getElementById('sp-chart'),D2=document.getElementById('sp-lambda');
 const on=()=>D.open||(D2&&D2.open);
