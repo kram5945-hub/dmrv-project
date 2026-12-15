@@ -11,8 +11,9 @@ namespace engine {
 enum State : uint8_t { UNKNOWN = 0, COLD = 1, WARM = 2 };
 
 // Викликає цикл двигуна щоцикл. rpm — 0, якщо імпульсів немає.
+// map_v — напруга ДАД або від'ємне число, якщо не вимірювали (байпас) — тоді ХХ лише за обертами.
 // lambda_v — напруга лямбди в цьому циклі або від'ємне число, якщо її не вимірювали.
-void update(float rpm, float lambda_v, uint32_t now_ms);
+void update(float rpm, float map_v, float lambda_v, uint32_t now_ms);
 State state();
 const char* name(State s);   // «невідомо» / «холодний» / «прогрітий»
 

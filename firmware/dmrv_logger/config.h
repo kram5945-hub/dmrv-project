@@ -76,7 +76,9 @@ constexpr uint16_t G19_START_MAX_MV = 1500;
 // Сирий період імпульсів пишеться в дані завжди, тож RPM можна перерахувати пізніше.
 constexpr float    RPM_PULSES_PER_REV   = 2.0f;
 constexpr int      RPM_EDGE             = RISING;   // НЕ ВИМІРЯНО: фронт уточнити за осцилограмою
-constexpr uint8_t  RPM_AVG_INTERVALS    = 4;        // усереднення по N останніх інтервалах (1..15)
+// Усереднення по N останніх інтервалах (1..15). 8 (було 4) — щоб медіана для виправлення
+// пропущених/зайвих імпульсів була надійною; при ХХ 1200 об/хв вікно ≈0,2 с.
+constexpr uint8_t  RPM_AVG_INTERVALS    = 8;
 constexpr uint32_t RPM_TIMEOUT_US       = 300000;   // без імпульсів довше => сигналу немає
 constexpr uint32_t RPM_MIN_PULSE_GAP_US = 1000;     // ближчі імпульси вважаються завадою
 
@@ -111,14 +113,18 @@ constexpr uint16_t LAMBDA_POLL_MS       = 100;      // пропозиція: 10 
 constexpr float    LAMBDA_RICH_V        = 0.45f;    // пропозиція: вище — «багата», нижче — «бідна»
 
 // Стан двигуна без датчика температури («Завдання прошивки», п. 2; engine_state.cpp).
-// Усі числа — пропозиції з тесту на авто 11.12.2026 (KME: холодний ХХ ≈906–909 об/хв,
-// прогрітий ≈833–847); уточнити за логами.
+// Усі числа — пропозиції. Джерела: 11.12.2026 (KME, прогрітий ХХ ≈833–847 об/хв) і лог з авто
+// 15.12.2026 (холодний пуск узимку: ХХ ≈1450, за 8 хв ≈1100; ДАД на ХХ 1,65–2,0 В). Уточнити за логами.
 constexpr float    ENGINE_IDLE_MIN_RPM   = 600.0f;    // ХХ — оберти в цих межах
-constexpr float    ENGINE_IDLE_MAX_RPM   = 1100.0f;
+constexpr float    ENGINE_IDLE_MAX_RPM   = 1700.0f;   // було 1100: холодний ХХ узимку ≈1450
+// І ДАД у межах ХХ (дросель закритий): на холодному ХХ 2,0–2,6 В, прогрітому 1,65–2,0 В;
+// на газі вище, на скиданні газу (гальмування двигуном) 0,5–0,7 В — це не ХХ.
+constexpr float    ENGINE_IDLE_MAP_MIN_V = 1.2f;
+constexpr float    ENGINE_IDLE_MAP_MAX_V = 2.8f;
 constexpr uint32_t ENGINE_IDLE_TAU_MS    = 5000;      // згладжування обертів ХХ
 constexpr uint32_t ENGINE_IDLE_MIN_MS    = 10000;     // менше спостереження на ХХ — стан «невідомо»
-constexpr float    ENGINE_COLD_IDLE_RPM  = 880.0f;    // згладжені оберти ХХ від цього — «холодний»
-constexpr float    ENGINE_WARM_IDLE_RPM  = 860.0f;    // не вище цього ENGINE_WARM_STABLE_MS поспіль — «прогрітий»
+constexpr float    ENGINE_COLD_IDLE_RPM  = 950.0f;    // згладжені оберти ХХ від цього — «холодний»
+constexpr float    ENGINE_WARM_IDLE_RPM  = 880.0f;    // не вище цього ENGINE_WARM_STABLE_MS поспіль — «прогрітий»
 constexpr uint32_t ENGINE_WARM_STABLE_MS = 60000;
 // Лямбда (якщо підключено): перетини ENGINE_LAMBDA_LOW_V/HIGH_V (гістерезис навколо порогу).
 // ENGINE_LAMBDA_WARM_SWITCHES перетинів за ENGINE_LAMBDA_WINDOW_MS — «прогрітий».

@@ -52,18 +52,35 @@ Snapshot read() {
   const uint32_t last = s_last;
   s.total_pulses = s_total;
   s.rejected_pulses = s_rejected;
-  uint32_t oldest = 0;
   uint8_t intervals = 0;
+  uint32_t stamps[RING];
   if (filled >= 2) {
     intervals = (filled - 1 < RPM_AVG_INTERVALS) ? filled - 1 : RPM_AVG_INTERVALS;
     const uint8_t newest_idx = (head + RING - 1) % RING;
-    oldest = s_ring[(newest_idx + RING - intervals) % RING];
+    for (uint8_t k = 0; k <= intervals; k++) stamps[k] = s_ring[(newest_idx + RING - intervals + k) % RING];
   }
   portEXIT_CRITICAL(&s_mux);
 
   if (intervals == 0) return s;
   if (now - last > RPM_TIMEOUT_US) return s;   // імпульсів давно не було
-  s.avg_period_us = (last - oldest) / intervals;
+
+  // Пропущені й зайві імпульси (лог з авто 15.12.2026: на рівному ХХ період 1,25–1,67× і 0,65–0,9×
+  // від медіани). Загальний час вікна T точний, неточна лише кількість інтервалів у ньому.
+  // Тому кількість рахуємо як round(T / медіана інтервалів): пропущений імпульс (інтервал ≈2×)
+  // і зайвий (два коротких) не зсувають середній період, поки більшість інтервалів справжні.
+  uint32_t iv[RING];
+  for (uint8_t k = 0; k < intervals; k++) iv[k] = stamps[k + 1] - stamps[k];
+  for (uint8_t a = 1; a < intervals; a++) {   // сортування вставками, до 15 елементів
+    const uint32_t v = iv[a];
+    int8_t b = a - 1;
+    while (b >= 0 && iv[b] > v) { iv[b + 1] = iv[b]; b--; }
+    iv[b + 1] = v;
+  }
+  const uint32_t med = iv[intervals / 2];
+  const uint32_t span = stamps[intervals] - stamps[0];
+  uint32_t n = med ? (span + med / 2) / med : intervals;
+  if (n < 1) n = 1;
+  s.avg_period_us = span / n;
   return s;
 }
 

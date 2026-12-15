@@ -333,20 +333,29 @@ void handleRoot() {
   out.printf("<details class=sp id=sp-chart><summary>Графік · останні %lu с</summary>"
              "<div class=card><div id=tl></div><canvas id=tc></canvas>"
              "<p class=muted style='margin:8px 0 0'>Ліва шкала — вольти (вхід ДМРВ, ДАД, вихід G19), права — оберти. "
-             "Вихід G19 — задане значення ЦАП, не виміряне. Точка кожні %lu мс.</p></div></details>",
+             "Вихід G19 — задане значення ЦАП, не виміряне. Точка кожні %lu мс; лінії згладжено (медіана 0,5 с), логи — без згладжування.</p></div></details>",
              static_cast<unsigned long>(TREND_LEN * TREND_STEP_MS / 1000),
              static_cast<unsigned long>(TREND_STEP_MS));
   // Окремий спойлер графіка лямбди — лише коли зонд підключено.
   if (settings::lambdaOn())
     out.printf("<details class=sp id=sp-lambda><summary>Лямбда-зонд · останні %lu с</summary>"
                "<div class=card><canvas id=tc2 style='width:100%%;height:160px;display:block'></canvas>"
-               "<p class=muted style='margin:8px 0 0'>Шкала 0–1 В. Пунктир — поріг багата/бідна. "
+               "<p class=muted style='margin:8px 0 0'>Шкала 0–1 В, згладжено (медіана 0,5 с). Пунктир — поріг багата/бідна. "
                "Прогрітий зонд на ХХ перемикається приблизно раз на секунду; холодний — майже стоїть.</p>"
                "</div></details>",
                static_cast<unsigned long>(TREND_LEN * TREND_STEP_MS / 1000));
   out.printf("<script>const LAMBDA_TH=%.3f;</script>", LAMBDA_RICH_V);
   out.print(R"JS(<script>(()=>{
 const C=document.getElementById('tc'),X=C.getContext('2d'),L=document.getElementById('tl');
+// Згладжування лише для показу (рішення власника 15.12.2026): ковзна медіана по SM точках
+// (SM×100 мс) — прибирає поодинокі викиди й тремтіння; логи на платі не змінюються.
+const SM=5;
+function smooth(k){const o=new Array(P.length);let w=[];
+for(let i=0;i<P.length;i++){const v=P[i][k];
+if(v===null||v===undefined||(i&&P[i][0]-P[i-1][0]>3*step)){w=[];}
+if(v===null||v===undefined){o[i]=null;continue;}
+w.push(v);if(w.length>SM)w.shift();const q=w.slice().sort((a,b)=>a-b);o[i]=q[q.length>>1];}
+return o;}
 const S=[{k:1,n:'Оберти',c:'#3b82f6',r:1},{k:3,n:'Вхід ДМРВ',c:'#f59e0b'},
 {k:4,n:'Вихід G19',c:'#22c55e',d:1},{k:2,n:'ДАД (MAP)',c:'#a855f7'}];
 let P=[],last=0,step=100,W=60000;
@@ -361,15 +370,15 @@ const cs=getComputedStyle(document.documentElement);
 const mu=cs.getPropertyValue('--muted').trim()||'#888',ln=cs.getPropertyValue('--line').trim()||'#333';
 const l=34,r=44,t=8,b=20,pw=w-l-r,ph=h-t-b;if(pw<10)return;
 const now=P.length?P[P.length-1][0]:0;
-let rmax=1000;P.forEach(p=>{if(p[1]>rmax)rmax=p[1];});rmax=Math.ceil(rmax/1000)*1000;
+let rmax=1000;smooth(1).forEach(v=>{if(v>rmax)rmax=v;});rmax=Math.ceil(rmax/1000)*1000;
 const vmax=5;X.font='11px system-ui,sans-serif';X.lineWidth=1;X.setLineDash([]);
 for(let v=0;v<=vmax;v++){const y=t+ph-v/vmax*ph;X.strokeStyle=ln;X.beginPath();X.moveTo(l,y);X.lineTo(l+pw,y);X.stroke();
 X.fillStyle=mu;X.textAlign='right';X.fillText(v+' В',l-4,y+4);X.textAlign='left';X.fillText(Math.round(rmax*v/vmax),l+pw+4,y+4);}
 X.textAlign='center';const ws=W/1000;
 for(let s=0;s<=ws;s+=ws/6){const x=l+pw-s/ws*pw;X.fillText(s?'−'+Math.round(s)+' с':'0',x,h-4);}
 S.forEach(s=>{if(s.off)return;X.strokeStyle=s.c;X.lineWidth=1.6;X.setLineDash(s.d?[5,3]:[]);X.beginPath();
-let pen=false,pt=0;
-P.forEach(p=>{const v=p[s.k],x=l+pw-(now-p[0])/W*pw;
+let pen=false,pt=0;const A=s.k===4?null:smooth(s.k);
+P.forEach((p,i)=>{const v=A?A[i]:p[s.k],x=l+pw-(now-p[0])/W*pw;
 if(v===null||x<l){pen=false;return;}
 if(pen&&p[0]-pt>3*step)pen=false;
 const y=s.r?t+ph-Math.min(v,rmax)/rmax*ph:t+ph-Math.min(v/1000,vmax)/vmax*ph;
@@ -392,8 +401,8 @@ X2.textAlign='center';const ws=W/1000;
 for(let s=0;s<=ws;s+=ws/6){const x=l+pw-s/ws*pw;X2.fillText(s?'−'+Math.round(s)+' с':'0',x,h-4);}
 X2.strokeStyle=mu;X2.setLineDash([4,4]);X2.beginPath();X2.moveTo(l,Y(TH));X2.lineTo(l+pw,Y(TH));X2.stroke();
 X2.setLineDash([]);X2.fillStyle=mu;X2.textAlign='left';X2.fillText('багата',l+pw+4,Y(TH)-4);X2.fillText('бідна',l+pw+4,Y(TH)+12);
-X2.strokeStyle='#14b8a6';X2.lineWidth=1.6;X2.beginPath();let pen=false,pt=0;
-P.forEach(p=>{const v=p[5],x=l+pw-(now-p[0])/W*pw;
+X2.strokeStyle='#14b8a6';X2.lineWidth=1.6;X2.beginPath();let pen=false,pt=0;const L=smooth(5);
+P.forEach((p,i)=>{const v=L[i],x=l+pw-(now-p[0])/W*pw;
 if(v===null||v===undefined||x<l){pen=false;return;}
 if(pen&&p[0]-pt>3*step)pen=false;
 const y=Y(v/1000);if(pen)X2.lineTo(x,y);else X2.moveTo(x,y);pen=true;pt=p[0];});

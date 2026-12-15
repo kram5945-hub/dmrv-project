@@ -26,11 +26,14 @@ bool lambdaSwitching(uint32_t now) {
 
 }  // namespace
 
-void update(float rpm, float lambda_v, uint32_t now) {
+void update(float rpm, float map_v, float lambda_v, uint32_t now) {
   const uint32_t dt = s_last_ms ? now - s_last_ms : 0;
   s_last_ms = now;
 
-  const bool idle = rpm >= ENGINE_IDLE_MIN_RPM && rpm <= ENGINE_IDLE_MAX_RPM;
+  // ХХ: оберти в межах і (якщо ДАД виміряно) розрідження у впускному — дросель закритий.
+  // Без ДАД перегазовка на 1500 об/хв виглядала б як ХХ холодного двигуна.
+  const bool idle = rpm >= ENGINE_IDLE_MIN_RPM && rpm <= ENGINE_IDLE_MAX_RPM &&
+                    (map_v < 0 || (map_v >= ENGINE_IDLE_MAP_MIN_V && map_v <= ENGINE_IDLE_MAP_MAX_V));
   if (idle) {
     // Згладжування з постійною часу ENGINE_IDLE_TAU_MS; перший замір — як є.
     if (s_idle_ms == 0) s_idle_rpm = rpm;
@@ -39,10 +42,14 @@ void update(float rpm, float lambda_v, uint32_t now) {
   } else {
     s_idle_ms = 0;
     s_low_ms = 0;
+    s_lam_side = 0;   // перетини рахуємо лише всередині одного відрізка ХХ
   }
 
-  // Лямбда: рахуємо перетини, лише коли двигун працює.
-  if (lambda_v >= 0 && rpm > 0) {
+  // Лямбда: рахуємо перетини лише на ХХ. На перегазовках зонд теж стрибає багата↔бідна
+  // (збагачення на газі, відсічка на скиданні) — на холодному двигуні це давало хибний «прогрітий»
+  // (лог з авто 15.12.2026).
+  // І лише після ENGINE_IDLE_MIN_MS на ХХ — перехідні процеси після скидання газу не рахуються.
+  if (lambda_v >= 0 && idle && s_idle_ms >= ENGINE_IDLE_MIN_MS) {
     int8_t side = s_lam_side;
     if (lambda_v > ENGINE_LAMBDA_HIGH_V) side = 1;
     else if (lambda_v < ENGINE_LAMBDA_LOW_V) side = -1;

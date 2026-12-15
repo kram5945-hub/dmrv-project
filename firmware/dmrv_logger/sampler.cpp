@@ -91,7 +91,7 @@ void bypassLoop() {
       s.rpm_period_us = r.avg_period_us;
       if (!r.avg_period_us) s.flags |= FLAG_RPM_NO_SIGNAL;
       const float rpm_now = r.avg_period_us ? rpm::periodToRpm(r.avg_period_us, RPM_PULSES_PER_REV) : 0.0f;
-      engine::update(rpm_now, -1.0f, static_cast<uint32_t>(now / 1000));
+      engine::update(rpm_now, -1.0f, -1.0f, static_cast<uint32_t>(now / 1000));
       s.flags = static_cast<uint8_t>((s.flags & ~FLAG_ENGINE_MASK) | (engine::state() << FLAG_ENGINE_SHIFT));
       portENTER_CRITICAL(&s_mux);
       s_latest = s;
@@ -187,7 +187,8 @@ void taskFn(void*) {
     {
       const float rpm_now = r.avg_period_us ? rpm::periodToRpm(r.avg_period_us, RPM_PULSES_PER_REV) : 0.0f;
       const float lam_v = (s.lambda_adc != LAMBDA_NONE) ? s.lambda_adc * (ADS_FSR_LAMBDA_V / 32768.0f) : -1.0f;
-      engine::update(rpm_now, lam_v, static_cast<uint32_t>(t_map / 1000));
+      const float map_v = (s.flags & FLAG_MAP_ADC_ERR) ? -1.0f : s.map_adc * (ADS_FSR_V / 32768.0f) * MAP_DIVIDER_RATIO;
+      engine::update(rpm_now, map_v, lam_v, static_cast<uint32_t>(t_map / 1000));
       s.flags = static_cast<uint8_t>((s.flags & ~FLAG_ENGINE_MASK) | (engine::state() << FLAG_ENGINE_SHIFT));
     }
 
