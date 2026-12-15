@@ -36,7 +36,7 @@ with schemdraw.Drawing(show=False) as d:
     d.config(bgcolor='white', margin=1.5)
 
     d += elm.Label().at((-16, 40)).label(
-        'ДМРВ — повна схема підключення, v2.7 (за схемою v0.25)', fontsize=16.1, halign='left')
+        'ДМРВ — повна схема підключення, v2.8 (за схемою v0.25)', fontsize=16.1, halign='left')
 
     # ---------- Живлення ----------
     conn(d, (0, 36.5), 'X1:3  маса датчиків ЕБУ — ЧОРНИЙ')
@@ -119,14 +119,14 @@ with schemdraw.Drawing(show=False) as d:
         gnd(d, p)
 
     # ---------- Датчик MAP ----------
-    conn(d, (0, 18.4), 'X2:C  +5 В датчика MAP (Delphi 16137039)')
+    conn(d, (0, 18.4), 'X2:C  +5 В датчика MAP (Delphi 16137039) — ФІОЛЕТОВИЙ')
     d += elm.Line().at((0, 18.4)).tox(2.0)
     d += elm.Line().toy(Y5)
     d += elm.Dot()
-    conn(d, (0, 17.2), 'X2:A  маса датчика MAP')
+    conn(d, (0, 17.2), 'X2:A  маса датчика MAP — КОРИЧНЕВИЙ')
     d += elm.Line().at((0, 17.2)).tox(1.0)
     gnd(d, d.here)
-    conn(d, (0, 16.0), 'X2:B  сигнал датчика MAP')
+    conn(d, (0, 16.0), 'X2:B  сигнал датчика MAP — ПОМАРАНЧЕВИЙ')
     d += elm.Line().at((0, 16.0)).right().length(2.6)
     d += elm.Resistor().right().label('R1\n47 кОм*')
     d += elm.Dot()
@@ -227,6 +227,6 @@ with schemdraw.Drawing(show=False) as d:
     conn(d, la.end, 'X1:6  → вхід G19 ЕБУ — СИНІЙ', side='right')
 
     for ext in ('svg', 'pdf'):
-        d.save(f'/home/claude/out/DMRV wiring v2.7 print.{ext}')
-    d.save('/home/claude/out/DMRV wiring v2.7 print.png', dpi=110)
+        d.save(f'/home/claude/out/DMRV wiring v2.8 print.{ext}')
+    d.save('/home/claude/out/DMRV wiring v2.8 print.png', dpi=110)
 print('ok')
