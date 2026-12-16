@@ -18,6 +18,7 @@ import argparse
 import json
 import os
 import queue
+import re
 import sys
 import threading
 import time
@@ -34,7 +35,7 @@ except ImportError:  # програма працює і без pyserial: лиш�
     serial = None
 
 APP_NAME = "Digifant MAP Studio"
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.2.0"
 BAUD = 921600              # SERIAL_BAUD у firmware/dmrv_logger/config.h
 WIFI_POLL_S = 0.1          # як PC_INTERVAL_MS у прошивці
 MAP_POLL_S = 2.0           # карта з плати — не частіше
@@ -121,8 +122,26 @@ class Link(threading.Thread):
         BUS.emit("live", d)
 
 
+S_LINE = re.compile(rb"@S ([^\n@]*)\n")   # рядок швидкого потоку пишеться одним викликом — цілий
+
+
 class SerialLink(Link):
+    """Кабель. Спершу просимо «pc fast on» (PR #84: кожен запис циклу, ~200/с, рядки @S + шкали @H).
+    Стара прошивка прийме це як «pc on» і шле @L 10/с — тоді працюємо з @L."""
     kind = "serial"
+
+    def __init__(self, target: str):
+        super().__init__(target)
+        self.h: dict | None = None      # @H — шкали для перерахунку @S
+        self.stream = ""                # "fast" | "live"
+        self.batch: list = []
+        self.last_flush = 0.0
+        self.t_hi = 0                   # старші біти t_us (32-бітний лічильник плати)
+        self.t_prev = None
+        self.seq_prev = None
+        self.lost = 0
+        self.lam_v = None
+        self.lam_at = -1e18
 
     def loop(self):
         if serial is None:
@@ -138,7 +157,7 @@ class SerialLink(Link):
         s.open()
         try:
             s.reset_input_buffer()
-            s.write(b"\npc info\npc on\n")
+            s.write(b"\npc info\n")
             buf = b""
             got_info = False
             t_open = last_rx = asked = time.monotonic()
@@ -148,31 +167,47 @@ class SerialLink(Link):
                 now = time.monotonic()
                 if not got_info and now - asked > 2.0:
                     asked = now
-                    s.write(b"pc info\npc on\n")
+                    s.write(b"pc info\n")
+                if got_info and not self.stream and now - asked > 2.0:
+                    # Немає ні @H, ні @L: прошивка без «pc fast» — просимо звичайний потік 10/с.
+                    asked = now
+                    s.write(b"pc on\n")
                 if got_info and self.maps_wanted and now >= next_map:
                     want = sorted(self.maps_wanted)
                     m = want[map_rr % len(want)]
                     map_rr += 1
                     next_map = now + MAP_POLL_S / len(want)
                     s.write(f"pc map {m}\n".encode())
-                chunk = s.read(8192)
+                chunk = s.read(16384)
                 if chunk:
                     last_rx = now
                     buf += chunk
+                    # Рядки @S можуть вклинитися посеред довгого @M (інша задача плати) — виймаємо їх першими.
+                    if b"@S " in buf:
+                        for m in S_LINE.finditer(buf):
+                            self.fast_row(m.group(1))
+                        buf = S_LINE.sub(b"", buf)
                     while b"\n" in buf:
                         raw, buf = buf.split(b"\n", 1)
-                        got_info |= self.line(raw.decode("utf-8", "replace").strip())
+                        if got_info is False and raw.startswith(b"@I "):
+                            got_info = self.line(raw.decode("utf-8", "replace").strip())
+                            if got_info:
+                                s.write(b"pc fast on\n")
+                                asked = now
+                        else:
+                            got_info |= self.line(raw.decode("utf-8", "replace").strip())
                     if len(buf) > 65536:
                         buf = b""
                         self.errors += 1
                 elif now - last_rx > SILENCE_S + (3.0 if not got_info else 0.0):
                     raise RuntimeError("плата мовчить по кабелю (стара прошивка без команди «pc»?)"
                                        if not got_info else "понад 3 с без даних по кабелю")
+                self.flush()
                 if now - t_open > 8 and not got_info:
                     raise RuntimeError("плата не відповідає на «pc info» — потрібна прошивка з pc_link")
         finally:
             try:
-                s.write(b"pc off\n")
+                s.write(b"pc fast off\npc off\n")
                 s.flush()
             except Exception:  # noqa: BLE001
                 pass
@@ -184,7 +219,15 @@ class SerialLink(Link):
         tag, _, body = line.partition(" ")
         try:
             if tag == "@L":
+                if self.stream != "live":
+                    self.stream = "live"
+                    state("online", link=self.kind, target=self.target, stream="live")
                 self.got_live(json.loads(body))
+            elif tag == "@H":
+                self.h = json.loads(body)
+                self.stream = "fast"
+                state("online", link=self.kind, target=self.target, stream="fast",
+                      period_ms=self.h.get("period_ms"))
             elif tag == "@M":
                 BUS.emit("map", json.loads(body))
             elif tag == "@I":
@@ -196,6 +239,61 @@ class SerialLink(Link):
         except ValueError:
             self.errors += 1
         return False
+
+    def fast_row(self, raw: bytes):
+        """@S seq,t_us,rpm_period_us,map_adc,ref_adc,lambda_adc,flags,mode,g19_mv → кадр як у /pc/live."""
+        h = self.h
+        if not h:
+            return
+        try:
+            f = raw.decode("ascii").split(",")
+            if len(f) != 9:
+                raise ValueError
+            seq, t_us, per = int(f[0]), int(f[1]), int(f[2])
+            fl, mode, g19 = int(f[6]), int(f[7]), int(f[8])
+            map_adc = int(f[3]) if f[3] else None
+            ref_adc = int(f[4])
+            lam_adc = int(f[5]) if f[5] else None
+        except ValueError:
+            self.errors += 1
+            return
+        if self.seq_prev is not None and seq > self.seq_prev + 1:
+            self.lost += seq - self.seq_prev - 1
+        self.seq_prev = seq
+        if self.t_prev is not None and t_us < self.t_prev and self.t_prev - t_us > 1 << 31:
+            self.t_hi += 1 << 32
+        self.t_prev = t_us
+        t_ms = (self.t_hi + t_us) / 1000.0
+        k = h["ads_fsr_v"] / 32768.0
+        byp = map_adc is None
+        map_v = None if byp or fl & 1 else map_adc * k * h["map_div"]
+        maf_v = None if fl & 2 else ref_adc * k * h["ref_div"]
+        if lam_adc is not None and not fl & 32:
+            self.lam_v = lam_adc * h["lam_fsr_v"] / 32768.0
+            self.lam_at = t_ms
+        lam_fresh = t_ms - self.lam_at < max(2000, 3 * h.get("lam_poll_ms", 100))
+        run = not fl & 4
+        rpm = 60e6 / (per * h["ppr"]) if run and per and h["ppr"] > 0 else 0.0
+        kpa = h["kpa_est"][0] + h["kpa_est"][1] * map_v if map_v is not None else None
+        r3 = lambda v: None if v is None else round(v, 4)  # noqa: E731
+        self.batch.append({
+            "t": round(t_ms, 3), "seq": seq, "rpm": round(rpm), "hz": round(1e6 / per, 2) if run and per else 0,
+            "map": r3(map_v), "kpa": None if kpa is None else round(kpa, 2), "maf": r3(maf_v),
+            "g19": g19 / 1000.0, "lam": r3(self.lam_v) if lam_fresh else None,
+            "g19m": 3 if byp else 1, "eng": (fl & 0xC0) >> 6, "run": run, "byp": byp,
+            "lamon": lam_fresh, "log": None, "file": None, "fl": fl, "mode": mode,
+        })
+        self.frames += 1
+
+    def flush(self):
+        now = time.monotonic()
+        if self.batch and (now - self.last_flush > 0.05 or len(self.batch) > 400):
+            pc = round(time.time() * 1000)
+            for d in self.batch:
+                d["_pc"] = pc
+            BUS.emit("frames", self.batch)
+            self.batch = []
+            self.last_flush = now
 
 
 class WifiLink(Link):
@@ -329,7 +427,9 @@ class Handler(BaseHTTPRequestHandler):
                                    "serial": serial is not None})
         if u.path == "/api/stats":
             link = LINK
-            return self.send_json({"frames": link.frames if link else 0, "errors": link.errors if link else 0})
+            return self.send_json({"frames": link.frames if link else 0, "errors": link.errors if link else 0,
+                                   "lost": getattr(link, "lost", 0) if link else 0,
+                                   "stream": getattr(link, "stream", "wifi") if link else ""})
         if u.path == "/api/stream":
             return self.stream()
         self.send_json({"error": "not found"}, 404)

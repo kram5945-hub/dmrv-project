@@ -290,6 +290,7 @@ dialog .dfoot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;bo
     <span>Лог плати</span><b id="kLog">—</b>
     <span>Робоча карта</span><b id="kCrc">—</b>
     <span>Кадрів / помилок</span><b id="kFrames">—</b>
+    <span>Втрачено записів</span><b id="kLost">—</b>
    </div>
   </div>
   <div class="card">
@@ -369,6 +370,7 @@ function openStream(){
  es.addEventListener('state',e=>{link=JSON.parse(e.data);onLinkState();});
  es.addEventListener('info',e=>{const d=JSON.parse(e.data);if(Array.isArray(d.rpm)&&d.rpm.length===16&&Array.isArray(d.vanko)&&d.vanko.length===256)info=d;else toast('Плата надіслала неочікувану довідку /pc/info.',true);refreshAll();});
  es.addEventListener('live',e=>{if(demo)return;onLive(JSON.parse(e.data));});
+ es.addEventListener('frames',e=>{if(demo)return;for(const f of JSON.parse(e.data))onLive(f);});
  es.addEventListener('map',e=>{if(demo)return;const d=JSON.parse(e.data);if(Array.isArray(d.c)&&d.c.length===256){boardMaps[d.m]=d;if(tab==='map')drawMap();}});
  es.onerror=()=>{if(link.status==='online'){link={status:'offline',error:'Програма втратила зв’язок зі своїм сервером. Перезапустіть її.'};onLinkState();}};
 }
@@ -387,7 +389,7 @@ function onLive(d){
  const prev=history.at(-1);
  if(prev&&(d.t<prev.t||d.t-prev.t>65000))history=[];
  history.push(d);
- while(history.length&&d.t-history[0].t>125000)history.shift();
+ if(history.length>4096&&d.t-history[0].t>125000){let k=0;while(k<history.length&&d.t-history[k].t>125000)k++;history.splice(0,k);}
  if(recording)recordFrame(d);
 }
 setInterval(()=>{fps=fpsCount;fpsCount=0;},1000);
@@ -448,7 +450,8 @@ function frameText(f){
 function drawLive(){
  if(tab!=='monitor')return;
  const buf=paused?frozen:history;const end=buf.at(-1)?.t??0,t0=-span*1000;
- const rows=[];for(let i=buf.length-1;i>=0;i--){const at=buf[i].t-end;if(at<t0)break;rows.push({f:buf[i],at,i});}rows.reverse();
+ let rows=[];for(let i=buf.length-1;i>=0;i--){const at=buf[i].t-end;if(at<t0)break;rows.push({f:buf[i],at,i});}rows.reverse();
+ if(rows.length>3000){const k=Math.ceil(rows.length/3000);rows=rows.filter((r,j)=>j%k===0||j===rows.length-1);}
  const lab=ms=>ms>=-1?'0 с':'−'+Math.round(-ms/1000)+' с';
  const hit=drawScope($('chart'),rows,t0,0,chans,{label:lab,hover:hoverX,gap:450});
  const showLam=(live?.lamon||demo)&&!lamChan.off;$('lamBox').hidden=!showLam;
@@ -482,12 +485,12 @@ function renderLive(){
 }
 function renderAside(f){
  const on=link.status==='online';
- txt('kLink',demo?'демо':on?(link.link==='serial'?'кабель · ':'Wi-Fi · ')+link.target:link.status==='connecting'?'під’єднання…':'немає');
+ txt('kLink',demo?'демо':on?(link.link==='serial'?(link.stream==='fast'?'кабель · кожен запис':'кабель · 10 за с'):'Wi-Fi · 10 за с'):link.status==='connecting'?'під’єднання…':'немає');
  txt('kFw',info._default?'—':info.fw);txt('boardName',info._default?'—':info.name);txt('fwLine',info._default?(demo?'демо':'прошивка —'):'прошивка '+info.fw);
  txt('kEng',f?(f.run?'працює':'стоїть')+' · '+(engNames[f.eng]??'—'):'—');
  txt('kG19',f?(g19Names[f.g19m]??'—')+(f.g19!=null?' · '+fmt(f.g19)+' В':''):'—');
  txt('kByp',f?(f.byp?'увімкнено':'вимкнено'):'—');txt('kLam',f?(f.lamon?'підключено':'вимкнено'):'—');
- txt('kLog',f?(f.log?'пише, файл #'+f.file:'не пише'):'—');txt('kCrc',info._default?'—':info.work_crc==='00000000'?'порожня':info.work_crc);
+ txt('kLog',!f||f.log==null?'—':f.log?'пише, файл #'+f.file:'не пише');txt('kCrc',info._default?'—':info.work_crc==='00000000'?'порожня':info.work_crc);
  const flags=[];
  if(f){
   const fl=f.fl|0;
@@ -495,7 +498,7 @@ function renderAside(f){
   flags.push(fl&2?['err','ДМРВ: АЦП не відповів']:['ok','ДМРВ читається']);
   flags.push(fl&4?['off','Немає імпульсів RPM (двигун стоїть)']:['ok','Імпульси RPM є']);
   if(f.lamon)flags.push(fl&32?['err','Лямбда: АЦП не відповів']:['ok','Лямбда читається']);
-  flags.push(f.g19m===0?['err','MCP4725 не знайдено']:['ok','ЦАП відповідає']);
+  if(f.log!=null||demo)flags.push(f.g19m===0?['err','MCP4725 не знайдено']:['ok','ЦАП відповідає']);
   if(fl&8)flags.push(['warn','Запізнення циклу']);if(fl&16)flags.push(['warn','Частину записів відкинуто (черга)']);
  }
  const box=$('flags');box.replaceChildren();
@@ -506,12 +509,13 @@ function renderAside(f){
  if(f){const fl=f.fl|0;if(fl&1)warn.push('ДАД не читається (АЦП).');if(fl&2)warn.push('ДМРВ не читається (АЦП).');if(f.lamon&&fl&32)warn.push('Лямбда не читається (АЦП).');if(f.g19m===0)warn.push('MCP4725 не знайдено — вихід G19 не формується.');if(fl&16)soft.push('Частину записів на платі відкинуто.');}
  if(on&&!demo&&lastLiveAt&&performance.now()-lastLiveAt>1500)soft.push('Кадри з плати затримуються.');
  const n=$('notice');n.hidden=!warn.length&&!soft.length;n.className=warn.length?'':'warn';n.textContent=[...warn,...soft].join('  ');
- txt('kFrames',demo||link.status!=='online'?'—':(statFrames|0)+' / '+(statErrors|0));
+ txt('kFrames',demo||link.status!=='online'?'—':(statFrames|0).toLocaleString('uk-UA')+' / '+(statErrors|0));
+ txt('kLost',link.stream!=='fast'||link.status!=='online'||demo?'—':String(statLost));
  txt('kRec',fint(recSession?recSession.frames.length:0));txt('kSess',recSession?'#'+recSession.id:'—');
  txt('kCells',recSession?String(cellCount(recSession)):'—');
 }
-let statFrames=0,statErrors=0;
-setInterval(async()=>{if(link.status!=='online'||demo)return;try{const r=await fetch('/api/stats');const j=await r.json();statFrames=j.frames;statErrors=j.errors;}catch{}},2000);
+let statFrames=0,statErrors=0,statLost=0;
+setInterval(async()=>{if(link.status!=='online'||demo)return;try{const r=await fetch('/api/stats');const j=await r.json();statFrames=j.frames;statErrors=j.errors;statLost=j.lost||0;}catch{}},2000);
 
 $('plotBox').addEventListener('pointermove',e=>{const b=$('chart').getBoundingClientRect();hoverX=clamp((e.clientX-b.left-46)/(b.width-58),0,1);drawLive();});
 $('plotBox').addEventListener('pointerleave',()=>{hoverX=null;drawLive();});
@@ -661,12 +665,12 @@ function parseGridCsv(text){
 }
 
 /* ---------- Журнал: запис і сесії ---------- */
-const MAX_FRAMES=300000;
+const MAX_FRAMES=600000;   // ≈50 хв при 200 кадрах/с
 function newSession(label,src,file=''){const s={id:++sessionId,label,src,file,frames:[],crc:info.work_crc,cache:null};sessions.push(s);return s;}
 function recordFrame(d){
  if(!recSession){recSession=newSession(demo?'Демо':'Плата','rec');refreshSessions();}
  const prev=recSession.frames.at(-1);
- const f={t:d.t,pc:d._pc??Date.now(),rpm:d.rpm,hz:d.hz??null,map:d.map,kpa:d.kpa??kpaOf(d.map),maf:d.maf,g19:d.g19,lam:d.lamon?d.lam:null,g19m:d.g19m,eng:d.eng,run:!!d.run,byp:!!d.byp,fl:d.fl|0,mode:d.mode|0,lamon:!!d.lamon};
+ const f={t:d.t,seq:d.seq,pc:d._pc??Date.now(),rpm:d.rpm,hz:d.hz??null,map:d.map,kpa:d.kpa??kpaOf(d.map),maf:d.maf,g19:d.g19,lam:d.lamon?d.lam:null,g19m:d.g19m,eng:d.eng,run:!!d.run,byp:!!d.byp,fl:d.fl|0,mode:d.mode|0,lamon:!!d.lamon};
  f.el=prev?prev.el+Math.max(0,f.t-prev.t>60000||f.t<prev.t?100:f.t-prev.t):0;
  recSession.frames.push(f);recSession.cache=null;
  if(totalFrames()>=MAX_FRAMES){recording=false;toast('Досягнуто '+MAX_FRAMES.toLocaleString('uk-UA')+' кадрів. Експортуйте й очистіть журнал.',true);refreshAll();}
@@ -793,24 +797,20 @@ for(const [boxId,cvId] of [['logBox','logChart'],['logLamBox','logLam']]){
 $('logToAn').onclick=()=>{$('anSession').value=$('logSession').value;showTab('analysis');};
 
 /* ---------- Аналіз ---------- */
-let anMetric='mean',anEng='all',anStable=true,anLamOk=false,anSel=null;
+let anDrawn=0,anMetric='mean',anEng='all',anStable=true,anLamOk=false,anSel=null;
 const curAnSession=()=>sessions.find(s=>String(s.id)===$('anSession').value);
 function analyse(s){
  const key=[anEng,anStable,anLamOk,s.frames.length,info.map_v.join()].join('|');
  if(s.cache&&s.cache.key===key)return s.cache;
  const cells=new Map(),a=s.frames;let used=0;
  // «Сталий режим»: ДАД у вікні ±0,5 с змінився менше ніж на 0,15 В (як MAP16_STABLE_V у прошивці).
- let lo=0,hi=0;const win=500;
+ const stable=anStable?stableMask(a,500,0.15):null;
  for(let i=0;i<a.length;i++){
   const f=a[i];
   if(!f.run||f.rpm<300||f.map==null||f.maf==null||f.byp||(f.fl&3))continue;
   if(anEng!=='all'&&String(f.eng)!==anEng)continue;
   if(anLamOk&&(f.lam==null||f.lam<0.1||f.lam>0.9))continue;
-  if(anStable){
-   while(lo<i&&a[i].el-a[lo].el>win)lo++;if(hi<i)hi=i;while(hi+1<a.length&&a[hi+1].el-a[i].el<=win)hi++;
-   let mn=Infinity,mx=-Infinity;for(let k=lo;k<=hi;k++){const v=a[k].map;if(v==null){mn=-Infinity;break;}if(v<mn)mn=v;if(v>mx)mx=v;}
-   if(!(mx-mn<0.15))continue;
-  }
+  if(anStable&&!stable[i])continue;
   const r=nearest(info.map_v,f.map),c=nearest(info.rpm,f.rpm),k=r*16+c;
   let p=cells.get(k);if(!p){p={r,c,n:0,sum:0,min:Infinity,max:-Infinity,rich:0,lamN:0};cells.set(k,p);}
   const mv=f.maf*1000;p.n++;p.sum+=mv;p.min=Math.min(p.min,mv);p.max=Math.max(p.max,mv);
@@ -818,6 +818,17 @@ function analyse(s){
   used++;
  }
  s.cache={key,cells,used};return s.cache;
+}
+// Для кожного кадру: розмах ДАД у вікні ±win мс < lim. Ковзні мінімум і максимум — O(n), щоб і 200 кадрів/с рахувались швидко.
+function stableMask(a,win,lim){
+ const n=a.length,out=new Uint8Array(n),mn=[],mx=[];let hi=0,lo=0,bad=0;const isBad=f=>f.map==null;
+ for(let i=0;i<n;i++){
+  while(hi<n&&a[hi].el-a[i].el<=win){const v=a[hi].map;if(isBad(a[hi]))bad++;else{while(mn.length&&a[mn.at(-1)].map>=v)mn.pop();mn.push(hi);while(mx.length&&a[mx.at(-1)].map<=v)mx.pop();mx.push(hi);}hi++;}
+  while(a[i].el-a[lo].el>win){if(isBad(a[lo]))bad--;lo++;}
+  while(mn.length&&mn[0]<lo)mn.shift();while(mx.length&&mx[0]<lo)mx.shift();
+  out[i]=!bad&&mn.length&&a[mx[0]].map-a[mn[0]].map<lim?1:0;
+ }
+ return out;
 }
 function cellCount(s){return analyse(s).cells.size;}
 function drawAnalysis(){
@@ -955,8 +966,8 @@ function refreshAll(){
  ll.textContent=demo?'Демо · змодельовані сигнали · запис на плату неможливий':on?(link.link==='serial'?'Кабель ':'Wi-Fi ')+link.target+' · '+(info._default?'':info.name+' '+info.fw+' · ')+'лише читання':busy?'Під’єднання до '+link.target+'…':'Плата від’єднана · дані не надходять';
  renderLive();drawMap();drawLog();drawAnalysis();
 }
-setInterval(()=>{if(tab==='monitor')renderLive();else if(tab==='map')drawMap();else if(tab==='analysis'&&recording)drawAnalysis();else if(tab==='log'&&recording)drawLog();},100);
-setInterval(()=>{if(recording)renderAside(paused?frozen.at(-1):live);},1000);
+setInterval(()=>{if(tab==='monitor')renderLive();else if(tab==='map')drawMap();else if(tab==='analysis'&&recording&&performance.now()-anDrawn>1000){anDrawn=performance.now();drawAnalysis();}else if(tab==='log'&&recording)drawLog();},100);
+setInterval(()=>{if(recording){renderAside(paused?frozen.at(-1):live);refreshSessions();}},1000);
 window.addEventListener('keydown',e=>{if(e.key===' '&&e.target===document.body){e.preventDefault();$('pause').click();}});
 
 $('help').onclick=()=>ask('Digifant MAP Studio','Програма для ПК до плати Digifant MAP (ДАД + оберти → сигнал G19 для Digifant). Лише читання: нічого на платі не змінює.\n\nПід’єднання: «Кабель» — USB від ESP32 (на Mac порт /dev/cu.usbserial… або /dev/cu.wchusbserial…), «Wi-Fi» — мережа DigiMAP і адреса 192.168.4.1, удома — digimap.local. Потрібна прошивка з модулем pc_link.\n\nМонітор — наживо: оберти, ДАД, рідний ДМРВ, вихід G19, лямбда; графіки за 10 с – 2 хв, наведіть курсор на графік. Пробіл — пауза.\n\nКарта — карти плати (прогріта, холодна, робоча) і чернетка на ПК, яку можна редагувати й зберегти таблицею для імпорту у вебі плати.\n\nАналіз — кадри журналу по комірках сітки: середня напруга ДМРВ, різниця з VanKo або з чернеткою, кількість кадрів, частка «багатої» лямбди.\n\nЖурнал — «Запис» пише кадри (10 за секунду) у пам’ять програми; можна відкрити логи плати з картки чи NAS (50–200 записів за секунду) і переглядати графіки та кадри.\n\nДемо — змодельовані сигнали без плати.');
