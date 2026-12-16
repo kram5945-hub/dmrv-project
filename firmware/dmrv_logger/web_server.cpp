@@ -283,8 +283,8 @@ void handleRoot() {
   out.printf(
       "<!doctype html><html><head><meta charset=utf-8>"
       "<meta name=viewport content='width=device-width,initial-scale=1'>"
-      "<title>ДМРВ logger</title><style>%s</style></head><body>"
-      "<header><h1>ДМРВ logger<small>v%s</small></h1><span class='pill %s'>%s</span></header>",
+      "<title>" PROJECT_NAME "</title><style>%s</style></head><body>"
+      "<header><h1>" PROJECT_NAME "<small>v%s</small></h1><span class='pill %s'>%s</span></header>",
       PAGE_CSS, FW_VERSION, pill_cls, pill_txt);
   printNav(out, 0);
 
@@ -586,7 +586,7 @@ void handleSettings() {
   out.printf(
       "<!doctype html><html><head><meta charset=utf-8>"
       "<meta name=viewport content='width=device-width,initial-scale=1'>"
-      "<title>Налаштування · ДМРВ logger</title><style>%s</style></head><body>"
+      "<title>Налаштування · " PROJECT_NAME "</title><style>%s</style></head><body>"
       "<header><h1>Налаштування<small>v%s</small></h1></header>",
       PAGE_CSS, FW_VERSION);
   printNav(out, 2);
@@ -611,7 +611,7 @@ void handleSettings() {
     else
       out.printf("<div class=row><span>Домашня мережа</span><span class=muted>%s — не в зоні</span></div>",
                  home_net::ssid());
-    out.printf("<div class=row><span>dmrv.local</span><span%s>%s</span></div>", home_net::mdnsOn() ? "" : " class=muted",
+    out.printf("<div class=row><span>%s.local</span><span%s>%s</span></div>", NET_HOSTNAME, home_net::mdnsOn() ? "" : " class=muted",
                home_net::mdnsOn() ? "працює" : (n.mdns_on ? "після підключення" : "вимкнено"));
     char now_txt[24] = "";
     struct timeval tv;
@@ -701,7 +701,7 @@ void handleSettings() {
   out.print("<h2>Мережа й NAS</h2>");
   out.print("<div class=card><b style='font-size:14px'>Домашня мережа Wi-Fi</b>");
   check(out, "son", "Підключатися до домашньої мережі", n.sta_on);
-  out.print("<p class=muted style='margin:6px 0 0'>Паралельно зі своєю точкою доступу DMRV-logger.</p>");
+  out.printf("<p class=muted style='margin:6px 0 0'>Паралельно зі своєю точкою доступу %s.</p>", AP_SSID);
   field(out, "Назва мережі (SSID)", "ss", "text", n.sta_ssid, "");
   field(out, "Пароль", "sp", "password", "", n.sta_pass[0] ? "Збережено. Залиште порожнім, щоб не змінювати." : "");
   out.printf("<div style='margin-top:12px;display:flex;gap:16px'>"
@@ -718,7 +718,7 @@ void handleSettings() {
             "document.querySelector('input[name=dhcp]:checked').value==='0'?'':'none';}ipv();</script>");
   out.print("</div>");
   out.print("<div class=card style='margin-top:10px'><b style='font-size:14px'>Служби</b>");
-  check(out, "mdns", "Ім'я dmrv.local (вдома сторінка відкривається за іменем)", n.mdns_on);
+  check(out, "mdns", "Ім'я " NET_HOSTNAME_STR ".local (вдома сторінка відкривається за іменем)", n.mdns_on);
   check(out, "ntp", "Реальний час з інтернету (дата й час у назвах файлів на NAS)", n.ntp_on);
   out.print("</div>");
   out.print("<div class=card style='margin-top:10px'><b style='font-size:14px'>NAS (FTP)</b>");
@@ -802,7 +802,7 @@ void handleSettings() {
   out.print(R"JS(function imp(){const f=document.getElementById('imf').files[0],s=document.getElementById('imst');
 if(!f){s.textContent='Оберіть файл налаштувань (.json).';return;}
 const r=new FileReader();r.onload=async()=>{let j;try{j=JSON.parse(r.result);}catch(e){s.textContent='Це не JSON.';return;}
-if(!j||j.format!=='dmrv-settings-1'){s.textContent='Це не файл налаштувань ДМРВ logger.';return;}
+if(!j||j.format!=='dmrv-settings-1'){s.textContent='Це не файл налаштувань Digifant MAP (dmrv-settings-1).';return;}
 if(!confirm('Застосувати налаштування з файлу '+f.name+'? Паролі лишаться поточні.'))return;
 const w=j.home_wifi||{},v=j.services||{},n=j.nas||{},p=new URLSearchParams(),str=x=>(x===undefined||x===null)?'':String(x);
 if(w.enabled)p.append('son','1');p.append('dhcp',w.dhcp===false?'0':'1');p.append('ip',str(w.ip));p.append('gw',str(w.gateway));
@@ -1007,7 +1007,7 @@ void handleMap() {
   out.printf(
       "<!doctype html><html><head><meta charset=utf-8>"
       "<meta name=viewport content='width=device-width,initial-scale=1'>"
-      "<title>Карта · ДМРВ logger</title><style>%s"
+      "<title>Карта · " PROJECT_NAME "</title><style>%s"
       "#mt{border-collapse:separate;border-spacing:2px;table-layout:fixed;width:100%%;min-width:540px;font-size:11px}"
       "#mt td{text-align:center;padding:4px 0;border-radius:4px;cursor:pointer;white-space:nowrap}"
       "#mt td.h{color:var(--muted);cursor:default}#mt td.e{color:var(--muted)}"
@@ -1347,11 +1347,11 @@ void handleDeleteAll() {
 }  // namespace
 
 bool g_routes = false;   // маршрути реєструються один раз; точка доступу може вмикатися знову
-bool g_ap_on = false;    // точка доступу DMRV-logger (веб може працювати й без неї — через домашню мережу)
+bool g_ap_on = false;    // точка доступу DigiMAP (веб може працювати й без неї — через домашню мережу)
 
 void startAp() {
   // З домашньою мережею — точка доступу й клієнт одночасно. Увага: точка доступу
-  // переходить на канал домашньої мережі, тож телефон на DMRV-logger на мить відключиться.
+  // переходить на канал домашньої мережі, тож телефон на DigiMAP на мить відключиться.
   WiFi.mode(settings::staConfigured() ? WIFI_AP_STA : WIFI_AP);
   WiFi.softAP(AP_SSID, AP_PASSWORD);
   home_net::radioOn();
@@ -1398,7 +1398,7 @@ void stopAp(bool automatic) {
   g_wifi_off = automatic;
 }
 
-// Лише точка доступу DMRV-logger; домашня мережа, dmrv.local, веб і NAS лишаються (власник 16.12.2026:
+// Лише точка доступу DigiMAP; домашня мережа, digimap.local, веб і NAS лишаються (власник 16.12.2026:
 // кнопка BOOT відключала плату від домашньої мережі).
 void apOnlyOff() {
   WiFi.softAPdisconnect(true);
@@ -1447,7 +1447,7 @@ void loop() {
   if (now - g_last_check_ms < 1000) return;   // кількість клієнтів перевіряємо раз на секунду
   g_last_check_ms = now;
   if (WiFi.softAPgetStationNum() > 0 || home_net::connected()) {
-    g_last_client_ms = now;   // вдома Wi-Fi не вимикаємо: потрібні dmrv.local і відправка на NAS
+    g_last_client_ms = now;   // вдома Wi-Fi не вимикаємо: потрібні digimap.local і відправка на NAS
   } else if (now - g_last_client_ms >= WIFI_IDLE_OFF_MS) {
     stopAp(true);
     Serial.printf("# Wi-Fi off: %lu min without clients. Turn on - BOOT button or restart\n",

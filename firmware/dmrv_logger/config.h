@@ -33,7 +33,7 @@ constexpr uint32_t STATUS_LED_CHECK_MS    = 3000; // як часто перев�
 constexpr uint32_t STATUS_LED_BYPASS_MS   = 500;  // байпас: 0,5 с увімк. / 0,5 с вимк. (пропозиція)
 // Кнопка BOOT (GPIO0, на платі є підтяжка до 3,3 В, натиснута = LOW): коротке натискання
 // вмикає/вимикає Wi-Fi (рішення власника 09.12.2026). З налаштованою домашньою мережею — лише точку
-// доступу DMRV-logger, домашня мережа лишається (власник 16.12.2026). НЕ тримати під час увімкнення живлення —
+// доступу DigiMAP, домашня мережа лишається (власник 16.12.2026). НЕ тримати під час увімкнення живлення —
 // плата стартує в режим прошивки.
 constexpr bool     BOOT_BUTTON_ENABLED  = true;
 constexpr uint8_t  PIN_BOOT_BUTTON      = 0;
@@ -255,7 +255,10 @@ constexpr bool DAC_TEST_ENABLED = true;
 // Пристрій піднімає власну точку доступу одразу при старті (без підключення
 // до домашнього Wi-Fi). Телефон підключається до неї і заходить на сторінку
 // завантаження логів. Пароль має бути не коротший за 8 символів (вимога WPA2).
-constexpr char     AP_SSID[]     = "DMRV-logger";
+// Назва проєкту (рішення власника 16.12.2026; було «ДМРВ logger» / DigiMAP / digimap.local).
+// Внутрішні імена (простір NVS «dmrv», файли dmrv_*.csv, формат dmrv-settings-1) — без змін.
+#define PROJECT_NAME "Digifant MAP"
+constexpr char     AP_SSID[]     = "DigiMAP";
 constexpr char     AP_PASSWORD[] = "dmrv12345";
 constexpr uint16_t WEB_PORT      = 80;
 // Wi-Fi-радіо споживає помітний струм і трохи впливає на час циклу збору,
@@ -269,8 +272,9 @@ constexpr uint32_t WIFI_IDLE_OFF_MS = 5UL * 60UL * 1000UL;
 // (600 × 100 мс = 60 с, ≈7 КБ RAM). Береться з останнього вимірювання, на запис не впливає.
 // Домашня мережа і NAS (рішення власника 11.12.2026). Реквізити — на сторінці /settings (NVS).
 // Плата тримає свою точку доступу і паралельно підключається до домашньої мережі;
-// там сторінка доступна як http://dmrv.local/. Закриті логи йдуть на NAS по FTP як CSV.
-constexpr char     NET_HOSTNAME[]       = "dmrv";                         // dmrv.local
+// там сторінка доступна як http://digimap.local/. Закриті логи йдуть на NAS по FTP як CSV.
+#define NET_HOSTNAME_STR "digimap"                                          // для склеювання рядків
+constexpr char     NET_HOSTNAME[]       = NET_HOSTNAME_STR;                 // digimap.local (було digimap.local)
 constexpr char     NET_TZ[]             = "EET-2EEST,M3.5.0/3,M10.5.0/4";  // Europe/Kyiv
 constexpr char     NET_NTP1[]           = "pool.ntp.org";
 constexpr char     NET_NTP2[]           = "time.google.com";

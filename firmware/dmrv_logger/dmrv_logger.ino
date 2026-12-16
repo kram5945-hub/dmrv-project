@@ -10,7 +10,7 @@
 // Partition Scheme: "Minimal SPIFFS (1.9MB APP with OTA/128KB SPIFFS)" з 16.12.2026 (логи на microSD;
 // перехід — один раз через USB, див. README). LittleFS (розділ spiffs) — лише якщо LOG_STORAGE_SD = false.
 // Serial Monitor: 921600 бод, закінчення рядка — "Newline" або "Both NL & CR".
-// Веб: точка доступу DMRV-logger, http://192.168.4.1/
+// Веб: точка доступу DigiMAP, http://192.168.4.1/ (вдома — http://digimap.local/)
 // Команди Serial: help.
 
 #include <Wire.h>
@@ -61,7 +61,7 @@ void printHelp() {
       "#   dac MV | dac off  bench test of the G19 output (MCP4725); off - start value\n"
       "#   bypass on|off   software bypass: G19 output follows the MAF input (MAP and lambda not logged)\n"
       "#   dac start MV    G19 start value (saved); dac eeprom - write it to the DAC EEPROM\n"
-      "# Web: connect to Wi-Fi DMRV-logger and open http://192.168.4.1/"));
+      "# Web: connect to Wi-Fi DigiMAP and open http://192.168.4.1/ (at home: http://digimap.local/)"));
 }
 
 void printStatus() {
@@ -109,7 +109,7 @@ void printStatus() {
   Serial.printf("# lambda (A2): %s, reads %lu, errors %lu\n", settings::lambdaOn() ? "connected" : "off",
                 static_cast<unsigned long>(cs.lambda_reads), static_cast<unsigned long>(cs.lambda_errors));
   if (web::running() && web::apOn()) Serial.printf("# web: http://%s/ (SSID %s)\n", web::apIp(), AP_SSID);
-  else if (web::running()) Serial.println("# access point off (BOOT button); web via home network (dmrv.local)");
+  else if (web::running()) Serial.println("# access point off (BOOT button); web via home network (" NET_HOSTNAME_STR ".local)");
   else if (web::autoOff()) Serial.println("# Wi-Fi off (no clients); turn on - BOOT button");
   else if (WEB_ENABLED) Serial.println("# Wi-Fi off (BOOT button)");
 }
@@ -296,8 +296,8 @@ void pollBootButton() {
   stable_pressed = raw;
   if (!stable_pressed) return;   // дія — на натискання, не на відпускання
   const bool on = web::setWifi(!web::apOn());
-  if (on) Serial.println("# BOOT button: access point DMRV-logger on");
-  else if (web::running()) Serial.println("# BOOT button: access point off; home network and dmrv.local keep working");
+  if (on) Serial.printf("# BOOT button: access point %s on\n", AP_SSID);
+  else if (web::running()) Serial.println("# BOOT button: access point off; home network and " NET_HOSTNAME_STR ".local keep working");
   else Serial.println("# BOOT button: Wi-Fi off");
 }
 
@@ -346,7 +346,7 @@ void setup() {
 
   Serial.begin(SERIAL_BAUD);
   delay(300);
-  Serial.printf("\n# DMRV logger %s\n", fwFull());
+  Serial.printf("\n# " PROJECT_NAME " %s\n", fwFull());
   if (dac_ok)
     Serial.printf("# MCP4725 (G19 output) found: 0x%02X, start %u mV; DAC EEPROM %u mV%s\n",
                   g19::address(), g19::startMillivolts(), g19::eepromMillivolts(),
