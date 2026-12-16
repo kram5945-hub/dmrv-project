@@ -7,7 +7,8 @@
 // Коли бракує місця, найстаріші файли видаляються автоматично.
 //
 // Плата: ESP32 Dev Module (ESP32 DevKit V1, 30 виводів, ESP-WROOM-32).
-// Partition Scheme: "Default 4MB with spiffs" (розділ даних використовується як LittleFS).
+// Partition Scheme: "Minimal SPIFFS (1.9MB APP with OTA/128KB SPIFFS)" з 16.12.2026 (логи на microSD;
+// перехід — один раз через USB, див. README). LittleFS (розділ spiffs) — лише якщо LOG_STORAGE_SD = false.
 // Serial Monitor: 921600 бод, закінчення рядка — "Newline" або "Both NL & CR".
 // Веб: точка доступу DMRV-logger, http://192.168.4.1/
 // Команди Serial: help.
