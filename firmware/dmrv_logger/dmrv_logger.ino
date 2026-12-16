@@ -57,6 +57,7 @@ void printHelp() {
       "#   mode N          mode tag 0..255 for the next rows\n"
       "#   live            on/off: current values 5 times per second\n"
       "#   pc on|off       PC program stream: @L {json} lines; pc info - @I {json}; pc map N - @M {json}\n"
+      "#   pc fast on|off  every sample (@S csv lines, ~200/s), scales first as @H {json}\n"
       "#   dump            CSV of the last closed file\n"
       "#   dump N          CSV of file N\n"
       "#   list            stored files\n"
@@ -196,6 +197,7 @@ void handleCommand(char* line) {
     Serial.printf("# mode = %u\n", sampler::mode());
   } else if (!strcmp(cmd, "live")) {
     g_live = arg ? strcmp(arg, "off") != 0 : !g_live;
+    if (g_live) pc::setFast(false);
     Serial.printf("# live %s\n", g_live ? "on" : "off");
   } else if (!strcmp(cmd, "pc")) {
     // Програма на ПК (tools/pc/). Лише читання.
@@ -203,6 +205,18 @@ void handleCommand(char* line) {
       Serial.print("@I ");
       pc::printInfo(Serial);
       Serial.println();
+    } else if (arg && !strcmp(arg, "fast")) {
+      char* a2 = strtok(nullptr, " \t");
+      const bool on = a2 ? strcmp(a2, "off") != 0 : !pc::fast();
+      if (on) {
+        g_pc = false;
+        g_live = false;   // текстові рядки заважали б розбору
+        Serial.print("@H ");
+        pc::printFastHeader(Serial);
+        Serial.println();
+      }
+      pc::setFast(on);
+      Serial.printf("# pc fast %s\n", pc::fast() ? "on" : "off");
     } else if (arg && !strcmp(arg, "map")) {
       char* a2 = strtok(nullptr, " \t");
       if (!a2 || !parseUint(a2, 0, 2, v)) { Serial.println("# error: pc map N, N = 0..2"); return; }
@@ -211,12 +225,13 @@ void handleCommand(char* line) {
       Serial.println();
     } else {
       g_pc = arg ? strcmp(arg, "off") != 0 : !g_pc;
-      if (g_pc) g_live = false;   // текстовий live заважав би розбору
+      if (g_pc) { g_live = false; pc::setFast(false); }   // текстовий live заважав би розбору
       Serial.printf("# pc %s\n", g_pc ? "on" : "off");
     }
   } else if (!strcmp(cmd, "dump")) {
     g_live = false;
     g_pc = false;
+    pc::setFast(false);
     if (arg) {
       if (!parseUint(arg, 1, 60000, v)) { Serial.println("# error: dump N, N = 1..60000"); return; }
       dumpFile(static_cast<uint16_t>(v));
@@ -374,7 +389,9 @@ void setup() {
   map16::begin();   // збережена карта /map (NVS, кілька мс) — до старту циклу, що її заповнює
   const bool sampler_ok = sampler::begin(&g_ads);
 
+  Serial.setTxBufferSize(SERIAL_TX_BUFFER);   // до begin(); для швидкого потоку на ПК
   Serial.begin(SERIAL_BAUD);
+  pc::begin();
   delay(300);
   Serial.printf("\n# " PROJECT_NAME " %s\n", fwFull());
   if (dac_ok)
