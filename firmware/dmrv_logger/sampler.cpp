@@ -113,6 +113,10 @@ void taskFn(void*) {
   uint16_t consecutive_late = 0;
   int64_t due_us = 0;   // коли за розкладом мав початися цей цикл (0 — розклад ще не задано)
   int64_t lambda_last_us = 0;   // останнє опитування лямбди (0 — ще не було)
+  // Лямбда між циклами (16.12.2026: синхронне читання третього каналу виштовхувало цикл за 5 мс —
+  // 600 запізнень за 60 с на 200 Гц, без лямбди — 2): перетворення A2 запускається в кінці циклу,
+  // АЦП міряє в паузі, результат забирається на початку наступного циклу — до ДАД.
+  bool lam_pending = false;
 
   for (;;) {
     if (g19::bypassRequested()) {
@@ -121,6 +125,7 @@ void taskFn(void*) {
       due_us = 0;
       consecutive_late = 0;
       lambda_last_us = 0;
+      lam_pending = false;   // байпас переписав конфігурацію АЦП — запущене перетворення втрачене
       continue;
     }
     const uint16_t period = s_period_ms;
@@ -143,6 +148,13 @@ void taskFn(void*) {
     // Через локальні змінні: на поля packed-структури не можна брати посилання (невирівняний доступ).
     // Час фіксується безпосередньо перед кожним каналом: канали читаються послідовно.
     // Збій читання — одразу друга спроба (~0,6 мс лише в цьому разі); час — початок вдалої спроби.
+    // Результат лямбди, запущеної наприкінці попереднього циклу (поки його не забрали, АЦП не чіпаємо).
+    int16_t lam_v = 0;
+    int8_t lam_res = -1;   // -1 — не було, 0 — помилка, 1 — є значення
+    if (lam_pending) {
+      lam_pending = false;
+      lam_res = s_ads->readStarted(lam_v) ? 1 : 0;
+    }
     int16_t map_raw = 0, ref_raw = 0;
     int64_t t_map = esp_timer_get_time();
     if (!s_ads->readSingle(ADS_CH_MAP, map_raw)) {
@@ -169,18 +181,9 @@ void taskFn(void*) {
     // Лямбда (A2): лише якщо в налаштуваннях «підключено», раз на LAMBDA_POLL_MS, після ДАД і ДМРВ.
     s.lambda_adc = LAMBDA_NONE;
     if (settings::lambdaOn()) {
-      if (!lambda_last_us || t_map - lambda_last_us >= static_cast<int64_t>(LAMBDA_POLL_MS) * 1000) {
-        lambda_last_us = t_map;
-        int16_t v = 0;
-        s_stats.lambda_reads++;
-        bool lam_ok = s_ads->readSingle(ADS_CH_LAMBDA, v, ADS_PGA_LAMBDA_BITS);
-        if (!lam_ok) {
-          s_stats.ads_retries++;
-          lam_ok = s_ads->readSingle(ADS_CH_LAMBDA, v, ADS_PGA_LAMBDA_BITS);
-          if (!lam_ok) s_stats.ads_retry_failed++;
-        }
-        if (lam_ok) {
-          s.lambda_adc = (v == LAMBDA_NONE) ? static_cast<int16_t>(v + 1) : v;
+      if (lam_res >= 0) {   // значення, виміряне в паузі після попереднього циклу
+        if (lam_res == 1) {
+          s.lambda_adc = (lam_v == LAMBDA_NONE) ? static_cast<int16_t>(lam_v + 1) : lam_v;
           s_lambda_raw = s.lambda_adc;
           s_lambda_err = false;
         } else {
@@ -190,8 +193,22 @@ void taskFn(void*) {
         }
         s_lambda_have = true;
       }
+      // Раз на LAMBDA_POLL_MS — запустити перетворення A2 (останнє звернення до АЦП у цьому циклі).
+      if (!lambda_last_us || t_map - lambda_last_us >= static_cast<int64_t>(LAMBDA_POLL_MS) * 1000) {
+        lambda_last_us = t_map;
+        s_stats.lambda_reads++;
+        if (s_ads->startSingle(ADS_CH_LAMBDA, ADS_PGA_LAMBDA_BITS)) {
+          lam_pending = true;
+        } else {
+          s.flags |= FLAG_LAMBDA_ERR;
+          s_stats.lambda_errors++;
+          s_lambda_err = true;
+          s_lambda_have = true;
+        }
+      }
     } else {
       lambda_last_us = 0;
+      lam_pending = false;
       s_lambda_have = false;
     }
 
