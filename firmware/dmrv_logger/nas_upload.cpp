@@ -294,38 +294,55 @@ bool deleteMatching(Ftp& ftp, D del, size_t& found, size_t& removed) {
 
 // Лишає на NAS не більше NAS_KEEP_FILES наших логів: видаляє найстаріші.
 // Імена з датою (dmrv_РРРР-ММ-ДД_...) сортуються за часом; dmrv_notime_* — після них.
-// Перший прохід — лише лічильник і NAS_KEEP_FILES найновіших імен (≈5 КБ, незалежно від кількості
-// файлів); далі видаляється все, що старше найстарішого з них. Помилка тут не скасовує відправку.
+// Прохід: лічильник наших логів і NAS_DELETE_BATCH найстаріших імен (≈6 КБ незалежно від ліміту й
+// кількості файлів) → видалити зайві з них → повторити, доки на NAS не більше NAS_KEEP_FILES.
+// Помилка тут не скасовує відправку.
 void pruneOld(Ftp& ftp) {
   if (NAS_KEEP_FILES == 0) return;
-  std::vector<Name> newest;   // відсортовані за зростанням, не більше NAS_KEEP_FILES
-  newest.reserve(NAS_KEEP_FILES);
-  size_t total = 0;
-  const bool ok = ftp.list([&](const char* name) {
-    if (!isOurLog(name)) return;
-    total++;
-    Name nm{};
-    strlcpy(nm.data(), name, nm.size());
-    auto cmp = [](const Name& a, const Name& b) { return strcmp(a.data(), b.data()) < 0; };
-    if (newest.size() < NAS_KEEP_FILES) {
-      newest.insert(std::upper_bound(newest.begin(), newest.end(), nm, cmp), nm);
-    } else if (cmp(newest.front(), nm)) {
-      newest.erase(newest.begin());
-      newest.insert(std::upper_bound(newest.begin(), newest.end(), nm, cmp), nm);
+  auto cmp = [](const Name& a, const Name& b) { return strcmp(a.data(), b.data()) < 0; };
+  std::vector<Name> oldest;   // відсортовані за зростанням, не більше NAS_DELETE_BATCH
+  oldest.reserve(NAS_DELETE_BATCH);
+  size_t removed = 0, total_first = 0;
+  for (int round = 0; round < NAS_DELETE_ROUNDS; round++) {
+    oldest.clear();
+    size_t total = 0;
+    const bool ok = ftp.list([&](const char* name) {
+      if (!isOurLog(name)) return;
+      total++;
+      Name nm{};
+      strlcpy(nm.data(), name, nm.size());
+      if (oldest.size() < NAS_DELETE_BATCH) {
+        oldest.insert(std::upper_bound(oldest.begin(), oldest.end(), nm, cmp), nm);
+      } else if (cmp(nm, oldest.back())) {
+        oldest.pop_back();
+        oldest.insert(std::upper_bound(oldest.begin(), oldest.end(), nm, cmp), nm);
+      }
+    });
+    if (!ok) {
+      if (round == 0) setPruneInfo("ліміт не перевірено: %s", ftp.err);
+      else setPruneInfo("видалено %u, далі помилка: %s", static_cast<unsigned>(removed), ftp.err);
+      return;
     }
-  });
-  if (!ok) {
-    setPruneInfo("ліміт не перевірено: %s", ftp.err);
-    return;
+    if (round == 0) total_first = total;
+    if (total <= NAS_KEEP_FILES) break;
+    const size_t excess = total - NAS_KEEP_FILES;
+    const size_t n = excess < oldest.size() ? excess : oldest.size();
+    size_t ok_now = 0;
+    for (size_t i = 0; i < n; i++) {
+      if (ftp.remove(oldest[i].data())) ok_now++;
+      vTaskDelay(1);
+    }
+    removed += ok_now;
+    if (ok_now == 0) {   // NAS не дозволяє видаляти — не крутимось
+      setPruneInfo("NAS не дозволив видалити старі логи (на NAS %u, ліміт %u)", static_cast<unsigned>(total),
+                   NAS_KEEP_FILES);
+      return;
+    }
+    if (excess <= n) break;
   }
-  if (total <= NAS_KEEP_FILES) return;
-  const Name cutoff = newest.front();   // найстаріший із тих, що лишаються
-  size_t found = 0, removed = 0;
-  const bool del_ok = deleteMatching(ftp, [&](const char* name) { return strcmp(name, cutoff.data()) < 0; },
-                                     found, removed);
-  if (!del_ok) setPruneInfo("видалено %u, далі помилка: %s", static_cast<unsigned>(removed), ftp.err);
-  else setPruneInfo("видалено старих логів: %u (на NAS було %u, ліміт %u)", static_cast<unsigned>(removed),
-                    static_cast<unsigned>(total), NAS_KEEP_FILES);
+  if (removed)
+    setPruneInfo("видалено старих логів: %u (на NAS було %u, ліміт %u)", static_cast<unsigned>(removed),
+                 static_cast<unsigned>(total_first), NAS_KEEP_FILES);
 }
 
 // Видаляє на NAS усі наші логи (dmrv_*.csv). Повертає текст результату в res.
