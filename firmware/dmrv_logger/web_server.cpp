@@ -1510,9 +1510,11 @@ void startAp() {
     server.on("/settings/export", HTTP_GET, handleSettingsExport);
     server.on("/map", HTTP_GET, handleMap);
     server.on("/map.json", HTTP_GET, handleMapJson);
-    server.on("/pc/live", HTTP_GET, handlePcLive);
-    server.on("/pc/info", HTTP_GET, handlePcInfo);
-    server.on("/pc/problems", HTTP_GET, handlePcProblems);
+    if (PC_WIFI_ENABLED) {   // програма на ПК по Wi-Fi — тимчасово вимкнено, див. config.h
+      server.on("/pc/live", HTTP_GET, handlePcLive);
+      server.on("/pc/info", HTTP_GET, handlePcInfo);
+      server.on("/pc/problems", HTTP_GET, handlePcProblems);
+    }
     server.on("/map.csv", HTTP_GET, handleMapCsv);
     server.on("/map/reset", HTTP_POST, handleMapReset);
     server.on("/map/work.csv", HTTP_GET, handleMapWorkCsv);
