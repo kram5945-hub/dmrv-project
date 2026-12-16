@@ -29,6 +29,7 @@
 #include "home_net.h"
 #include "nas_upload.h"
 #include "map16.h"
+#include "fw_version.h"
 
 namespace {
 
@@ -64,7 +65,7 @@ void printHelp() {
 }
 
 void printStatus() {
-  Serial.printf("# fw %s, ADS1115 %s, %s %s\n", FW_VERSION, g_ads_ok ? "OK" : "NOT FOUND",
+  Serial.printf("# fw %s, ADS1115 %s, %s %s\n", fwFull(), g_ads_ok ? "OK" : "NOT FOUND",
                 flash::isSd() ? "microSD" : "flash", flash::mounted() ? "OK" : "MISSING/ERROR");
   if (capture::active()) {
     Serial.printf("# logging: RUNNING, file %u, %lu rows, %.0f s, max_cycle_us=%lu\n",
@@ -345,7 +346,7 @@ void setup() {
 
   Serial.begin(SERIAL_BAUD);
   delay(300);
-  Serial.printf("\n# DMRV logger %s\n", FW_VERSION);
+  Serial.printf("\n# DMRV logger %s\n", fwFull());
   if (dac_ok)
     Serial.printf("# MCP4725 (G19 output) found: 0x%02X, start %u mV; DAC EEPROM %u mV%s\n",
                   g19::address(), g19::startMillivolts(), g19::eepromMillivolts(),

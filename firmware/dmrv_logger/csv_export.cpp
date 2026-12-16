@@ -1,5 +1,6 @@
 #include "csv_export.h"
 #include "config.h"
+#include "fw_version.h"
 #include "rpm_counter.h"
 
 namespace csv {
@@ -14,7 +15,7 @@ float adcToSensorVolts(int16_t raw, float fsr, float ratio) {
 void printBegin(Print& out, const CaptureFixedMeta& m, const CaptureStats& st, const char* source,
                 const char* start_local) {
   out.println("# BEGIN");
-  out.printf("# fw=%s source=%s\n", FW_VERSION, source);
+  out.printf("# fw=%s source=%s\n", fwFull(), source);
   // Службові рядки — лише ASCII англійською (рішення власника 16.12.2026: без кирилиці в таблицях,
   // щоб Excel, pandas та інші утиліти не плутали кодування). Ключі key=value — у тому ж форматі, що й раніше.
   if (start_local) out.printf("# start_time=%s (Europe/Kyiv local time from NTP, approx. time of the first row)\n", start_local);

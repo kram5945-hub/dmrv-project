@@ -13,6 +13,7 @@
 #include "nas_upload.h"
 #include "map16.h"
 #include "screen_awake_js.h"
+#include "fw_version.h"
 
 #include <WiFi.h>
 #include <WebServer.h>
@@ -543,9 +544,9 @@ setInterval(()=>{if(on())poll();},1000);window.addEventListener('resize',draw);
             "</script>");
 
   out.printf("<footer class=muted>Коли бракує місця, найстаріші файли видаляються автоматично.<br>"
-             "Wi-Fi %s · %s%s%s%s</footer></body></html>",
+             "Wi-Fi %s · %s%s%s%s<br>Прошивка %s</footer></body></html>",
              AP_SSID, apIp(), home_net::mdnsOn() ? " · вдома: http://" : "",
-             home_net::mdnsOn() ? NET_HOSTNAME : "", home_net::mdnsOn() ? ".local/" : "");
+             home_net::mdnsOn() ? NET_HOSTNAME : "", home_net::mdnsOn() ? ".local/" : "", fwFull());
   out.finish();
 }
 
@@ -818,7 +819,8 @@ r.readAsText(f);}
 )JS" "</script>");
 
   // --- Оновлення прошивки файлом .bin (перенесено з головної сторінки) ---
-  out.print("<h2>Оновлення прошивки · " FW_VERSION "</h2><div class=card>");
+  out.printf("<h2>Оновлення прошивки</h2><div class=card><div class=row style='border:0;padding:0 0 10px'>"
+             "<span>Зараз стоїть</span><b style='font-size:13px;word-break:break-all'>%s</b></div>", fwFull());
   out.print(flash::isSd()
                 ? "<p class=muted style='margin:0 0 10px'>Лише при заглушеному двигуні. Логування стане на паузу, "
                   "логи на картці лишаються, після оновлення плата перезапуститься. "
@@ -939,7 +941,7 @@ void handleSettingsExport() {
   beginChunked("application/json; charset=utf-8");
   auto b = [](bool v) { return v ? "true" : "false"; };
   out.print("{\n  \"format\": \"dmrv-settings-1\",\n  \"firmware\": ");
-  printJsonStr(out, FW_VERSION);
+  printJsonStr(out, fwFull());
   out.print(",\n  \"exported\": ");
   printJsonStr(out, stamp[0] ? stamp : "");
   out.print(",\n  \"home_wifi\": {\"enabled\": ");

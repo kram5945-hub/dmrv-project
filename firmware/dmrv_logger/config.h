@@ -3,7 +3,7 @@
 #pragma once
 #include <Arduino.h>
 
-#define FW_VERSION "0.2.0-beta"
+#define FW_VERSION "0.2.0-beta"   // повна назва з номером збірки — fwFull() у fw_version.h
 
 // ---------------------------------------------------------------------------
 // Піни ESP32 DevKit V1, 30 виводів (за принциповою схемою v0.20)
