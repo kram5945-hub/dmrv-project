@@ -11,6 +11,7 @@
 #include "engine_state.h"
 #include "home_net.h"
 #include "nas_upload.h"
+#include "map16.h"
 
 #include <WiFi.h>
 #include <WebServer.h>
@@ -261,7 +262,8 @@ void handleRoot() {
       "<meta name=viewport content='width=device-width,initial-scale=1'>"
       "<title>ДМРВ logger</title><style>%s</style></head><body>"
       "<header><h1>ДМРВ logger<small>v%s</small></h1><span style='display:flex;gap:8px;align-items:center'>"
-      "<span class='pill %s'>%s</span><a class='btn sec sm' href=/settings title='Налаштування'>⚙</a></span></header>",
+      "<span class='pill %s'>%s</span><a class='btn sec sm' href=/map title='Карта 16×16'>Карта</a>"
+      "<a class='btn sec sm' href=/settings title='Налаштування'>⚙</a></span></header>",
       PAGE_CSS, FW_VERSION, pill_cls, pill_txt);
 
   // --- Стан системи ---
@@ -782,6 +784,114 @@ void handleBypass() {
   server.send(303);
 }
 
+// --- Карта 16×16 (окрема сторінка /map; лише перегляд, на G19 не впливає) ---
+void handleMap() {
+  ChunkedPrint out(server);
+  beginChunked("text/html; charset=utf-8");
+  out.printf(
+      "<!doctype html><html><head><meta charset=utf-8>"
+      "<meta name=viewport content='width=device-width,initial-scale=1'>"
+      "<title>Карта · ДМРВ logger</title><style>%s"
+      "#mt{border-collapse:separate;border-spacing:2px;table-layout:fixed;width:100%%;min-width:540px;font-size:11px}"
+      "#mt td{text-align:center;padding:4px 0;border-radius:4px;cursor:pointer;white-space:nowrap}"
+      "#mt td.h{color:var(--muted);cursor:default}#mt td.e{color:var(--muted)}"
+      "#mt td.cur{outline:2px solid var(--warn);outline-offset:-2px}#mt td.sel{outline:2px solid var(--text);outline-offset:-2px}"
+      ".vb{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.vb .btn.on{background:var(--accent);color:#fff}"
+      "</style></head><body>"
+      "<header><h1>Карта 16×16<small>v%s</small></h1><a class='btn sec sm' href=/>← Назад</a></header>",
+      PAGE_CSS, FW_VERSION);
+  out.print("<div class=vb><button class='btn sec sm on' data-v=0>ДМРВ</button>"
+            "<button class='btn sec sm' data-v=1>VanKo</button><button class='btn sec sm' data-v=2>Різниця</button>"
+            "<button class='btn sec sm' data-v=3>Кадри</button></div>"
+            "<div class=card style='padding:8px;overflow-x:auto'><table id=mt></table></div>"
+            "<div class=card id=mi style='margin-top:10px;font-size:14px'>Торкніться комірки — покажу подробиці.</div>"
+            "<p class=muted>Рядки — тиск ДАД (сітка VanKo, кПа за орієнтовною шкалою), стовпці — оберти. "
+            "Комірки заповнює сама плата: напруга штатного ДМРВ у сталих режимах (медіана 0,2 с, ДАД не змінюється), "
+            "у програмному байпасі не заповнюються. Жовта рамка — де двигун зараз. «VanKo» — базова карта VanKo Flow 3.6 "
+            "(ABK/2E), «Різниця» — ДМРВ мінус VanKo. Карта зберігається в пам'яті плати раз на хвилину. "
+            "Лише перегляд: на вихід G19 не впливає.</p>"
+            "<div style='display:flex;gap:10px;flex-wrap:wrap;margin-top:10px'>"
+            "<a class='btn sec' href=/map.csv>Завантажити CSV</a>"
+            "<form method=post action=/map/reset style='margin:0' "
+            "onsubmit=\"return confirm('Скинути зібрану карту? Усі комірки буде очищено.')\">"
+            "<button class='btn ghost'>Скинути карту</button></form></div>");
+  if (map16::saveFailed()) out.print("<p><span class='pill bad'>Карта не зберігається в пам'ять плати</span></p>");
+  out.print("<script>const K=[");
+  for (uint8_t r = 0; r < MAP16_N; r++) out.printf("%s%.0f", r ? "," : "", map16::rowKpa(r));
+  out.print("],KV=[");
+  for (uint8_t r = 0; r < MAP16_N; r++) out.printf("%s%.2f", r ? "," : "", map16::rowMapV(r));
+  out.print("],C=[");
+  for (uint8_t c = 0; c < MAP16_N; c++) out.printf("%s%u", c ? "," : "", MAP16_RPM[c]);
+  out.print("],VK=[");
+  for (uint8_t r = 0; r < MAP16_N; r++)
+    for (uint8_t c = 0; c < MAP16_N; c++) out.printf("%s%u", (r || c) ? "," : "", map16::vankoMv(r, c));
+  out.print("];\n"
+R"JS(const N=16,T=document.getElementById('mt'),I=document.getElementById('mi');let V=0,D=null,busy=0,sel=-1;
+const td=[];{let h='<tr><td class=h>кПа</td>'+C.map(x=>'<td class=h>'+x+'</td>').join('')+'</tr>';
+for(let r=N-1;r>=0;r--){h+='<tr><td class=h>'+K[r]+'</td>';for(let c=0;c<N;c++)h+='<td data-i='+(r*N+c)+'></td>';h+='</tr>';}
+T.innerHTML=h;T.querySelectorAll('td[data-i]').forEach(e=>{td[+e.dataset.i]=e;e.onclick=()=>{sel=+e.dataset.i;draw();};});}
+document.querySelectorAll('.vb .btn').forEach(b=>b.onclick=()=>{V=+b.dataset.v;document.querySelectorAll('.vb .btn').forEach(x=>x.classList.toggle('on',x===b));draw();});
+const f2=v=>(v/1000).toFixed(2);
+function cell(i){const c=D?D.c[i]:[0,0,0,0];return{mv:c[0],n:c[1],mn:c[2],mx:c[3],vk:VK[i]};}
+function draw(){for(let i=0;i<N*N;i++){const e=td[i],x=cell(i);let t='',bg='',cls='';
+if(V===1||(V===0&&!x.n)){t=f2(x.vk);if(V===0){cls='e';}else bg='rgba(59,130,246,'+(0.08+0.6*x.vk/5000).toFixed(2)+')';}
+if(V===0&&x.n){t=f2(x.mv);bg='rgba(59,130,246,'+(0.12+0.68*x.mv/5000).toFixed(2)+')';}
+if(V===2){if(x.n){const d=(x.mv-x.vk)/1000,a=Math.min(Math.abs(d)/0.6,1);t=(d>0?'+':'')+d.toFixed(2);
+bg=Math.abs(d)<0.08?'var(--line)':(d>0?'rgba(239,68,68,':'rgba(59,130,246,')+(0.15+0.6*a).toFixed(2)+')';}else{t='·';cls='e';}}
+if(V===3){if(x.n){t=x.n>9999?Math.round(x.n/1000)+'k':x.n;bg='rgba(34,197,94,'+(0.1+0.7*Math.min(Math.log10(x.n+1)/4,1)).toFixed(2)+')';}else{t='·';cls='e';}}
+e.textContent=t;e.style.background=bg;e.className=cls+(D&&D.cur&&D.cur[0]*N+D.cur[1]===i?' cur':'')+(sel===i?' sel':'');}
+if(sel>=0){const x=cell(sel),r=Math.floor(sel/N),c=sel%N;I.textContent='≈'+K[r]+' кПа (ДАД ≈'+KV[r].toFixed(2)+' В) · '+C[c]+' об/хв: '+
+(x.n?'ДМРВ '+f2(x.mv)+' В (мін '+f2(x.mn)+', макс '+f2(x.mx)+', кадрів '+x.n+') · ':'даних ще немає · ')+'VanKo '+f2(x.vk)+' В'+
+(x.n?' · різниця '+((x.mv-x.vk)>0?'+':'')+((x.mv-x.vk)/1000).toFixed(2)+' В':'');}}
+async function poll(){if(busy)return;busy=1;try{const r=await fetch('/map.json');if(r.ok){D=await r.json();draw();}}catch(e){}busy=0;}
+draw();poll();setInterval(poll,1000);
+)JS" "</script></body></html>");
+  out.finish();
+}
+
+void handleMapJson() {
+  static map16::Cell cells[MAP16_N][MAP16_N];   // svc — єдина задача вебу; не на стеку
+  int8_t cr = -1, cc = -1;
+  map16::snapshot(cells, cr, cc);
+  ChunkedPrint out(server);
+  beginChunked("application/json");
+  if (cr >= 0) out.printf("{\"cur\":[%d,%d],\"c\":[", cr, cc);
+  else out.print("{\"cur\":null,\"c\":[");
+  for (uint8_t r = 0; r < MAP16_N; r++)
+    for (uint8_t c = 0; c < MAP16_N; c++) {
+      const map16::Cell& x = cells[r][c];
+      out.printf("%s[%u,%u,%u,%u]", (r || c) ? "," : "", x.mean_mv, x.n, x.min_mv, x.max_mv);
+    }
+  out.print("]}");
+  out.finish();
+}
+
+void handleMapCsv() {
+  static map16::Cell cells[MAP16_N][MAP16_N];
+  int8_t cr, cc;
+  map16::snapshot(cells, cr, cc);
+  server.sendHeader("Content-Disposition", "attachment; filename=dmrv_map16.csv");
+  ChunkedPrint out(server);
+  beginChunked("text/csv; charset=utf-8");
+  out.print("row,col,kpa_est,map_v_est,rpm,maf_v_mean,maf_v_min,maf_v_max,frames,vanko_v,delta_v\n");
+  for (uint8_t r = 0; r < MAP16_N; r++)
+    for (uint8_t c = 0; c < MAP16_N; c++) {
+      const map16::Cell& x = cells[r][c];
+      const float vk = map16::vankoMv(r, c) / 1000.0f;
+      out.printf("%u,%u,%.1f,%.3f,%u,", r, c, map16::rowKpa(r), map16::rowMapV(r), MAP16_RPM[c]);
+      if (x.n) out.printf("%.3f,%.3f,%.3f,%u,%.3f,%.3f\n", x.mean_mv / 1000.0f, x.min_mv / 1000.0f,
+                          x.max_mv / 1000.0f, x.n, vk, x.mean_mv / 1000.0f - vk);
+      else out.printf(",,,0,%.3f,\n", vk);
+    }
+  out.finish();
+}
+
+void handleMapReset() {
+  map16::reset();
+  server.sendHeader("Location", "/map");
+  server.send(303);
+}
+
 void handleNasClear() {
   nas::requestClear();
   server.sendHeader("Location", "/settings");
@@ -1030,6 +1140,10 @@ void startAp() {
     server.on("/nas/clear", HTTP_POST, handleNasClear);
     server.on("/g19/eeprom", HTTP_POST, handleG19Eeprom);
     server.on("/bypass", HTTP_POST, handleBypass);
+    server.on("/map", HTTP_GET, handleMap);
+    server.on("/map.json", HTTP_GET, handleMapJson);
+    server.on("/map.csv", HTTP_GET, handleMapCsv);
+    server.on("/map/reset", HTTP_POST, handleMapReset);
     g_routes = true;
   }
   server.begin();

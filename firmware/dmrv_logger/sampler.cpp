@@ -1,4 +1,5 @@
 #include "sampler.h"
+#include "map16.h"
 #include "config.h"
 #include "rpm_counter.h"
 #include "capture_control.h"
@@ -190,6 +191,10 @@ void taskFn(void*) {
       const float map_v = (s.flags & FLAG_MAP_ADC_ERR) ? -1.0f : s.map_adc * (ADS_FSR_V / 32768.0f) * MAP_DIVIDER_RATIO;
       engine::update(rpm_now, map_v, lam_v, static_cast<uint32_t>(t_map / 1000));
       s.flags = static_cast<uint8_t>((s.flags & ~FLAG_ENGINE_MASK) | (engine::state() << FLAG_ENGINE_SHIFT));
+      // Карта 16×16 для сторінки /map (лише перегляд): медіана вікна й сталий режим — усередині.
+      const float ref_v = s.ref_adc * (ADS_FSR_V / 32768.0f) * REF_DIVIDER_RATIO;
+      map16::onSample(rpm_now, map_v, ref_v, !(s.flags & (FLAG_MAP_ADC_ERR | FLAG_REF_ADC_ERR)),
+                      static_cast<uint32_t>(t_map / 1000));
     }
 
     // ЦАП не знайшовся при старті — шукаємо знову; знайшовся — відновлюємо збережений байпас.

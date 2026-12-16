@@ -27,6 +27,7 @@
 #include "settings.h"
 #include "home_net.h"
 #include "nas_upload.h"
+#include "map16.h"
 
 namespace {
 
@@ -305,6 +306,7 @@ void svcTask(void*) {
     static bool led_err = false;
     if (millis() - led_check_ms >= STATUS_LED_CHECK_MS) { led_check_ms = millis(); led_err = web::hasProblems(); }
     status_led::update(web::running(), led_err, g19::bypassActive());
+    map16::service(millis(), !g19::bypassActive());   // у байпасі у flash не пишемо
 
     if (g_live && millis() - g_last_live >= LIVE_INTERVAL_MS) {
       g_last_live = millis();
@@ -331,6 +333,7 @@ void setup() {
   if (g19::present() && settings::get().bypass_on) g19::setBypass(true);
   g_ads_ok = g_ads.begin(Wire, ADS1115_ADDR);
   rpm::begin(PIN_RPM, RPM_EDGE);
+  map16::begin();   // збережена карта /map (NVS, кілька мс) — до старту циклу, що її заповнює
   const bool sampler_ok = sampler::begin(&g_ads);
 
   Serial.begin(SERIAL_BAUD);
