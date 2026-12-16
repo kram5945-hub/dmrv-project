@@ -778,11 +778,13 @@ void handleSettings() {
   }
 
   // --- Оновлення прошивки файлом .bin (перенесено з головної сторінки) ---
+  out.print("<h2>Оновлення прошивки · " FW_VERSION "</h2><div class=card>");
+  out.print(flash::isSd()
+                ? "<p class=muted style='margin:0 0 10px'>Лише при заглушеному двигуні. Логування стане на паузу, "
+                  "логи на картці лишаються, після оновлення плата перезапуститься. "
+                : "<p class=muted style='margin:0 0 10px'>Лише при заглушеному двигуні. Логування стане на паузу, "
+                  "<b>перед прошивкою всі логи буде видалено</b>, після оновлення плата перезапуститься. ");
   out.print(
-      "<h2>Оновлення прошивки · " FW_VERSION "</h2>"
-      "<div class=card>"
-      "<p class=muted style='margin:0 0 10px'>Лише при заглушеному двигуні. Логування стане на паузу, "
-      "<b>перед прошивкою всі логи буде видалено</b>, після оновлення плата перезапуститься. "
       "Файл: Arduino IDE → Скетч → Експортувати скомпільований бінарний файл → "
       "<b>dmrv_logger.ino.bin</b> (не merged/bootloader).</p>"
       "<input type=file id=fw accept='.bin' style='width:100%;margin-bottom:10px'>"
@@ -1164,9 +1166,9 @@ void handleUpdateUpload() {
     g_update_err = "";
     g_update_resume = capture::active();
     capture::stop(nullptr);   // штатно закрити поточний файл логу перед записом прошивки
-    // За вказівкою власника всі логи видаляються ПЕРЕД записом прошивки
-    // (і тоді, якщо оновлення потім не вдасться).
-    flash::removeAll();
+    // Логи у внутрішній flash видаляються ПЕРЕД записом прошивки (вказівка власника). На картці microSD
+    // логи прошивці не заважають — не видаляються (рішення власника 16.12.2026).
+    if (!flash::isSd()) flash::removeAll();
     if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) g_update_err = Update.errorString();
   } else if (up.status == UPLOAD_FILE_WRITE) {
     // Update сам перевіряє заголовок образу ESP32 і відхиляє не-прошивку.
