@@ -14,6 +14,7 @@
 #include "map16.h"
 #include "screen_awake_js.h"
 #include "fw_version.h"
+#include "pc_link.h"
 
 #include <WiFi.h>
 #include <WebServer.h>
@@ -1120,32 +1121,26 @@ draw();poll();setInterval(poll,1000);
 }
 
 void handleMapJson() {
-  static map16::Cell cells[MAP16_N][MAP16_N];   // svc — єдина задача вебу; не на стеку
-  int8_t cr = -1, cc = -1, cm = -1;
-  const uint8_t m = static_cast<uint8_t>(server.arg("m").toInt());
-  map16::snapshot(m == 2 ? map16::WARM_MAP : m, cells, cr, cc, cm);   // для робочої — лише поточна комірка
-  if (m == 2) {   // робоча карта: [мВ, 1, мВ, мВ] або нулі для незаданої комірки
-    static uint16_t w[MAP16_N][MAP16_N];
-    map16::workSnapshot(w);
-    for (uint8_t r = 0; r < MAP16_N; r++)
-      for (uint8_t c = 0; c < MAP16_N; c++) {
-        const bool set = w[r][c] != map16::WORK_EMPTY;
-        cells[r][c] = map16::Cell{set ? w[r][c] : uint16_t(0), set ? w[r][c] : uint16_t(0),
-                                  set ? w[r][c] : uint16_t(0), uint16_t(set ? 1 : 0)};
-      }
-  }
   ChunkedPrint out(server);
+  server.sendHeader("Cache-Control", "no-store");
   beginChunked("application/json");
-  out.printf("{\"eng\":%u,\"run\":%s,\"cm\":%d,", static_cast<unsigned>(engine::state()),
-             sampler::engineRunning() ? "true" : "false", cm);
-  if (cr >= 0) out.printf("\"cur\":[%d,%d],\"c\":[", cr, cc);
-  else out.print("\"cur\":null,\"c\":[");
-  for (uint8_t r = 0; r < MAP16_N; r++)
-    for (uint8_t c = 0; c < MAP16_N; c++) {
-      const map16::Cell& x = cells[r][c];
-      out.printf("%s[%u,%u,%u,%u]", (r || c) ? "," : "", x.mean_mv, x.n, x.min_mv, x.max_mv);
-    }
-  out.print("]}");
+  web::printMapJson(out, static_cast<uint8_t>(server.arg("m").toInt()));
+  out.finish();
+}
+
+// Програма на ПК (tools/pc/): ті самі дані, що й кабелем (pc_link.h).
+void handlePcLive() {
+  char json[400];
+  pc::liveJson(json, sizeof(json));
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", json);
+}
+
+void handlePcInfo() {
+  ChunkedPrint out(server);
+  server.sendHeader("Cache-Control", "no-store");
+  beginChunked("application/json");
+  pc::printInfo(out);
   out.finish();
 }
 
@@ -1490,6 +1485,8 @@ void startAp() {
     server.on("/settings/export", HTTP_GET, handleSettingsExport);
     server.on("/map", HTTP_GET, handleMap);
     server.on("/map.json", HTTP_GET, handleMapJson);
+    server.on("/pc/live", HTTP_GET, handlePcLive);
+    server.on("/pc/info", HTTP_GET, handlePcInfo);
     server.on("/map.csv", HTTP_GET, handleMapCsv);
     server.on("/map/reset", HTTP_POST, handleMapReset);
     server.on("/map/work.csv", HTTP_GET, handleMapWorkCsv);
@@ -1520,6 +1517,34 @@ void apOnlyOff() {
   WiFi.softAPdisconnect(true);
   WiFi.mode(WIFI_STA);
   g_ap_on = false;
+}
+
+// JSON карти m (0 прогріта, 1 холодна, 2 робоча) — для /map.json і для кабелю (команда "pc map N").
+// Лише із задачі сервісів (svc): статичні буфери.
+void printMapJson(Print& out, uint8_t m) {
+  static map16::Cell cells[MAP16_N][MAP16_N];   // svc — єдина задача вебу; не на стеку
+  int8_t cr = -1, cc = -1, cm = -1;
+  map16::snapshot(m == 2 ? map16::WARM_MAP : m, cells, cr, cc, cm);   // для робочої — лише поточна комірка
+  if (m == 2) {   // робоча карта: [мВ, 1, мВ, мВ] або нулі для незаданої комірки
+    static uint16_t w[MAP16_N][MAP16_N];
+    map16::workSnapshot(w);
+    for (uint8_t r = 0; r < MAP16_N; r++)
+      for (uint8_t c = 0; c < MAP16_N; c++) {
+        const bool set = w[r][c] != map16::WORK_EMPTY;
+        cells[r][c] = map16::Cell{set ? w[r][c] : uint16_t(0), set ? w[r][c] : uint16_t(0),
+                                  set ? w[r][c] : uint16_t(0), uint16_t(set ? 1 : 0)};
+      }
+  }
+  out.printf("{\"m\":%u,\"eng\":%u,\"run\":%s,\"cm\":%d,", static_cast<unsigned>(m),
+             static_cast<unsigned>(engine::state()), sampler::engineRunning() ? "true" : "false", cm);
+  if (cr >= 0) out.printf("\"cur\":[%d,%d],\"c\":[", cr, cc);
+  else out.print("\"cur\":null,\"c\":[");
+  for (uint8_t r = 0; r < MAP16_N; r++)
+    for (uint8_t c = 0; c < MAP16_N; c++) {
+      const map16::Cell& x = cells[r][c];
+      out.printf("%s[%u,%u,%u,%u]", (r || c) ? "," : "", x.mean_mv, x.n, x.min_mv, x.max_mv);
+    }
+  out.print("]}");
 }
 
 void begin() {
