@@ -255,7 +255,7 @@ bool isOurLog(const char* name) {
   return n > 9 && strncmp(name, "dmrv_", 5) == 0 && strcmp(name + n - 4, ".csv") == 0;
 }
 
-using Name = std::array<char, 48>;
+using Name = std::array<char, 64>;
 
 // Видаляє на NAS наші логи, для яких del(name) == true, порціями по NAS_DELETE_BATCH імен:
 // список → видалення → знову список (поки порція повна). Пам'ять — лише одна порція.
@@ -353,7 +353,7 @@ bool uploadOne(uint16_t idx, const settings::Net& n, char* out_name, size_t name
 
   int64_t start_ms = 0;
   char start_local[24] = "";
-  char name[48];
+  char name[64];
   const bool startup = flash::isStartup(idx);   // лог запуску (п. 10) — «_start» у кінці імені
   if (flash::startEpochMs(idx, start_ms) &&
       home_net::formatLocal(start_ms, "%Y-%m-%d %H:%M:%S", start_local, sizeof(start_local))) {
@@ -367,7 +367,7 @@ bool uploadOne(uint16_t idx, const settings::Net& n, char* out_name, size_t name
     else
       snprintf(name, sizeof(name), "dmrv_notime_%03u%s.csv", idx, startup ? "_start" : "");
   }
-  char tmp[56];
+  char tmp[72];
   snprintf(tmp, sizeof(tmp), ".%s.part", name);
 
   Ftp ftp;
@@ -430,7 +430,7 @@ void taskFn(void*) {
     snprintf(g_st.state, sizeof(g_st.state), "відправляється файл #%u", idx);
     xSemaphoreGive(g_mtx);
 
-    char name[48] = "";
+    char name[64] = "";
     char err[96] = "";
     const bool ok = uploadOne(idx, n, name, sizeof(name), err, sizeof(err));
     flash::setBusy(0);
