@@ -10,7 +10,9 @@ namespace capture {
 
 // Відкриває перший файл (викликати ДО sampler::begin). Якщо ads_ok == false, логування
 // заборонене до перезавантаження: CSV без валідних даних ADS1115 не створюється.
-bool begin(bool ads_ok);
+// open_file=false — запис вимкнено в налаштуваннях: усе готове, але файл не відкривається
+// (стан як після «Пауза»; увімкнути — start()).
+bool begin(bool ads_ok, bool open_file = true);
 // Викликається із задачі збору щоцикл. measure_us — тривалість вимірювання в цьому циклі.
 void onSample(const Sample& s, uint32_t measure_us);
 

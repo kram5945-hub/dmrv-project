@@ -122,7 +122,7 @@ void writerTask(void*) {
 
 }  // namespace
 
-bool begin(bool ads_ok) {
+bool begin(bool ads_ok, bool open_file) {
   if (!g_lock) g_lock = xSemaphoreCreateMutex();
   g_allowed = ads_ok;
   if (!g_allowed) return false;
@@ -133,6 +133,10 @@ bool begin(bool ads_ok) {
   }
   if (!g_writer) xTaskCreatePinnedToCore(writerTask, "writer", 8192, nullptr, 3, &g_writer, 0);  // ядро 0: ядро 1 — збір
   Lock l;
+  if (!open_file) {
+    g_user_paused = true;
+    return false;
+  }
   openNewFileLocked();
   return g_active;
 }

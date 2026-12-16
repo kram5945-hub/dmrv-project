@@ -356,8 +356,11 @@ void setup() {
   // Файл відкривається вже після старту циклу (пріоритет — вихід G19), тож перші
   // ~сотні мс після ввімкнення в лог не потрапляють.
   // Без ADS1115 запис заблоковано: CSV з невалідними даними не створюється.
-  if (capture::begin(g_ads_ok)) {
+  const bool log_on = settings::get().log_on;
+  if (capture::begin(g_ads_ok, log_on)) {
     Serial.printf("# логування почато, файл %u\n", capture::currentFileIndex());
+  } else if (g_ads_ok && !log_on) {
+    Serial.println("# запис логів вимкнено в налаштуваннях (веб: Налаштування → Запис логів)");
   } else if (!g_ads_ok) {
     Serial.println("# логування ЗАБЛОКОВАНО: ADS1115 не ініціалізувався. Live/status працюють");
   } else if (!g_flash_ok) {

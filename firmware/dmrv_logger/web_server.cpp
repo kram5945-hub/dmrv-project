@@ -255,7 +255,8 @@ void handleRoot() {
 
   // Стан логування — у шапці, щоб було видно одразу.
   const char* pill_cls = capture::active() ? "ok" : (!capture::allowed() ? "bad" : "warn");
-  const char* pill_txt = capture::active() ? "Запис" : (!capture::allowed() ? "Заблоковано" : "Пауза");
+  const char* pill_txt = capture::active() ? "Запис"
+                         : (!capture::allowed() ? "Заблоковано" : (settings::get().log_on ? "Пауза" : "Запис вимкнено"));
 
   out.printf(
       "<!doctype html><html><head><meta charset=utf-8>"
@@ -432,7 +433,7 @@ setInterval(()=>{if(on())poll();},1000);window.addEventListener('resize',draw);
                capture::currentFileIndex(), 1000.0f / sampler::periodMs());
   else
     out.printf("<details class=sp id=sp-log><summary>Логування<span class=cnt>%s</span></summary>",
-               capture::allowed() ? "пауза" : "заблоковано");
+               !capture::allowed() ? "заблоковано" : (settings::get().log_on ? "пауза" : "вимкнено"));
   out.print("<div class=card>");
   if (capture::active()) {
     out.printf(
@@ -677,6 +678,19 @@ void handleSettings() {
     }
     out.print("</div>");
   }
+  // Запис логів: вмикається/вимикається тут і запам'ятовується (прохання власника 16.12.2026).
+  {
+    const bool on = n.log_on;
+    out.printf(
+        "<h2>Запис логів</h2><div class=card><div class=row style='border:0;padding:0 0 10px'>"
+        "<span>Запис у пам'ять плати</span><span class='pill %s'>%s</span></div>"
+        "<form method=post action=/log style='margin:0'><input type=hidden name=on value=%d>"
+        "<input class='btn %s full' type=submit value='%s'></form>"
+        "<p class=muted style='margin:8px 0 0'>Запам'ятовується: після ввімкнення плати запис %s. "
+        "Вимірювання, вихід G19, веб і карта працюють незалежно від цього.</p></div>",
+        on ? "ok" : "warn", on ? "увімкнено" : "вимкнено", on ? 0 : 1, on ? "danger" : "",
+        on ? "Вимкнути запис логів" : "Увімкнути запис логів", on ? "почнеться сам" : "не почнеться");
+  }
   // Пам'ять для логів (перенесено з головної сторінки на прохання власника 14.12.2026).
   {
     const size_t total = flash::totalBytes();
@@ -778,6 +792,16 @@ void handleG19Eeprom() {
 
 // Програмний байпас: вмикає/вимикає цикл двигуна; стан зберігається (NVS). Вимкнення на працюючому
 // двигуні заборонене.
+void handleLogSwitch() {
+  settings::Net n = settings::get();
+  n.log_on = server.arg("on") == "1";
+  settings::set(n);
+  if (n.log_on) capture::start(nullptr);
+  else capture::stop(nullptr);   // штатно закрити поточний файл
+  server.sendHeader("Location", "/settings");
+  server.send(303);
+}
+
 void handleBypass() {
   const bool ok = sampler::setBypass(server.arg("on") == "1");
   server.sendHeader("Location", ok ? "/" : "/?bp=run");
@@ -1140,6 +1164,7 @@ void startAp() {
     server.on("/nas/clear", HTTP_POST, handleNasClear);
     server.on("/g19/eeprom", HTTP_POST, handleG19Eeprom);
     server.on("/bypass", HTTP_POST, handleBypass);
+    server.on("/log", HTTP_POST, handleLogSwitch);
     server.on("/map", HTTP_GET, handleMap);
     server.on("/map.json", HTTP_GET, handleMapJson);
     server.on("/map.csv", HTTP_GET, handleMapCsv);
