@@ -40,11 +40,16 @@ void forEachProblem(F item) {
   char buf[320];
   if (!g_ads_ok_ref)
     item("bad", "ADS1115 не відповідає: запис заблоковано до перезапуску. Перевірте живлення, SDA/SCL.");
-  if (!flash::mounted()) item("bad", "Пам'ять для логів недоступна — див. кнопку форматування вище.");
+  if (!flash::mounted())
+    item("bad", flash::isSd()
+                    ? (flash::sdInfo().state == flash::SdState::Lost
+                           ? "Картка microSD зникла під час роботи — запис логів зупинено, шукаю картку знову. G19 працює."
+                           : "Картки microSD немає або вона не читається — запис логів зупинено. G19 працює.")
+                    : "Пам'ять для логів недоступна — див. кнопку форматування вище.");
   if (capture::allowed() && flash::mounted() && !capture::active() && !capture::userPaused())
     item("bad", "Запис не йде: не вдалося відкрити файл логу (бракує місця?).");
   if (capture::droppedTotal()) {
-    snprintf(buf, sizeof(buf), "Відкинуто %lu записів: черга запису переповнилась (flash не встигає).",
+    snprintf(buf, sizeof(buf), "Відкинуто %lu записів: черга запису переповнилась (пам'ять не встигає).",
              static_cast<unsigned long>(capture::droppedTotal()));
     item("bad", buf);
   }
@@ -285,17 +290,23 @@ void handleRoot() {
   // --- Стан системи ---
   // Стан вимірювань (з /live) — угорі, поруч зі станом ADS1115 і Flash.
   out.printf(
-      "<div class=chips><span class='pill %s'>ADS1115 %s</span><span class='pill %s'>Flash %s</span>"
+      "<div class=chips><span class='pill %s'>ADS1115 %s</span><span class='pill %s'>%s %s</span>"
       "<span class='pill ok' id=l_st>Сигнали: <span id=l_flags>—</span></span></div>",
-      g_ads_ok_ref ? "ok" : "bad", g_ads_ok_ref ? "OK" : "немає",
-      flash::mounted() ? "ok" : "bad", flash::mounted() ? "OK" : "помилка");
+      g_ads_ok_ref ? "ok" : "bad", g_ads_ok_ref ? "OK" : "немає", flash::mounted() ? "ok" : "bad",
+      flash::isSd() ? "microSD" : "Flash", flash::mounted() ? "OK" : (flash::isSd() ? "немає" : "помилка"));
 
   if (server.hasArg("bp"))
     out.print("<div class=card style='margin-top:10px'><p class=bad style='margin:0'>Байпас не вимкнено: двигун "
               "працює — вихід G19 упав би на стартове значення. Заглушіть двигун і повторіть.</p></div>");
 
+  // Картки немає — пояснення (форматування картки з плати немає: FAT — на ПК).
+  if (!flash::mounted() && flash::isSd()) {
+    out.print("<div class=card style='margin-top:10px'><p class=bad style='margin:0'>Картки microSD немає або вона "
+              "не читається: запис логів зупинено. Вихід G19 і байпас працюють. Вставте картку (FAT32) — плата "
+              "підхопить її сама за кілька секунд. Стан картки — у Налаштуваннях.</p></div>");
+  }
   // Пам'ять для логів пошкоджена (порожня нова плата форматується сама при старті).
-  if (!flash::mounted()) {
+  if (!flash::mounted() && !flash::isSd()) {
     out.print(
         "<div class=card style='margin-top:10px'><p class=bad style='margin:0 0 10px'>Пам'ять для логів "
         "пошкоджена. Автоматично не форматується, щоб не стерти логи, які ще можна відновити.</p>"
@@ -489,17 +500,18 @@ setInterval(()=>{if(on())poll();},1000);window.addEventListener('resize',draw);
 
   // --- Закриті файли у flash, новіші зверху ---
 
-  // Кількість закритих файлів — для заголовка спойлера (до самого списку).
-  const uint16_t last = flash::lastIndex();
-  const uint16_t open_idx = flash::currentOpenIndex();
-  uint16_t n_files = 0;
-  for (uint16_t i = last; i >= 1; --i)
-    if (i != open_idx && flash::exists(i)) n_files++;
+  // Кількість закритих файлів — для заголовка спойлера (до самого списку). На картці файлів може
+  // бути сотні — показуємо WEB_FILES_SHOWN найновіших (один обхід каталогу, без перебору номерів).
+  static uint16_t idxs[WEB_FILES_SHOWN];
+  const uint16_t n_files = flash::fileCount();
+  const uint16_t n_shown = flash::closedIndices(idxs, WEB_FILES_SHOWN);
   out.printf("<details class=sp id=sp-files><summary>Збережені записи<span class=cnt>%u</span></summary>"
              "<div class=card style='padding:4px 14px'>", n_files);
+  if (n_files > n_shown)
+    out.printf("<p class=muted style='margin:8px 0'>Показано %u найновіших з %u.</p>", n_shown, n_files);
   bool any = false;
-  for (uint16_t i = last; i >= 1; --i) {
-    if (i == open_idx) continue;
+  for (uint16_t k = 0; k < n_shown; ++k) {
+    const uint16_t i = idxs[k];
     flash::Reader r;
     if (!r.open(i)) continue;
     const CaptureStats st = r.stats();
@@ -717,10 +729,45 @@ void handleSettings() {
   check(out, "on", "Відправляти логи на NAS", n.upload_on);
   out.print("<button class='btn full' form=cfg>Зберегти</button>");
   out.print("</div>");
+  // Картка microSD: стан і вільне місце (прохання власника 16.12.2026).
+  if (flash::isSd()) {
+    const flash::SdInfo si = flash::sdInfo();
+    const bool ok = si.state == flash::SdState::Ok && flash::mounted();
+    const char* type = si.card_type == 1 ? "MMC" : si.card_type == 2 ? "SDSC" : si.card_type == 3 ? "SDHC/SDXC" : "—";
+    auto human = [](uint64_t b, char* buf, size_t n) {
+      if (b >= 1024ULL * 1024 * 1024) snprintf(buf, n, "%.1f ГБ", b / 1073741824.0);
+      else snprintf(buf, n, "%.0f МБ", b / 1048576.0);
+    };
+    out.printf("<h2>Картка microSD</h2><div class=card><div class=row style='border:0;padding:0 0 8px'>"
+               "<span>Стан</span><span class='pill %s'>%s</span></div>",
+               ok ? "ok" : "bad",
+               ok ? "працює" : (si.state == flash::SdState::Lost ? "зникла — шукаю знову" : "немає або не читається"));
+    if (ok) {
+      char tot[24], fr[24], cap[24];
+      human(si.total, tot, sizeof(tot));
+      human(si.free, fr, sizeof(fr));
+      human(si.card_bytes, cap, sizeof(cap));
+      const unsigned used_pct = si.total ? static_cast<unsigned>((si.total - si.free) * 100 / si.total) : 0;
+      out.printf("<div class=row><span>Тип і обсяг</span><span class=muted>%s · %s</span></div>"
+                 "<div class=row><span>Вільно</span><span class=muted>%s з %s</span></div>"
+                 "<div class=bar><i style='width:%u%%'></i></div>"
+                 "<div class=row style='border:0'><span>Файлів логів</span><span class=muted>%u (не більше %u)</span></div>",
+                 type, cap, fr, tot, used_pct, flash::fileCount(), SD_MAX_FILES);
+    } else {
+      out.print("<p class=muted style='margin:0'>Запис логів зупинено; вихід G19 і байпас працюють. Вставте картку "
+                "(FAT32) — плата перевіряє кожні кілька секунд і підхопить її сама.</p>");
+    }
+    if (si.lost_count)
+      out.printf("<p class=muted style='margin:8px 0 0'>Картка зникала з моменту старту: %lu раз.</p>",
+                 static_cast<unsigned long>(si.lost_count));
+    out.printf("<p class=muted style='margin:8px 0 0'>Коли вільного місця менше %u МБ або файлів більше %u — "
+               "найстаріші видаляються автоматично. Відправлені на NAS файли з картки видаляються.</p></div>",
+               static_cast<unsigned>(SD_RESERVE_BYTES / 1048576), SD_MAX_FILES);
+  } else
   // Пам'ять для логів (перенесено з головної сторінки на прохання власника 14.12.2026).
   {
-    const size_t total = flash::totalBytes();
-    const size_t free_b = flash::freeBytes();
+    const uint64_t total = flash::totalBytes();
+    const uint64_t free_b = flash::freeBytes();
     const unsigned used_pct = total ? static_cast<unsigned>((total - free_b) * 100 / total) : 0;
     out.printf(
         "<h2>Пам'ять для логів</h2><div class=card><div class=row style='border:0;padding:0'>"

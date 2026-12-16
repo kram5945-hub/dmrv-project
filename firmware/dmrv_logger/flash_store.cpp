@@ -2,12 +2,30 @@
 #include "config.h"
 #include <FS.h>
 #include <LittleFS.h>
+#include <SD.h>
+#include <SPI.h>
 #include "esp_partition.h"
 #include <sys/time.h>
 #include "esp_timer.h"
 
 namespace flash {
 namespace {
+
+// Файлова система логів: картка (SD) або внутрішня flash (LittleFS) — див. LOG_STORAGE_SD.
+fs::FS& FSX() {
+  if (LOG_STORAGE_SD) return SD;
+  return LittleFS;
+}
+
+// Номери файлів: на картці файлів може бути багато (видаляються після відправки на NAS або
+// понад SD_MAX_FILES), тож лічильник іде далі за 999; ім'я «/cap_1000.bin» — та сама схема.
+constexpr uint16_t MAX_INDEX = LOG_STORAGE_SD ? 60000 : 999;
+
+SdState s_sd_state = SdState::None;
+uint8_t s_card_type = 0;
+uint64_t s_card_bytes = 0, s_sd_total = 0, s_sd_free = 0;
+uint32_t s_sd_lost = 0;
+uint32_t s_sd_last_try_ms = 0;
 
 constexpr uint32_t HEADER_MAGIC   = 0x56524D44;   // "DMRV" у little-endian
 constexpr uint32_t FOOTER_MAGIC   = 0x444E4546;   // "FEND" у little-endian
@@ -69,9 +87,9 @@ void timePathFor(uint16_t index, char* buf, size_t len) {
 bool removeFiles(uint16_t index) {
   char path[24];
   timePathFor(index, path, sizeof(path));
-  if (LittleFS.exists(path)) LittleFS.remove(path);
+  if (FSX().exists(path)) FSX().remove(path);
   pathFor(index, path, sizeof(path));
-  return LittleFS.remove(path);
+  return FSX().remove(path);
 }
 
 // Поточний реальний час у мс, або 0, якщо годинник ще не синхронізовано.
@@ -89,7 +107,7 @@ uint16_t indexOf(const char* name) {
   unsigned idx = 0;
   char tail[8] = {};
   if (sscanf(name, "cap_%u.%7s", &idx, tail) != 2) return 0;
-  if (strcmp(tail, "bin") != 0 || idx == 0 || idx > 999) return 0;
+  if (strcmp(tail, "bin") != 0 || idx == 0 || idx > MAX_INDEX) return 0;
   return static_cast<uint16_t>(idx);
 }
 
@@ -97,7 +115,7 @@ uint16_t indexOf(const char* name) {
 uint16_t oldestClosedIndex() {
   if (!s_ok) return 0;
   uint16_t best = 0;
-  File root = LittleFS.open("/");
+  File root = FSX().open("/");
   if (!root) return 0;
   for (File f = root.openNextFile(); f; f = root.openNextFile()) {
     const uint16_t i = indexOf(f.name());
@@ -108,12 +126,67 @@ uint16_t oldestClosedIndex() {
 
 // Видаляє найстаріші закриті файли, доки вільного місця не стане щонайменше
 // need_free байт, або доки видаляти вже нічого. Відкритий файл не чіпає ніколи.
-void makeRoom(size_t need_free) {
-  while (s_ok && freeBytes() < need_free) {
+void refreshSdFree();
+uint16_t countClosed();
+
+void makeRoom(uint64_t need_free) {
+  // На картці — ще й межа кількості файлів (новий файл теж рахуємо).
+  uint16_t files = LOG_STORAGE_SD ? countClosed() : 0;
+  while (s_ok && (freeBytes() < need_free || (LOG_STORAGE_SD && files + 1 > SD_MAX_FILES))) {
     const uint16_t victim = oldestClosedIndex();
     if (!victim) break;
     removeFiles(victim);
+    if (files) files--;
+    if (LOG_STORAGE_SD) refreshSdFree();
   }
+}
+
+// Картка не відповідає (вийняли, контакт): закрити все й чекати повторного підключення.
+void sdLost() {
+  if (s_open_file) s_open_file.close();
+  s_open_index = 0;
+  s_ok = false;
+  s_sd_state = SdState::Lost;
+  s_sd_lost++;
+  SD.end();
+}
+
+void refreshSdFree() {
+  if (!s_ok) return;
+  s_sd_total = SD.totalBytes();
+  const uint64_t used = SD.usedBytes();
+  s_sd_free = s_sd_total > used ? s_sd_total - used : 0;
+}
+
+bool mountSd() {
+  static bool spi_started = false;
+  if (!spi_started) {
+    SPI.begin(PIN_SD_SCK, PIN_SD_MISO, PIN_SD_MOSI, PIN_SD_CS);
+    spi_started = true;
+  }
+  if (!SD.begin(PIN_SD_CS, SPI, SD_SPI_HZ, "/sd", 5, false)) return false;
+  s_card_type = static_cast<uint8_t>(SD.cardType());
+  if (s_card_type == CARD_NONE) {
+    SD.end();
+    return false;
+  }
+  s_card_bytes = SD.cardSize();
+  s_ok = true;
+  s_sd_state = SdState::Ok;
+  refreshSdFree();   // перший раз FAT може рахувати вільне місце довше — це ще до старту запису
+  return true;
+}
+
+uint16_t countClosed() {
+  if (!s_ok) return 0;
+  uint16_t n = 0;
+  File root = FSX().open("/");
+  if (!root) return 0;
+  for (File f = root.openNextFile(); f; f = root.openNextFile()) {
+    const uint16_t i = indexOf(f.name());
+    if (i && i != s_open_index) n++;
+  }
+  return n;
 }
 
 }  // namespace
@@ -138,6 +211,10 @@ bool s_auto_formatted = false;
 }  // namespace
 
 bool begin() {
+  if (LOG_STORAGE_SD) {
+    s_sd_last_try_ms = millis();
+    return mountSd();   // LittleFS для логів не монтується зовсім
+  }
   s_ok = LittleFS.begin(false);
   // Автоформатування ЛИШЕ порожнього розділу (нова плата): стирати там нічого.
   // Якщо файлова система вже була, але не монтується — НЕ форматуємо, щоб не
@@ -153,6 +230,7 @@ bool mounted() { return s_ok; }
 bool autoFormatted() { return s_auto_formatted; }
 
 bool format() {
+  if (LOG_STORAGE_SD) return false;   // картку не форматуємо з плати (FAT — на ПК)
   if (s_open_file) {
     s_open_file.close();
     s_open_index = 0;
@@ -162,13 +240,60 @@ bool format() {
   return s_ok;
 }
 
-size_t freeBytes() { return s_ok ? LittleFS.totalBytes() - LittleFS.usedBytes() : 0; }
-size_t totalBytes() { return s_ok ? LittleFS.totalBytes() : 0; }
+uint64_t freeBytes() {
+  if (!s_ok) return 0;
+  if (LOG_STORAGE_SD) return s_sd_free;
+  return LittleFS.totalBytes() - LittleFS.usedBytes();
+}
+uint64_t totalBytes() {
+  if (!s_ok) return 0;
+  if (LOG_STORAGE_SD) return s_sd_total;
+  return LittleFS.totalBytes();
+}
+
+bool isSd() { return LOG_STORAGE_SD; }
+
+SdInfo sdInfo() {
+  SdInfo i;
+  i.state = s_sd_state;
+  i.card_type = s_card_type;
+  i.card_bytes = s_ok ? s_card_bytes : 0;
+  i.total = s_ok ? s_sd_total : 0;
+  i.free = s_ok ? s_sd_free : 0;
+  i.lost_count = s_sd_lost;
+  return i;
+}
+
+bool retryMount(uint32_t now_ms) {
+  if (!LOG_STORAGE_SD || s_ok) return false;
+  if (now_ms - s_sd_last_try_ms < SD_RETRY_MS) return false;
+  s_sd_last_try_ms = now_ms;
+  SD.end();
+  return mountSd();
+}
+
+uint16_t fileCount() { return countClosed(); }
+
+uint16_t closedIndices(uint16_t* out, uint16_t max) {
+  if (!s_ok || !out || !max) return 0;
+  uint16_t n = 0;   // out тримається відсортованим за спаданням; лишаються max найбільших
+  File root = FSX().open("/");
+  if (!root) return 0;
+  for (File f = root.openNextFile(); f; f = root.openNextFile()) {
+    const uint16_t idx = indexOf(f.name());
+    if (!idx || idx == s_open_index) continue;
+    if (n == max && idx <= out[n - 1]) continue;
+    uint16_t pos = (n < max) ? n++ : static_cast<uint16_t>(max - 1);
+    while (pos > 0 && out[pos - 1] < idx) { out[pos] = out[pos - 1]; pos--; }
+    out[pos] = idx;
+  }
+  return n;
+}
 
 uint16_t lastIndex() {
   if (!s_ok) return 0;
   uint16_t best = 0;
-  File root = LittleFS.open("/");
+  File root = FSX().open("/");
   if (!root) return 0;
   for (File f = root.openNextFile(); f; f = root.openNextFile()) {
     const uint16_t i = indexOf(f.name());
@@ -180,7 +305,7 @@ uint16_t lastIndex() {
 uint16_t lastClosedIndex() {
   if (!s_ok) return 0;
   uint16_t best = 0;
-  File root = LittleFS.open("/");
+  File root = FSX().open("/");
   if (!root) return 0;
   for (File f = root.openNextFile(); f; f = root.openNextFile()) {
     const uint16_t i = indexOf(f.name());
@@ -192,15 +317,16 @@ uint16_t lastClosedIndex() {
 uint16_t currentOpenIndex() { return s_open_index; }
 
 void list(Print& out) {
-  if (!s_ok) { out.println("# flash: LittleFS недоступна"); return; }
+  if (!s_ok) { out.println(LOG_STORAGE_SD ? "# microSD: картки немає або не читається" : "# flash: LittleFS недоступна"); return; }
   bool any = false;
-  const uint16_t last = lastIndex();
-  for (uint16_t i = 1; i <= last; ++i) {
-    if (i == s_open_index) {
-      out.printf("#  %3u: пишеться зараз (деталі — status)\n", i);
-      any = true;
-      continue;
-    }
+  if (s_open_index) {
+    out.printf("#  %3u: пишеться зараз (деталі — status)\n", s_open_index);
+    any = true;
+  }
+  static uint16_t idxs[50];
+  const uint16_t n = closedIndices(idxs, 50);
+  for (int k = n - 1; k >= 0; --k) {   // старіші першими, як раніше
+    const uint16_t i = idxs[k];
     Reader r;
     if (!r.open(i)) continue;
     const CaptureStats& st = r.stats();
@@ -216,20 +342,23 @@ void list(Print& out) {
     any = true;
   }
   if (!any) out.println("#  (немає збережених записів)");
-  out.printf("# flash: вільно %u з %u байт\n", static_cast<unsigned>(freeBytes()),
-             static_cast<unsigned>(totalBytes()));
+  if (n == 50) out.println("#  (показано 50 найновіших)");
+  out.printf("# %s: вільно %llu з %llu КБ\n", LOG_STORAGE_SD ? "microSD" : "flash",
+             static_cast<unsigned long long>(freeBytes() / 1024), static_cast<unsigned long long>(totalBytes() / 1024));
 }
 
 bool exists(uint16_t index) {
   if (!s_ok || index == 0) return false;
   char path[24];
   pathFor(index, path, sizeof(path));
-  return LittleFS.exists(path);
+  return FSX().exists(path);
 }
 
 bool remove(uint16_t index) {
   if (!s_ok || index == 0 || index == s_open_index || index == s_busy_index) return false;
-  return removeFiles(index);
+  const bool ok = removeFiles(index);
+  if (LOG_STORAGE_SD) refreshSdFree();
+  return ok;
 }
 
 uint16_t oldestClosed() { return oldestClosedIndex(); }
@@ -240,7 +369,7 @@ bool setStartEpochMs(uint16_t index, int64_t epoch_ms) {
   if (!s_ok || index == 0 || epoch_ms <= 0) return false;
   char path[24];
   timePathFor(index, path, sizeof(path));
-  File f = LittleFS.open(path, FILE_WRITE);
+  File f = FSX().open(path, FILE_WRITE);
   if (!f) return false;
   const bool ok = f.write(reinterpret_cast<const uint8_t*>(&epoch_ms), sizeof(epoch_ms)) == sizeof(epoch_ms);
   f.close();
@@ -252,8 +381,8 @@ bool startEpochMs(uint16_t index, int64_t& epoch_ms) {
   if (!s_ok || index == 0) return false;
   char path[24];
   timePathFor(index, path, sizeof(path));
-  if (!LittleFS.exists(path)) return false;
-  File f = LittleFS.open(path, FILE_READ);
+  if (!FSX().exists(path)) return false;
+  File f = FSX().open(path, FILE_READ);
   if (!f) return false;
   const bool ok = f.read(reinterpret_cast<uint8_t*>(&epoch_ms), sizeof(epoch_ms)) == sizeof(epoch_ms);
   f.close();
@@ -263,13 +392,19 @@ bool startEpochMs(uint16_t index, int64_t& epoch_ms) {
 bool removeAll() {
   if (!s_ok) return false;
   bool ok = true;
-  const uint16_t last = lastIndex();
-  for (uint16_t i = 1; i <= last; ++i) {
-    if (i == s_open_index || i == s_busy_index) continue;
-    char path[24];
-    pathFor(i, path, sizeof(path));
-    if (LittleFS.exists(path)) ok = removeFiles(i) && ok;
+  // Порціями: список номерів → видалити → знову (не видаляємо під час обходу каталогу).
+  static uint16_t idxs[64];
+  for (uint16_t guard = 0; guard < 2000; ++guard) {
+    const uint16_t n = closedIndices(idxs, 64);
+    uint16_t removed = 0;
+    for (uint16_t k = 0; k < n; ++k) {
+      if (idxs[k] == s_busy_index) continue;
+      if (removeFiles(idxs[k])) removed++;
+      else ok = false;
+    }
+    if (!removed) break;
   }
+  if (LOG_STORAGE_SD) refreshSdFree();
   return ok;
 }
 
@@ -280,16 +415,21 @@ uint16_t openNewCapture(const CaptureFixedMeta& meta) {
     s_open_index = 0;
   }
 
-  makeRoom(FLASH_RESERVE_BYTES);
-  if (freeBytes() < FLASH_RESERVE_BYTES) return 0;
+  const uint64_t reserve = LOG_STORAGE_SD ? SD_RESERVE_BYTES : FLASH_RESERVE_BYTES;
+  makeRoom(reserve);
+  if (freeBytes() < reserve) return 0;
 
-  const uint16_t index = lastIndex() + 1;
-  if (index > 999) return 0;   // номери вичерпано; знадобиться delall або чистка вручну
+  const uint32_t next = static_cast<uint32_t>(lastIndex()) + 1;
+  if (next > MAX_INDEX) return 0;   // номери вичерпано; знадобиться delall або чистка вручну
+  const uint16_t index = static_cast<uint16_t>(next);
   char path[24];
   pathFor(index, path, sizeof(path));
 
-  s_open_file = LittleFS.open(path, FILE_WRITE);
-  if (!s_open_file) return 0;
+  s_open_file = FSX().open(path, FILE_WRITE);
+  if (!s_open_file) {
+    if (LOG_STORAGE_SD) sdLost();   // місце є, а файл не створюється — найімовірніше, картки вже немає
+    return 0;
+  }
 
   FileHeader h{};
   h.magic = HEADER_MAGIC;
@@ -312,7 +452,8 @@ uint16_t openNewCapture(const CaptureFixedMeta& meta) {
       s_open_file.write(reinterpret_cast<const uint8_t*>(&ext), sizeof(ext)) != sizeof(ext) ||
       s_open_file.write(reinterpret_cast<const uint8_t*>(&ext5), sizeof(ext5)) != sizeof(ext5)) {
     s_open_file.close();
-    LittleFS.remove(path);
+    FSX().remove(path);
+    if (LOG_STORAGE_SD) sdLost();
     return 0;
   }
   s_open_file.flush();
@@ -321,7 +462,7 @@ uint16_t openNewCapture(const CaptureFixedMeta& meta) {
   // home_net при першій синхронізації. Старий файл часу з тим самим номером прибираємо.
   char tpath[24];
   timePathFor(index, tpath, sizeof(tpath));
-  if (LittleFS.exists(tpath)) LittleFS.remove(tpath);
+  if (FSX().exists(tpath)) FSX().remove(tpath);
   const int64_t now_ms = nowEpochMs();
   if (now_ms) setStartEpochMs(index, now_ms);
   return index;
@@ -330,6 +471,16 @@ uint16_t openNewCapture(const CaptureFixedMeta& meta) {
 bool appendRecords(const Sample* recs, size_t n) {
   if (!s_ok || !s_open_file || !recs || !n) return false;
   const size_t bytes = n * sizeof(Sample);
+  if (LOG_STORAGE_SD) {
+    // Місце на картці перевіряється при відкритті файлу (запас SD_RESERVE_BYTES ≫ файл на 5 хв);
+    // тут — лише облік, без звернень до FAT. Запис не вдався — картки, найімовірніше, немає.
+    if (s_open_file.write(reinterpret_cast<const uint8_t*>(recs), bytes) != bytes) {
+      sdLost();
+      return false;
+    }
+    s_sd_free = s_sd_free > bytes ? s_sd_free - bytes : 0;
+    return true;
+  }
   // Звільняємо місце заздалегідь, щоб пакет записався цілком, а не обірвався посередині.
   if (freeBytes() < bytes + FLASH_RESERVE_BYTES) makeRoom(bytes + FLASH_RESERVE_BYTES);
   return s_open_file.write(reinterpret_cast<const uint8_t*>(recs), bytes) == bytes;
@@ -351,6 +502,10 @@ bool closeCurrent(const CaptureStats& stats) {
   s_open_file.flush();
   s_open_file.close();
   s_open_index = 0;
+  if (LOG_STORAGE_SD) {
+    if (!ok) sdLost();
+    else refreshSdFree();
+  }
   return ok;
 }
 
@@ -360,7 +515,7 @@ bool Reader::open(uint16_t index) {
   char path[24];
   pathFor(index, path, sizeof(path));
 
-  File* f = new File(LittleFS.open(path, FILE_READ));
+  File* f = new File(FSX().open(path, FILE_READ));
   if (!*f) { delete f; return false; }
 
   FileHeader h{};

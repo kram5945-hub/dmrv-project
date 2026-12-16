@@ -63,8 +63,8 @@ void printHelp() {
 }
 
 void printStatus() {
-  Serial.printf("# fw %s, ADS1115 %s, flash %s\n", FW_VERSION, g_ads_ok ? "OK" : "НЕ ЗНАЙДЕНО",
-                flash::mounted() ? "OK" : "ПОМИЛКА");
+  Serial.printf("# fw %s, ADS1115 %s, %s %s\n", FW_VERSION, g_ads_ok ? "OK" : "НЕ ЗНАЙДЕНО",
+                flash::isSd() ? "microSD" : "flash", flash::mounted() ? "OK" : "НЕМАЄ/ПОМИЛКА");
   if (capture::active()) {
     Serial.printf("# логування: ЙДЕ, файл %u, %lu записів, %.0f с, max_cycle_us=%lu\n",
                   capture::currentFileIndex(), static_cast<unsigned long>(capture::currentFileRecords()),
@@ -80,8 +80,9 @@ void printStatus() {
   }
   Serial.printf("# період %u мс (%.0f Гц), mode=%u\n", sampler::periodMs(), 1000.0f / sampler::periodMs(),
                 sampler::mode());
-  Serial.printf("# flash: вільно %u з %u байт\n", static_cast<unsigned>(flash::freeBytes()),
-                static_cast<unsigned>(flash::totalBytes()));
+  Serial.printf("# %s: вільно %llu з %llu КБ, файлів %u\n", flash::isSd() ? "microSD" : "flash",
+                static_cast<unsigned long long>(flash::freeBytes() / 1024),
+                static_cast<unsigned long long>(flash::totalBytes() / 1024), flash::fileCount());
   const rpm::Snapshot r = rpm::read();
   Serial.printf("# RPM: імпульсів %lu, відкинуто як завади %lu\n",
                 static_cast<unsigned long>(r.total_pulses), static_cast<unsigned long>(r.rejected_pulses));
@@ -351,7 +352,10 @@ void setup() {
 
   g_flash_ok = flash::begin();
   if (flash::autoFormatted()) Serial.println("# пам'ять для логів була порожня — відформатовано автоматично");
-  if (!g_flash_ok)
+  if (!g_flash_ok && flash::isSd())
+    Serial.println("# УВАГА: картки microSD немає або вона не читається — запис логів зупинено (G19 працює); "
+                   "плата шукатиме картку кожні кілька секунд");
+  else if (!g_flash_ok)
     Serial.println("# УВАГА: пам'ять для логів пошкоджена і НЕ форматується автоматично, щоб не стерти логи. "
                    "Кнопка на веб-сторінці або 'format YES'. Також перевірте Partition Scheme");
 

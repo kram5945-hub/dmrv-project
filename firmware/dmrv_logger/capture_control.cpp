@@ -109,9 +109,19 @@ void writerTask(void*) {
     Lock l;
     if (got && g_active) appendLocked(it);
     if (got) drainLocked();
+    const uint32_t now = millis();
+    // Картка microSD зникла посеред файлу — запис зупинено (файл закрито в flash_store).
+    if (g_active && !flash::mounted()) {
+      batch::clear();
+      g_file_index = 0;
+      g_active = false;
+    }
+    // Картки немає — раз на SD_RETRY_MS шукаємо знову (і на паузі, щоб веб показував картку);
+    // з'явилась — новий файл, якщо запис не на паузі.
+    const bool remounted = !flash::mounted() && flash::retryMount(now);
+    if (remounted && !g_active && g_allowed && !g_user_paused) openNewFileLocked();
     if (!g_active) continue;
 
-    const uint32_t now = millis();
     if (now - g_last_flush_ms >= FORCE_FLUSH_INTERVAL_MS) flushBatchLocked();
     if (now - g_file_open_ms >= CAPTURE_FILE_DURATION_MS) {
       closeFileLocked();
