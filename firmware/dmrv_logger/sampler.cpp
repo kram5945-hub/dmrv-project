@@ -15,7 +15,7 @@ Ads1115* s_ads = nullptr;
 TaskHandle_t s_task = nullptr;
 portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 
-volatile uint16_t s_period_ms = DEFAULT_PERIOD_MS;
+volatile uint16_t s_period_ms = LOG_STORAGE_SD ? DEFAULT_PERIOD_MS_SD : DEFAULT_PERIOD_MS;   // п. 6: 200 Гц з карткою
 volatile uint8_t s_mode = 0;
 
 Sample s_latest{};

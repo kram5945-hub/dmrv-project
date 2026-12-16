@@ -118,6 +118,7 @@ void begin() {
 void onSample(float rpm, float map_v, float ref_v, bool ok, uint8_t engine_state, uint32_t now_ms) {
   if (!ok) return;   // збій читання — пропускаємо кадр; вікно скидається, лише якщо збої тривали довше MAP16_GAP_MS
   if (s_raw_fill && now_ms - s_last_ms > MAP16_GAP_MS) restartWindow();
+  else if (s_raw_fill && now_ms - s_last_ms < MAP16_FRAME_MS) return;   // 200 Гц: беремо ≈ кожен 4-й кадр
   s_last_ms = now_ms;
   if (rpm < MAP16_MIN_RPM) { restartWindow(); return; }
 
