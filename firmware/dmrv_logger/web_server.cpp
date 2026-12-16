@@ -247,7 +247,17 @@ const char PAGE_CSS[] =
     "footer{margin:24px 4px 8px;line-height:1.5}"
     "#tc{width:100%;height:240px;display:block}"
     "label.lg{display:inline-flex;align-items:center;gap:6px;margin:0 14px 6px 0;font-size:13px;color:var(--text)}"
-    "label.lg i{width:16px;height:3px;border-radius:2px;display:inline-block}label.lg input{margin:0}";
+    "label.lg i{width:16px;height:3px;border-radius:2px;display:inline-block}label.lg input{margin:0}"
+    ".nav{display:flex;gap:4px;margin:0 0 14px;border-bottom:1px solid var(--line)}"
+    ".nav a{padding:9px 12px;color:var(--muted);text-decoration:none;font-size:15px;"
+    "border-bottom:2px solid transparent;margin-bottom:-1px}"
+    ".nav a.on{color:var(--text);border-bottom-color:var(--accent);font-weight:600}";
+
+// Однакова навігація вгорі кожної сторінки (прохання власника 16.12.2026). active: 0 головна, 1 карта, 2 налаштування.
+void printNav(Print& out, int active) {
+  out.printf("<nav class=nav><a href=/%s>Головна</a><a href=/map%s>Карта</a><a href=/settings%s>Налаштування</a></nav>",
+             active == 0 ? " class=on" : "", active == 1 ? " class=on" : "", active == 2 ? " class=on" : "");
+}
 
 void handleRoot() {
   ChunkedPrint out(server);
@@ -262,10 +272,9 @@ void handleRoot() {
       "<!doctype html><html><head><meta charset=utf-8>"
       "<meta name=viewport content='width=device-width,initial-scale=1'>"
       "<title>ДМРВ logger</title><style>%s</style></head><body>"
-      "<header><h1>ДМРВ logger<small>v%s</small></h1><span style='display:flex;gap:8px;align-items:center'>"
-      "<span class='pill %s'>%s</span><a class='btn sec sm' href=/map title='Карта 16×16'>Карта</a>"
-      "<a class='btn sec sm' href=/settings title='Налаштування'>⚙</a></span></header>",
+      "<header><h1>ДМРВ logger<small>v%s</small></h1><span class='pill %s'>%s</span></header>",
       PAGE_CSS, FW_VERSION, pill_cls, pill_txt);
+  printNav(out, 0);
 
   // --- Стан системи ---
   // Стан вимірювань (з /live) — угорі, поруч зі станом ADS1115 і Flash.
@@ -304,8 +313,8 @@ void handleRoot() {
   // --- Поточні значення (оновлюються з /live раз на секунду) ---
   out.printf(
       "<h2>Наживо</h2><div class=tiles>"
-      "<div class='tile big'><div class=k>RPM · %.0f імп/об</div><div class=v id=l_rpm>—</div>"
-      "<div class=s>частота імпульсів <span id=l_hz>—</span> · двигун <span id=l_eng>—</span></div></div>"
+      "<div class='tile%s'><div class=k>Оберти · %.0f імп/об</div><div class=v id=l_rpm>—</div>"
+      "<div class=s><span id=l_hz>—</span></div><div class=s>двигун <span id=l_eng>—</span></div></div>"
       "<div class=tile><div class=k>ДАД (MAP)%s</div><div class=v id=l_map_kpa>—</div>"
       "<div class=s id=l_map>—</div></div>"
       "<div class=tile><div class=k>ДМРВ</div><div class=v id=l_ref>—</div></div>"
@@ -313,15 +322,22 @@ void handleRoot() {
       "<div class='tile wide'><div class=k>Вихід G19 · задано ЦАП</div><div class=v id=l_g19>—</div>"
       "<div class=s id=l_g19s>—</div>%s</div>"
       "</div><div class=muted id=l_err style='margin:8px 4px'></div>",
-      RPM_PULSES_PER_REV, MAP_KPA_EST_ENABLED ? " · орієнтовно" : "",
+      settings::lambdaOn() ? "" : " wide", RPM_PULSES_PER_REV, MAP_KPA_EST_ENABLED ? " · орієнтовно" : "",
       settings::lambdaOn() ? "<div class=tile><div class=k>Лямбда-зонд</div><div class=v id=l_lam>—</div>"
                              "<div class=s id=l_lams>—</div></div>" : "",
+      // Байпас: окремо стан і дія (прохання власника 16.12.2026).
       !g19::present() ? ""
       : g19::bypassRequested()
-          ? "<form method=post action=/bypass style='margin:10px 0 0'><input type=hidden name=on value=0>"
+          ? "<div class=row style='border:0;padding:12px 0 0'><span>Програмний байпас</span>"
+            "<span class='pill warn'>увімкнено</span></div>"
+            "<div class=muted>G19 повторює вхід ДМРВ (заводська схема).</div>"
+            "<form method=post action=/bypass style='display:block;margin:0'><input type=hidden name=on value=0>"
             "<input class='btn sec full' type=submit value='Вимкнути байпас'></form>"
-          : "<form method=post action=/bypass style='margin:10px 0 0'><input type=hidden name=on value=1>"
-            "<input class='btn sec full' type=submit value='Байпас: G19 повторює ДМРВ'></form>");
+          : "<div class=row style='border:0;padding:12px 0 0'><span>Програмний байпас</span>"
+            "<span class=muted>вимкнено</span></div>"
+            "<form method=post action=/bypass style='display:block;margin:0'><input type=hidden name=on value=1>"
+            "<input class='btn sec full' type=submit value='Увімкнути байпас'></form>"
+            "<div class=muted style='margin-top:6px'>Увімкнений байпас: G19 повторює вхід ДМРВ (заводська схема).</div>");
   out.print(
       "<script>"
       "function u(){fetch('/live').then(r=>r.json()).then(d=>{"
@@ -527,7 +543,7 @@ void printAttr(Print& out, const char* v) {
 
 void field(Print& out, const char* label, const char* name, const char* type, const char* value,
            const char* hint) {
-  out.printf("<label style='display:block;margin-top:10px'>%s<input type=%s name=%s value='", label, type, name);
+  out.printf("<label style='display:block;margin-top:10px'>%s<input form=cfg type=%s name=%s value='", label, type, name);
   printAttr(out, value);
   out.printf("' autocomplete=off autocapitalize=off style='width:100%%;margin-top:4px;background:var(--bg);"
              "color:var(--text);border:1px solid var(--line);border-radius:8px;padding:9px;font-size:15px'></label>");
@@ -536,7 +552,7 @@ void field(Print& out, const char* label, const char* name, const char* type, co
 
 void check(Print& out, const char* name, const char* label, bool on) {
   out.printf("<label style='display:flex;gap:8px;align-items:center;margin-top:12px;font-size:15px;color:var(--text)'>"
-             "<input type=checkbox name=%s value=1%s> %s</label>", name, on ? " checked" : "", label);
+             "<input form=cfg type=checkbox name=%s value=1%s> %s</label>", name, on ? " checked" : "", label);
 }
 
 void handleSettings() {
@@ -547,8 +563,9 @@ void handleSettings() {
       "<!doctype html><html><head><meta charset=utf-8>"
       "<meta name=viewport content='width=device-width,initial-scale=1'>"
       "<title>Налаштування · ДМРВ logger</title><style>%s</style></head><body>"
-      "<header><h1>Налаштування<small>v%s</small></h1><a class='btn sec sm' href=/>← Назад</a></header>",
+      "<header><h1>Налаштування<small>v%s</small></h1></header>",
       PAGE_CSS, FW_VERSION);
+  printNav(out, 2);
   if (server.hasArg("ok"))
     out.print("<div class=card style='margin-bottom:10px'><span class='pill ok'>Збережено</span></div>");
   if (server.hasArg("err"))
@@ -604,80 +621,9 @@ void handleSettings() {
     out.print("</div>");
   }
 
-  out.print("<form method=post action=/settings style='display:block;margin:0'>");
-
-  out.print("<h2>Домашня мережа Wi-Fi</h2><div class=card>");
-  check(out, "son", "Підключатися до домашньої мережі", n.sta_on);
-  out.print("<p class=muted style='margin:6px 0 0'>Паралельно зі своєю точкою доступу DMRV-logger.</p>");
-  field(out, "Назва мережі (SSID)", "ss", "text", n.sta_ssid, "");
-  field(out, "Пароль", "sp", "password", "", n.sta_pass[0] ? "Збережено. Залиште порожнім, щоб не змінювати." : "");
-  out.printf("<div style='margin-top:12px;display:flex;gap:16px'>"
-             "<label style='display:flex;gap:6px;align-items:center;font-size:15px;color:var(--text)'>"
-             "<input type=radio name=dhcp value=1%s onchange=ipv()> Адреса від роутера (DHCP)</label>"
-             "<label style='display:flex;gap:6px;align-items:center;font-size:15px;color:var(--text)'>"
-             "<input type=radio name=dhcp value=0%s onchange=ipv()> Вручну</label></div><div id=ipf>",
-             n.dhcp ? " checked" : "", n.dhcp ? "" : " checked");
-  field(out, "IP-адреса", "ip", "text", n.ip, "Напр. 192.168.1.60 — поза діапазоном DHCP роутера.");
-  field(out, "Шлюз", "gw", "text", n.gw, "Зазвичай адреса роутера, напр. 192.168.1.1");
-  field(out, "Маска", "mk", "text", n.mask[0] ? n.mask : "255.255.255.0", "");
-  field(out, "DNS", "dn", "text", n.dns, "Порожньо — як шлюз.");
-  out.print("</div><script>function ipv(){document.getElementById('ipf').style.display="
-            "document.querySelector('input[name=dhcp]:checked').value==='0'?'':'none';}ipv();</script>");
-  out.print("</div>");
-
-  out.print("<h2>Датчики</h2><div class=card>");
-  check(out, "lam", "Лямбда-зонд підключено (A2: опитування, колонки в лозі, плитка наживо)", n.lambda_on);
-  out.print("</div>");
-
-  // Стартове значення виходу G19 (п. 9): поле тут, запис у EEPROM ЦАП — окремою кнопкою нижче.
-  out.print("<h2>Вихід G19</h2><div class=card>");
-  char g19mv[8];
-  snprintf(g19mv, sizeof(g19mv), "%u", n.g19_start_mv);
-  char g19hint[320];
-  snprintf(g19hint, sizeof(g19hint),
-           "Напруга рідного ДМРВ при ввімкненому запалюванні й заглушеному двигуні, мВ (%u–%u). "
-           "Плата виставляє її при старті й командою dac off.", G19_START_MIN_MV, G19_START_MAX_MV);
-  field(out, "Стартове значення, мВ", "g19", "number", g19mv, g19hint);
-  out.print("</div>");
-  out.print("<h2>Служби</h2><div class=card>");
-  check(out, "mdns", "Ім'я dmrv.local (вдома сторінка відкривається за іменем)", n.mdns_on);
-  check(out, "ntp", "Реальний час з інтернету (дата й час у назвах файлів на NAS)", n.ntp_on);
-  out.print("</div>");
-
-  out.print("<h2>NAS (FTP)</h2><div class=card>");
-  out.print("<p class=muted style='margin:0'>Закриті логи відправляються як CSV і після підтвердження NAS "
-            "видаляються з плати. TrueNAS: System → Services → FTP, окремий користувач і dataset.</p>");
-  field(out, "Адреса NAS", "fh", "text", n.ftp_host, "IP, напр. 192.168.1.10");
-  char port[8];
-  snprintf(port, sizeof(port), "%u", n.ftp_port);
-  field(out, "Порт FTP", "fp", "number", port, "");
-  field(out, "Користувач", "fu", "text", n.ftp_user, "");
-  field(out, "Пароль", "fw", "password", "", n.ftp_pass[0] ? "Збережено. Залиште порожнім, щоб не змінювати." : "");
-  field(out, "Папка на NAS", "fd", "text", n.ftp_dir, "Зазвичай порожньо: файли лягають у домашню теку користувача FTP. Підтеку вказуйте лише за потреби — створиться, якщо немає.");
-  check(out, "on", "Відправляти логи на NAS", n.upload_on);
-  out.print("</div>");
-
-  out.print("<input class='btn full' type=submit value='Зберегти'></form>");
-
-  // Пам'ять ЦАП (EEPROM): те, що MCP4725 видає одразу після ввімкнення живлення, ще до старту прошивки.
-  // Записується лише цією кнопкою (ресурс записів EEPROM обмежений).
-  if (g19::present()) {
-    out.print("<h2>Пам'ять ЦАП (EEPROM)</h2><div class=card>");
-    out.printf("<div class=row><span>Після ввімкнення живлення</span><span>%.3f В</span></div>"
-               "<div class=row><span>Стартове значення</span><span>%.3f В</span></div>",
-               g19::eepromMillivolts() / 1000.0f, g19::startMillivolts() / 1000.0f);
-    if (server.hasArg("ee") && g19::eepromLastFailed())
-      out.print("<div class=bad style='margin-top:8px'>Запис у пам'ять ЦАП не вдався (I²C).</div>");
-    if (g19::eepromMatchesStart()) {
-      out.print("<p class=muted style='margin:8px 0 0'>Збігається — записувати не потрібно.</p>");
-    } else {
-      out.print("<p class=muted style='margin:8px 0 0'>Відрізняється: до старту прошивки (~0,3 с після "
-                "ввімкнення) ЦАП видає значення з пам'яті. Записати стартове значення?</p>"
-                "<form method=post action=/g19/eeprom style='margin:0'>"
-                "<input class='btn sec full' type=submit value='Записати в пам&#39;ять ЦАП'></form>");
-    }
-    out.print("</div>");
-  }
+  // Порядок розділів (прохання власника 16.12.2026): запис логів → G19 → датчики → мережа й NAS → пам'ять.
+  // Поля налаштувань належать формі #cfg (атрибут form=), тож картки можна ставити в будь-якому порядку.
+  out.print("<form id=cfg method=post action=/settings style='display:none'></form>");
   // Запис логів: вмикається/вимикається тут і запам'ятовується (прохання власника 16.12.2026).
   {
     const bool on = n.log_on;
@@ -691,6 +637,76 @@ void handleSettings() {
         on ? "ok" : "warn", on ? "увімкнено" : "вимкнено", on ? 0 : 1, on ? "danger" : "",
         on ? "Вимкнути запис логів" : "Увімкнути запис логів", on ? "почнеться сам" : "не почнеться");
   }
+  // Стартове значення виходу G19 (п. 9): поле тут, запис у EEPROM ЦАП — окремою кнопкою нижче.
+  out.print("<h2>Вихід G19</h2><div class=card>");
+  char g19mv[8];
+  snprintf(g19mv, sizeof(g19mv), "%u", n.g19_start_mv);
+  char g19hint[320];
+  snprintf(g19hint, sizeof(g19hint),
+           "Напруга рідного ДМРВ при ввімкненому запалюванні й заглушеному двигуні, мВ (%u–%u). "
+           "Плата виставляє її при старті й командою dac off.", G19_START_MIN_MV, G19_START_MAX_MV);
+  field(out, "Стартове значення, мВ", "g19", "number", g19mv, g19hint);
+  out.print("<button class='btn full' form=cfg>Зберегти</button>");
+  // Пам'ять ЦАП (EEPROM): те, що MCP4725 видає одразу після ввімкнення живлення, ще до старту прошивки.
+  // Записується лише цією кнопкою (ресурс записів EEPROM обмежений).
+  if (g19::present()) {
+    out.print("<div class=row style='margin-top:14px;border-top:1px solid var(--line);padding-top:10px'>"
+              "<b style='font-size:14px'>Пам'ять ЦАП (EEPROM)</b><span></span></div>");
+    out.printf("<div class=row><span>Після ввімкнення живлення</span><span>%.3f В</span></div>"
+               "<div class=row><span>Стартове значення</span><span>%.3f В</span></div>",
+               g19::eepromMillivolts() / 1000.0f, g19::startMillivolts() / 1000.0f);
+    if (server.hasArg("ee") && g19::eepromLastFailed())
+      out.print("<div class=bad style='margin-top:8px'>Запис у пам'ять ЦАП не вдався (I²C).</div>");
+    if (g19::eepromMatchesStart()) {
+      out.print("<p class=muted style='margin:8px 0 0'>Збігається — записувати не потрібно.</p>");
+    } else {
+      out.print("<p class=muted style='margin:8px 0 0'>Відрізняється: до старту прошивки (~0,3 с після "
+                "ввімкнення) ЦАП видає значення з пам'яті. Записати стартове значення?</p>"
+                "<form method=post action=/g19/eeprom style='margin:0'>"
+                "<input class='btn sec full' type=submit value='Записати в пам&#39;ять ЦАП'></form>");
+    }
+  }
+  out.print("</div>");
+  out.print("<h2>Датчики</h2><div class=card>");
+  check(out, "lam", "Лямбда-зонд підключено (A2: опитування, колонки в лозі, плитка наживо)", n.lambda_on);
+  out.print("<button class='btn full' form=cfg>Зберегти</button>");
+  out.print("</div>");
+  out.print("<h2>Мережа й NAS</h2>");
+  out.print("<div class=card><b style='font-size:14px'>Домашня мережа Wi-Fi</b>");
+  check(out, "son", "Підключатися до домашньої мережі", n.sta_on);
+  out.print("<p class=muted style='margin:6px 0 0'>Паралельно зі своєю точкою доступу DMRV-logger.</p>");
+  field(out, "Назва мережі (SSID)", "ss", "text", n.sta_ssid, "");
+  field(out, "Пароль", "sp", "password", "", n.sta_pass[0] ? "Збережено. Залиште порожнім, щоб не змінювати." : "");
+  out.printf("<div style='margin-top:12px;display:flex;gap:16px'>"
+             "<label style='display:flex;gap:6px;align-items:center;font-size:15px;color:var(--text)'>"
+             "<input form=cfg type=radio name=dhcp value=1%s onchange=ipv()> Адреса від роутера (DHCP)</label>"
+             "<label style='display:flex;gap:6px;align-items:center;font-size:15px;color:var(--text)'>"
+             "<input form=cfg type=radio name=dhcp value=0%s onchange=ipv()> Вручну</label></div><div id=ipf>",
+             n.dhcp ? " checked" : "", n.dhcp ? "" : " checked");
+  field(out, "IP-адреса", "ip", "text", n.ip, "Напр. 192.168.1.60 — поза діапазоном DHCP роутера.");
+  field(out, "Шлюз", "gw", "text", n.gw, "Зазвичай адреса роутера, напр. 192.168.1.1");
+  field(out, "Маска", "mk", "text", n.mask[0] ? n.mask : "255.255.255.0", "");
+  field(out, "DNS", "dn", "text", n.dns, "Порожньо — як шлюз.");
+  out.print("</div><script>function ipv(){document.getElementById('ipf').style.display="
+            "document.querySelector('input[name=dhcp]:checked').value==='0'?'':'none';}ipv();</script>");
+  out.print("</div>");
+  out.print("<div class=card style='margin-top:10px'><b style='font-size:14px'>Служби</b>");
+  check(out, "mdns", "Ім'я dmrv.local (вдома сторінка відкривається за іменем)", n.mdns_on);
+  check(out, "ntp", "Реальний час з інтернету (дата й час у назвах файлів на NAS)", n.ntp_on);
+  out.print("</div>");
+  out.print("<div class=card style='margin-top:10px'><b style='font-size:14px'>NAS (FTP)</b>");
+  out.print("<p class=muted style='margin:0'>Закриті логи відправляються як CSV і після підтвердження NAS "
+            "видаляються з плати. TrueNAS: System → Services → FTP, окремий користувач і dataset.</p>");
+  field(out, "Адреса NAS", "fh", "text", n.ftp_host, "IP, напр. 192.168.1.10");
+  char port[8];
+  snprintf(port, sizeof(port), "%u", n.ftp_port);
+  field(out, "Порт FTP", "fp", "number", port, "");
+  field(out, "Користувач", "fu", "text", n.ftp_user, "");
+  field(out, "Пароль", "fw", "password", "", n.ftp_pass[0] ? "Збережено. Залиште порожнім, щоб не змінювати." : "");
+  field(out, "Папка на NAS", "fd", "text", n.ftp_dir, "Зазвичай порожньо: файли лягають у домашню теку користувача FTP. Підтеку вказуйте лише за потреби — створиться, якщо немає.");
+  check(out, "on", "Відправляти логи на NAS", n.upload_on);
+  out.print("<button class='btn full' form=cfg>Зберегти</button>");
+  out.print("</div>");
   // Пам'ять для логів (перенесено з головної сторінки на прохання власника 14.12.2026).
   {
     const size_t total = flash::totalBytes();
@@ -822,8 +838,9 @@ void handleMap() {
       "#mt td.cur{outline:2px solid var(--warn);outline-offset:-2px}#mt td.sel{outline:2px solid var(--text);outline-offset:-2px}"
       ".vb{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.vb .btn.on{background:var(--accent);color:#fff}"
       "</style></head><body>"
-      "<header><h1>Карта 16×16<small>v%s</small></h1><a class='btn sec sm' href=/>← Назад</a></header>",
+      "<header><h1>Карта 16×16<small>v%s</small></h1></header>",
       PAGE_CSS, FW_VERSION);
+  printNav(out, 1);
   out.print("<div class=vb><button class='btn sec sm on' data-v=0>ДМРВ</button>"
             "<button class='btn sec sm' data-v=1>VanKo</button><button class='btn sec sm' data-v=2>Різниця</button>"
             "<button class='btn sec sm' data-v=3>Кадри</button></div>"
