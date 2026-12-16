@@ -591,6 +591,9 @@ void handleSettings() {
   printNav(out, 2);
   if (server.hasArg("ok"))
     out.print("<div class=card style='margin-bottom:10px'><span class='pill ok'>Збережено</span></div>");
+  if (server.hasArg("imp"))
+    out.print("<div class=card style='margin-bottom:10px'><span class='pill ok'>Налаштування імпортовано</span>"
+              "<p class=muted style='margin:8px 0 0'>Паролі лишились поточні; байпас і точку доступу не змінено.</p></div>");
   if (server.hasArg("err"))
     out.printf("<div class=card style='margin-bottom:10px'><span class='pill bad'>Не збережено: %s</span></div>",
                server.arg("err") == "2" ? "стартове значення G19 поза межами" : "перевірте IP-адресу, шлюз і маску");
@@ -783,7 +786,36 @@ void handleSettings() {
             "<p class=muted style='margin:0 0 10px'>Файл JSON з усіма налаштуваннями плати: домашня мережа, NAS, "
             "служби, лямбда, стартове значення G19, байпас, запис логів, точка доступу. Паролі Wi-Fi і FTP "
             "у файл не потрапляють — лише позначка, чи вони задані.</p>"
-            "<a class='btn sec full' href=/settings/export>Експортувати налаштування</a></div>");
+            "<a class='btn sec full' href=/settings/export>Експортувати налаштування</a>"
+            "<div style='margin-top:14px;border-top:1px solid var(--line);padding-top:10px'>"
+            "<b style='font-size:14px'>Імпорт</b>"
+            "<p class=muted style='margin:6px 0 10px'>Файл, експортований цією кнопкою. Поля перевіряються так само, "
+            "як при «Зберегти». Паролі Wi-Fi і FTP лишаються поточні (у файлі їх немає). Програмний байпас і точку "
+            "доступу імпорт не змінює — їх перемикайте кнопкою у вебі та кнопкою BOOT.</p>"
+            "<input type=file id=imf accept='.json,application/json' style='width:100%;margin-bottom:10px'>"
+            "<button class='btn sec full' style='margin-top:0' onclick='imp()'>Імпортувати налаштування</button>"
+            "<div class=muted id=imst style='margin-top:8px'></div></div></div>");
+  // Імпорт (прохання власника 16.12.2026): браузер читає JSON і надсилає ту саму форму, що й «Зберегти»
+  // (POST /settings — та сама перевірка полів), а запис логів — через /log. Без розбору JSON на платі.
+  out.printf("<script>const LOG_NOW=%s;", n.log_on ? "true" : "false");
+  out.print(R"JS(function imp(){const f=document.getElementById('imf').files[0],s=document.getElementById('imst');
+if(!f){s.textContent='Оберіть файл налаштувань (.json).';return;}
+const r=new FileReader();r.onload=async()=>{let j;try{j=JSON.parse(r.result);}catch(e){s.textContent='Це не JSON.';return;}
+if(!j||j.format!=='dmrv-settings-1'){s.textContent='Це не файл налаштувань ДМРВ logger.';return;}
+if(!confirm('Застосувати налаштування з файлу '+f.name+'? Паролі лишаться поточні.'))return;
+const w=j.home_wifi||{},v=j.services||{},n=j.nas||{},p=new URLSearchParams(),str=x=>(x===undefined||x===null)?'':String(x);
+if(w.enabled)p.append('son','1');p.append('dhcp',w.dhcp===false?'0':'1');p.append('ip',str(w.ip));p.append('gw',str(w.gateway));
+p.append('mk',str(w.mask));p.append('dn',str(w.dns));p.append('ss',str(w.ssid));
+if(v.mdns_dmrv_local)p.append('mdns','1');if(v.ntp)p.append('ntp','1');if(j.lambda_connected)p.append('lam','1');
+if(j.g19_start_mv)p.append('g19',str(j.g19_start_mv));
+p.append('fh',str(n.host));p.append('fp',str(n.port||21));p.append('fu',str(n.user));p.append('fd',str(n.dir));if(n.upload)p.append('on','1');
+s.textContent='Надсилаю…';
+try{const res=await fetch('/settings',{method:'POST',body:p});
+if(res.url.indexOf('err=')>=0){s.textContent=res.url.indexOf('err=2')>=0?'Не імпортовано: стартове значення G19 поза межами.':'Не імпортовано: перевірте IP-адресу, шлюз і маску у файлі.';return;}
+if(typeof j.logging==='boolean'&&j.logging!==LOG_NOW)await fetch('/log',{method:'POST',body:new URLSearchParams({on:j.logging?'1':'0'})});
+location.href='/settings?imp=1';}catch(e){s.textContent='Зв’язок обірвався. Якщо змінилась мережа — відкрийте сторінку знову й перевірте налаштування.';}};
+r.readAsText(f);}
+)JS" "</script>");
 
   // --- Оновлення прошивки файлом .bin (перенесено з головної сторінки) ---
   out.print("<h2>Оновлення прошивки · " FW_VERSION "</h2><div class=card>");
