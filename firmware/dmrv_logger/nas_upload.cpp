@@ -34,8 +34,7 @@ void setPruneInfo(const char* fmt, ...) {
   va_start(ap, fmt);
   vsnprintf(buf, sizeof(buf), fmt, ap);
   va_end(ap);
-  Serial.printf("# NAS: %s\n", buf);
-  if (!g_mtx) return;
+  if (!g_mtx) return;   // у Serial — окремий рядок англійською в місці виклику
   xSemaphoreTake(g_mtx, portMAX_DELAY);
   strlcpy(g_st.prune_info, buf, sizeof(g_st.prune_info));
   xSemaphoreGive(g_mtx);
@@ -60,14 +59,15 @@ int64_t nowEpochMs() {
 class Ftp {
 public:
   char err[96] = "";
+  char err_en[64] = "";   // те саме англійською для Serial
 
   bool open(const settings::Net& n) {
-    if (!ctrl_.connect(n.ftp_host, n.ftp_port, NAS_IO_TIMEOUT_MS)) return fail("NAS не відповідає (адреса/порт FTP)");
-    if (reply() != 220) return fail("NAS: немає привітання FTP");
+    if (!ctrl_.connect(n.ftp_host, n.ftp_port, NAS_IO_TIMEOUT_MS)) return fail("NAS не відповідає (адреса/порт FTP)", "NAS not responding (FTP address/port)");
+    if (reply() != 220) return fail("NAS: немає привітання FTP", "no FTP greeting");
     int c = cmd("USER %s", n.ftp_user);
     if (c == 331) c = cmd("PASS %s", n.ftp_pass);
-    if (c != 230) return fail("NAS: невірний користувач або пароль FTP");
-    if (cmd("TYPE I") != 200) return fail("NAS: TYPE I відхилено");
+    if (c != 230) return fail("NAS: невірний користувач або пароль FTP", "wrong FTP user or password");
+    if (cmd("TYPE I") != 200) return fail("NAS: TYPE I відхилено", "TYPE I rejected");
     return cwdPath(n.ftp_dir);
   }
 
@@ -78,17 +78,17 @@ public:
     uint16_t dport = 0;
     if (!pasv(dip, dport)) return false;
     WiFiClient data;
-    if (!data.connect(dip, dport, NAS_IO_TIMEOUT_MS)) return fail("NAS: не вдалося відкрити канал даних");
+    if (!data.connect(dip, dport, NAS_IO_TIMEOUT_MS)) return fail("NAS: не вдалося відкрити канал даних", "failed to open data channel");
     const int c = cmd("STOR %s", tmp_name);
-    if (c != 150 && c != 125) { data.stop(); return fail("NAS: запис файлу відхилено (права на папку?)"); }
+    if (c != 150 && c != 125) { data.stop(); return fail("NAS: запис файлу відхилено (права на папку?)", "file write rejected (folder permissions?)"); }
     BufferedPrint bp(data);
     const bool ok = writer(bp) && bp.flushAll();
     data.stop();
     const int done = reply();
-    if (!ok) return fail("NAS: обрив під час передачі");
-    if (done != 226 && done != 250) return fail("NAS не підтвердив отримання файлу");
+    if (!ok) return fail("NAS: обрив під час передачі", "connection lost during transfer");
+    if (done != 226 && done != 250) return fail("NAS не підтвердив отримання файлу", "NAS did not confirm the file");
     if (cmd("RNFR %s", tmp_name) != 350 || cmd("RNTO %s", name) != 250)
-      return fail("NAS: не вдалося перейменувати файл");
+      return fail("NAS: не вдалося перейменувати файл", "failed to rename the file");
     return true;
   }
 
@@ -100,9 +100,9 @@ public:
     uint16_t dport = 0;
     if (!pasv(dip, dport)) return false;
     WiFiClient data;
-    if (!data.connect(dip, dport, NAS_IO_TIMEOUT_MS)) return fail("NAS: не вдалося відкрити канал даних");
+    if (!data.connect(dip, dport, NAS_IO_TIMEOUT_MS)) return fail("NAS: не вдалося відкрити канал даних", "failed to open data channel");
     const int c = cmd("NLST");
-    if (c != 150 && c != 125) { data.stop(); return fail("NAS: список файлів відхилено"); }
+    if (c != 150 && c != 125) { data.stop(); return fail("NAS: список файлів відхилено", "file list rejected"); }
     char line[96];
     size_t n = 0;
     const uint32_t t0 = millis();
@@ -123,7 +123,7 @@ public:
     }
     data.stop();
     const int done = reply();
-    if (done != 226 && done != 250) return fail("NAS: список файлів не завершено");
+    if (done != 226 && done != 250) return fail("NAS: список файлів не завершено", "file list not completed");
     return true;
   }
 
@@ -171,8 +171,10 @@ private:
     bool ok_ = true;
   };
 
-  bool fail(const char* m) {
+  // m — для вебу (українською), en — для Serial (лише ASCII, рішення власника 16.12.2026).
+  bool fail(const char* m, const char* en) {
     strlcpy(err, m, sizeof(err));
+    strlcpy(err_en, en, sizeof(err_en));
     return false;
   }
 
@@ -225,11 +227,11 @@ private:
   bool pasv(IPAddress& ip, uint16_t& port) {
     char text[200];
     send("PASV");
-    if (reply(text, sizeof(text)) != 227) return fail("NAS: пасивний режим FTP відхилено");
+    if (reply(text, sizeof(text)) != 227) return fail("NAS: пасивний режим FTP відхилено", "FTP passive mode rejected");
     const char* p = strchr(text, '(');
     unsigned h1, h2, h3, h4, p1, p2;
     if (!p || sscanf(p, "(%u,%u,%u,%u,%u,%u)", &h1, &h2, &h3, &h4, &p1, &p2) != 6)
-      return fail("NAS: незрозуміла відповідь PASV");
+      return fail("NAS: незрозуміла відповідь PASV", "unexpected PASV reply");
     ip = ctrl_.remoteIP();   // адреса самого NAS (надійніше за адресу з відповіді)
     port = static_cast<uint16_t>(p1 * 256 + p2);
     return true;
@@ -240,10 +242,10 @@ private:
     if (!dir || !dir[0]) return true;
     char path[96];
     strlcpy(path, dir, sizeof(path));
-    if (path[0] == '/' && cmd("CWD /") != 250) return fail("NAS: немає доступу до кореня FTP");
+    if (path[0] == '/' && cmd("CWD /") != 250) return fail("NAS: немає доступу до кореня FTP", "no access to FTP root");
     for (char* seg = strtok(path, "/"); seg; seg = strtok(nullptr, "/")) {
       if (cmd("CWD %s", seg) == 250) continue;
-      if (cmd("MKD %s", seg) != 257 || cmd("CWD %s", seg) != 250) return fail("NAS: не вдалося створити/відкрити папку");
+      if (cmd("MKD %s", seg) != 257 || cmd("CWD %s", seg) != 250) return fail("NAS: не вдалося створити/відкрити папку", "failed to create/open folder");
     }
     return true;
   }
@@ -321,6 +323,7 @@ void pruneOld(Ftp& ftp) {
     if (!ok) {
       if (round == 0) setPruneInfo("ліміт не перевірено: %s", ftp.err);
       else setPruneInfo("видалено %u, далі помилка: %s", static_cast<unsigned>(removed), ftp.err);
+      Serial.printf("# NAS: limit check failed after %u deletions: %s\n", static_cast<unsigned>(removed), ftp.err_en);
       return;
     }
     if (round == 0) total_first = total;
@@ -336,13 +339,18 @@ void pruneOld(Ftp& ftp) {
     if (ok_now == 0) {   // NAS не дозволяє видаляти — не крутимось
       setPruneInfo("NAS не дозволив видалити старі логи (на NAS %u, ліміт %u)", static_cast<unsigned>(total),
                    NAS_KEEP_FILES);
+      Serial.printf("# NAS: old logs not deleted (NAS refused): %u on NAS, limit %u\n", static_cast<unsigned>(total),
+                    NAS_KEEP_FILES);
       return;
     }
     if (excess <= n) break;
   }
-  if (removed)
+  if (removed) {
     setPruneInfo("видалено старих логів: %u (на NAS було %u, ліміт %u)", static_cast<unsigned>(removed),
                  static_cast<unsigned>(total_first), NAS_KEEP_FILES);
+    Serial.printf("# NAS: deleted %u old logs (%u on NAS, limit %u)\n", static_cast<unsigned>(removed),
+                  static_cast<unsigned>(total_first), NAS_KEEP_FILES);
+  }
 }
 
 // Видаляє на NAS усі наші логи (dmrv_*.csv). Повертає текст результату в res.
@@ -350,6 +358,7 @@ void clearAll(const settings::Net& n, char* res, size_t len) {
   Ftp ftp;
   if (!ftp.open(n)) {
     snprintf(res, len, "Не очищено: %s", ftp.err);
+    Serial.printf("# NAS: clear failed: %s\n", ftp.err_en);
     ftp.close();
     return;
   }
@@ -360,13 +369,20 @@ void clearAll(const settings::Net& n, char* res, size_t len) {
   else if (removed == found) snprintf(res, len, "Видалено логів на NAS: %u", static_cast<unsigned>(removed));
   else snprintf(res, len, "Видалено %u з %u (решту NAS не дозволив)", static_cast<unsigned>(removed),
                 static_cast<unsigned>(found));
-  Serial.printf("# NAS: очищення — %s\n", res);
+  Serial.printf("# NAS: clear - deleted %u of %u%s%s\n", static_cast<unsigned>(removed), static_cast<unsigned>(found),
+                ok ? "" : ", then error: ", ok ? "" : ftp.err_en);
 }
 
 // Відправляє один закритий файл. true — NAS підтвердив отримання.
-bool uploadOne(uint16_t idx, const settings::Net& n, char* out_name, size_t name_len, char* err, size_t err_len) {
+// err — для вебу (українською), err_en — для Serial (ASCII).
+bool uploadOne(uint16_t idx, const settings::Net& n, char* out_name, size_t name_len, char* err, size_t err_len,
+               char* err_en, size_t err_en_len) {
   flash::Reader r;
-  if (!r.open(idx)) { strlcpy(err, "не вдалося прочитати файл на платі", err_len); return false; }
+  if (!r.open(idx)) {
+    strlcpy(err, "не вдалося прочитати файл на платі", err_len);
+    strlcpy(err_en, "failed to read the file on the board", err_en_len);
+    return false;
+  }
 
   int64_t start_ms = 0;
   char start_local[24] = "";
@@ -405,7 +421,10 @@ bool uploadOne(uint16_t idx, const settings::Net& n, char* out_name, size_t name
       return true;
     });
   }
-  if (!ok) strlcpy(err, ftp.err, err_len);
+  if (!ok) {
+    strlcpy(err, ftp.err, err_len);
+    strlcpy(err_en, ftp.err_en, err_en_len);
+  }
   if (ok) pruneOld(ftp);
   ftp.close();
   r.close();
@@ -449,7 +468,8 @@ void taskFn(void*) {
 
     char name[64] = "";
     char err[96] = "";
-    const bool ok = uploadOne(idx, n, name, sizeof(name), err, sizeof(err));
+    char err_en[64] = "";
+    const bool ok = uploadOne(idx, n, name, sizeof(name), err, sizeof(err), err_en, sizeof(err_en));
     flash::setBusy(0);
 
     xSemaphoreTake(g_mtx, portMAX_DELAY);
@@ -465,12 +485,12 @@ void taskFn(void*) {
       g_st.sent_count++;
       g_st.last_err[0] = 0;
       xSemaphoreGive(g_mtx);
-      Serial.printf("# NAS: файл #%u відправлено як %s, видалено з плати\n", idx, name);
+      Serial.printf("# NAS: file #%u uploaded as %s, deleted from the board\n", idx, name);
     } else {
       setError(err);
       g_next_try_ms = millis() + NAS_RETRY_MS;
       g_retry_wait = true;
-      Serial.printf("# NAS: файл #%u не відправлено: %s\n", idx, err);
+      Serial.printf("# NAS: file #%u not uploaded: %s\n", idx, err_en);
     }
   }
 }

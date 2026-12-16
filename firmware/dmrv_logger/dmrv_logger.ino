@@ -44,83 +44,83 @@ size_t g_line_len = 0;
 
 void printHelp() {
   Serial.println(F(
-      "# Команди:\n"
-      "#   status          стан логування, flash, лічильники, цикл G19\n"
-      "#   cycle reset     скинути статистику циклу G19 (макс. тривалість і запізнення)\n"
-      "#   stop            пауза: штатно закрити поточний файл\n"
-      "#   start           продовжити логування (новий файл)\n"
-      "#   period N        період вибірки, мс (4..1000), лише на паузі\n"
-      "#   mode N          мітка режиму 0..255 для наступних записів\n"
-      "#   live            увімк./вимк. поточні значення 5 разів на секунду\n"
-      "#   dump            CSV останнього закритого файлу\n"
-      "#   dump N          CSV файлу N\n"
-      "#   list            збережені файли\n"
-      "#   del N | delall  видалити файл N / усі закриті файли\n"
-      "#   format YES      відформатувати flash (стирає ВСІ логи; лише якщо пам'ять пошкоджена)\n"
-      "#   dac MV | dac off  стендовий тест виходу G19 (MCP4725); off — стартове значення\n"
-      "#   bypass on|off   програмний байпас: вихід G19 повторює вхід ДМРВ (ДАД і лямбда не пишуться)\n"
-      "#   dac start MV    стартове значення G19 (зберігається); dac eeprom — записати його в EEPROM ЦАП\n"
-      "# Веб: підключіться до Wi-Fi DMRV-logger і відкрийте http://192.168.4.1/"));
+      "# Commands:\n"
+      "#   status          logging, storage, counters, G19 cycle\n"
+      "#   cycle reset     reset G19 cycle statistics (max duration and lateness)\n"
+      "#   stop            pause: close the current file cleanly\n"
+      "#   start           resume logging (new file)\n"
+      "#   period N        sample period, ms (4..1000), only while paused\n"
+      "#   mode N          mode tag 0..255 for the next rows\n"
+      "#   live            on/off: current values 5 times per second\n"
+      "#   dump            CSV of the last closed file\n"
+      "#   dump N          CSV of file N\n"
+      "#   list            stored files\n"
+      "#   del N | delall  delete file N / all closed files\n"
+      "#   format YES      format internal flash (erases ALL logs; only if storage is corrupted)\n"
+      "#   dac MV | dac off  bench test of the G19 output (MCP4725); off - start value\n"
+      "#   bypass on|off   software bypass: G19 output follows the MAF input (MAP and lambda not logged)\n"
+      "#   dac start MV    G19 start value (saved); dac eeprom - write it to the DAC EEPROM\n"
+      "# Web: connect to Wi-Fi DMRV-logger and open http://192.168.4.1/"));
 }
 
 void printStatus() {
-  Serial.printf("# fw %s, ADS1115 %s, %s %s\n", FW_VERSION, g_ads_ok ? "OK" : "НЕ ЗНАЙДЕНО",
-                flash::isSd() ? "microSD" : "flash", flash::mounted() ? "OK" : "НЕМАЄ/ПОМИЛКА");
+  Serial.printf("# fw %s, ADS1115 %s, %s %s\n", FW_VERSION, g_ads_ok ? "OK" : "NOT FOUND",
+                flash::isSd() ? "microSD" : "flash", flash::mounted() ? "OK" : "MISSING/ERROR");
   if (capture::active()) {
-    Serial.printf("# логування: ЙДЕ, файл %u, %lu записів, %.0f с, max_cycle_us=%lu\n",
+    Serial.printf("# logging: RUNNING, file %u, %lu rows, %.0f s, max_cycle_us=%lu\n",
                   capture::currentFileIndex(), static_cast<unsigned long>(capture::currentFileRecords()),
                   capture::currentFileElapsedMs() / 1000.0f,
                   static_cast<unsigned long>(capture::currentFileMaxCycleUs()));
     if (capture::droppedTotal())
-      Serial.printf("# УВАГА: відкинуто через повну чергу: %lu записів\n",
+      Serial.printf("# WARNING: dropped because the queue was full: %lu rows\n",
                     static_cast<unsigned long>(capture::droppedTotal()));
   } else if (!capture::allowed()) {
-    Serial.println("# логування: ЗАБЛОКОВАНО (ADS1115 не ініціалізувався при старті)");
+    Serial.println("# logging: BLOCKED (ADS1115 did not initialise at boot)");
   } else {
-    Serial.println("# логування: ПАУЗА");
+    Serial.println("# logging: PAUSED");
   }
-  Serial.printf("# період %u мс (%.0f Гц), mode=%u\n", sampler::periodMs(), 1000.0f / sampler::periodMs(),
+  Serial.printf("# period %u ms (%.0f Hz), mode=%u\n", sampler::periodMs(), 1000.0f / sampler::periodMs(),
                 sampler::mode());
-  Serial.printf("# %s: вільно %llu з %llu КБ, файлів %u\n", flash::isSd() ? "microSD" : "flash",
+  Serial.printf("# %s: free %llu of %llu KB, files %u\n", flash::isSd() ? "microSD" : "flash",
                 static_cast<unsigned long long>(flash::freeBytes() / 1024),
                 static_cast<unsigned long long>(flash::totalBytes() / 1024), flash::fileCount());
   const rpm::Snapshot r = rpm::read();
-  Serial.printf("# RPM: імпульсів %lu, відкинуто як завади %lu\n",
+  Serial.printf("# RPM: pulses %lu, rejected as noise %lu\n",
                 static_cast<unsigned long>(r.total_pulses), static_cast<unsigned long>(r.rejected_pulses));
-  Serial.printf("# вільна купа: %u байт\n", static_cast<unsigned>(ESP.getFreeHeap()));
-  if (g19::active()) Serial.printf("# DAC тест: %u мВ (номінально)\n", g19::lastMillivolts());
-  if (g19::present() && g19::lastWriteFailed()) Serial.println("# УВАГА: останній запис у ЦАП — помилка I2C");
+  Serial.printf("# free heap: %u bytes\n", static_cast<unsigned>(ESP.getFreeHeap()));
+  if (g19::active()) Serial.printf("# DAC test: %u mV (nominal)\n", g19::lastMillivolts());
+  if (g19::present() && g19::lastWriteFailed()) Serial.println("# WARNING: last DAC write - I2C error");
   if (g19::present())
-    Serial.printf("# G19: стартове %u мВ, у EEPROM ЦАП %u мВ%s\n", g19::startMillivolts(), g19::eepromMillivolts(),
-                  g19::eepromMatchesStart() ? "" : " — відрізняється (dac eeprom)");
+    Serial.printf("# G19: start %u mV, DAC EEPROM %u mV%s\n", g19::startMillivolts(), g19::eepromMillivolts(),
+                  g19::eepromMatchesStart() ? "" : " - differs (dac eeprom)");
   const sampler::Stats cs = sampler::stats();
-  Serial.printf("# цикл G19 (ядро 1): %lu циклів, макс. робота %lu мкс, макс. запізнення старту %lu мкс, "
-                "запізнілих (>%lu мкс) %lu\n",
+  Serial.printf("# G19 cycle (core 1): %lu cycles, max work %lu us, max start lateness %lu us, "
+                "late (>%lu us) %lu\n",
                 static_cast<unsigned long>(cs.cycles), static_cast<unsigned long>(cs.max_cycle_us),
                 static_cast<unsigned long>(cs.max_late_us), static_cast<unsigned long>(SAMPLER_LATE_US),
                 static_cast<unsigned long>(cs.late_cycles));
   if (g19::bypassActive())
-    Serial.printf("# БАЙПАС: G19 = вхід ДМРВ; ітерацій %lu, макс. проміжок між записами в ЦАП %lu мкс, "
-                  "помилок читання A1 %lu\n", static_cast<unsigned long>(cs.bypass_loops),
+    Serial.printf("# BYPASS: G19 = MAF input; loops %lu, max gap between DAC writes %lu us, "
+                  "A1 read errors %lu\n", static_cast<unsigned long>(cs.bypass_loops),
                   static_cast<unsigned long>(cs.bypass_max_gap_us), static_cast<unsigned long>(cs.bypass_read_errors));
-  Serial.printf("# ADS1115: повторних спроб %lu, з них невдалих %lu\n", static_cast<unsigned long>(cs.ads_retries),
+  Serial.printf("# ADS1115: retries %lu, of them failed %lu\n", static_cast<unsigned long>(cs.ads_retries),
                 static_cast<unsigned long>(cs.ads_retry_failed));
-  Serial.printf("# лямбда (A2): %s, звернень %lu, помилок %lu\n", settings::lambdaOn() ? "підключено" : "вимкнено",
+  Serial.printf("# lambda (A2): %s, reads %lu, errors %lu\n", settings::lambdaOn() ? "connected" : "off",
                 static_cast<unsigned long>(cs.lambda_reads), static_cast<unsigned long>(cs.lambda_errors));
-  if (web::running() && web::apOn()) Serial.printf("# веб: http://%s/ (SSID %s)\n", web::apIp(), AP_SSID);
-  else if (web::running()) Serial.println("# точка доступу вимкнена кнопкою BOOT; веб — через домашню мережу (dmrv.local)");
-  else if (web::autoOff()) Serial.println("# Wi-Fi вимкнено (не було підключень); увімкнути — кнопка BOOT");
-  else if (WEB_ENABLED) Serial.println("# Wi-Fi вимкнено кнопкою BOOT");
+  if (web::running() && web::apOn()) Serial.printf("# web: http://%s/ (SSID %s)\n", web::apIp(), AP_SSID);
+  else if (web::running()) Serial.println("# access point off (BOOT button); web via home network (dmrv.local)");
+  else if (web::autoOff()) Serial.println("# Wi-Fi off (no clients); turn on - BOOT button");
+  else if (WEB_ENABLED) Serial.println("# Wi-Fi off (BOOT button)");
 }
 
 void dumpFile(uint16_t index) {
   if (index == flash::currentOpenIndex()) {
-    Serial.println("# цей файл ще пишеться. Спершу 'stop', потім 'dump'");
+    Serial.println("# this file is still being written. First 'stop', then 'dump'");
     return;
   }
   flash::Reader r;
   if (!r.open(index)) {
-    Serial.printf("# файл %u не знайдено або пошкоджений\n", index);
+    Serial.printf("# file %u not found or corrupted\n", index);
     return;
   }
   char src[16];
@@ -155,76 +155,76 @@ void handleCommand(char* line) {
   } else if (!strcmp(cmd, "status")) {
     printStatus();
   } else if (!strcmp(cmd, "bypass")) {
-    if (!g19::present()) { Serial.println("# MCP4725 не знайдено"); return; }
+    if (!g19::present()) { Serial.println("# MCP4725 not found"); return; }
     if (arg && (!strcmp(arg, "on") || !strcmp(arg, "off"))) {
       const char* why = nullptr;
-      if (!sampler::setBypass(!strcmp(arg, "on"), &why)) { Serial.printf("# байпас не змінено: %s\n", why); return; }
-      Serial.printf("# байпас %s (збережено)\n", g19::bypassRequested() ? "увімкнено: G19 = вхід ДМРВ, ДАД і лямбда не пишуться"
-                                                                         : "вимкнено: вихід — стартове значення");
+      if (!sampler::setBypass(!strcmp(arg, "on"), &why)) { Serial.printf("# bypass not changed: %s\n", why); return; }
+      Serial.printf("# bypass %s (saved)\n", g19::bypassRequested() ? "on: G19 = MAF input, MAP and lambda not logged"
+                                                                         : "off: output = start value");
     } else {
-      Serial.printf("# байпас зараз %s; bypass on | bypass off\n", g19::bypassRequested() ? "увімкнено" : "вимкнено");
+      Serial.printf("# bypass now %s; bypass on | bypass off\n", g19::bypassRequested() ? "on" : "off");
     }
   } else if (!strcmp(cmd, "cycle")) {
     if (arg && !strcmp(arg, "reset")) {
       sampler::resetStats();
-      Serial.println("# статистику циклу G19 скинуто");
+      Serial.println("# G19 cycle statistics reset");
     } else {
-      Serial.println("# cycle reset — скинути статистику циклу G19");
+      Serial.println("# cycle reset - reset G19 cycle statistics");
     }
   } else if (!strcmp(cmd, "start")) {
     capture::start(&Serial);
   } else if (!strcmp(cmd, "stop")) {
     capture::stop(&Serial);
   } else if (!strcmp(cmd, "period")) {
-    if (!arg) { Serial.printf("# period = %u мс\n", sampler::periodMs()); return; }
-    if (capture::active()) { Serial.println("# спершу stop (період фіксується на весь файл)"); return; }
+    if (!arg) { Serial.printf("# period = %u ms\n", sampler::periodMs()); return; }
+    if (capture::active()) { Serial.println("# stop first (period is fixed for the whole file)"); return; }
     if (!parseUint(arg, MIN_PERIOD_MS, MAX_PERIOD_MS, v) || !sampler::setPeriodMs(static_cast<uint16_t>(v))) {
-      Serial.printf("# помилка: період %u..%u мс\n", MIN_PERIOD_MS, MAX_PERIOD_MS);
+      Serial.printf("# error: period %u..%u ms\n", MIN_PERIOD_MS, MAX_PERIOD_MS);
       return;
     }
-    Serial.printf("# period = %u мс\n", sampler::periodMs());
+    Serial.printf("# period = %u ms\n", sampler::periodMs());
   } else if (!strcmp(cmd, "mode")) {
     if (arg) {
-      if (!parseUint(arg, 0, 255, v)) { Serial.println("# помилка: mode 0..255"); return; }
+      if (!parseUint(arg, 0, 255, v)) { Serial.println("# error: mode 0..255"); return; }
       sampler::setMode(static_cast<uint8_t>(v));
     }
     Serial.printf("# mode = %u\n", sampler::mode());
   } else if (!strcmp(cmd, "live")) {
     g_live = arg ? strcmp(arg, "off") != 0 : !g_live;
-    Serial.printf("# live %s\n", g_live ? "увімкнено" : "вимкнено");
+    Serial.printf("# live %s\n", g_live ? "on" : "off");
   } else if (!strcmp(cmd, "dump")) {
     g_live = false;
     if (arg) {
-      if (!parseUint(arg, 1, 999, v)) { Serial.println("# помилка: dump N, N = 1..999"); return; }
+      if (!parseUint(arg, 1, 60000, v)) { Serial.println("# error: dump N, N = 1..60000"); return; }
       dumpFile(static_cast<uint16_t>(v));
     } else if (const uint16_t idx = flash::lastClosedIndex()) {
       dumpFile(idx);
     } else {
-      Serial.println("# немає закритих файлів (поточний ще пишеться — 'stop' його закриє)");
+      Serial.println("# no closed files (the current one is still being written - 'stop' closes it)");
     }
   } else if (!strcmp(cmd, "list")) {
     flash::list(Serial);
   } else if (!strcmp(cmd, "del")) {
-    if (!parseUint(arg, 1, 999, v)) { Serial.println("# помилка: del N"); return; }
-    Serial.println(flash::remove(static_cast<uint16_t>(v)) ? "# видалено" : "# не знайдено або ще пишеться");
+    if (!parseUint(arg, 1, 60000, v)) { Serial.println("# error: del N"); return; }
+    Serial.println(flash::remove(static_cast<uint16_t>(v)) ? "# deleted" : "# not found or still being written");
   } else if (!strcmp(cmd, "delall")) {
-    Serial.println(flash::removeAll() ? "# закриті файли видалено" : "# помилка видалення");
+    Serial.println(flash::removeAll() ? "# closed files deleted" : "# delete error");
   } else if (!strcmp(cmd, "format")) {
     if (!arg || strcmp(arg, "YES") != 0) {
-      Serial.println("# форматування стирає ВСІ логи. Для підтвердження: format YES");
+      Serial.println("# formatting erases ALL logs. To confirm: format YES");
       return;
     }
-    if (capture::active()) { Serial.println("# спершу stop"); return; }
+    if (capture::active()) { Serial.println("# stop first"); return; }
     g_flash_ok = flash::format();
     web::setStatusRefs(g_ads_ok, g_flash_ok);
-    Serial.println(g_flash_ok ? "# flash відформатовано. Перезапустіть плату або 'start'"
-                              : "# ПОМИЛКА форматування");
+    Serial.println(g_flash_ok ? "# flash formatted. Restart the board or 'start'"
+                              : "# FORMAT ERROR");
   } else if (!strcmp(cmd, "dac")) {
-    if (!g19::present()) { Serial.println("# MCP4725 не знайдено (адреси 0x60/0x62)"); return; }
+    if (!g19::present()) { Serial.println("# MCP4725 not found (addresses 0x60/0x62)"); return; }
     if (arg && !strcmp(arg, "start")) {       // dac start MV — нове стартове значення (NVS)
       const char* num = strtok(nullptr, " \t");
       if (!parseUint(num, G19_START_MIN_MV, G19_START_MAX_MV, v)) {
-        Serial.printf("# стартове зараз %u мВ; змінити: dac start %u..%u\n", g19::startMillivolts(),
+        Serial.printf("# start value now %u mV; change: dac start %u..%u\n", g19::startMillivolts(),
                       G19_START_MIN_MV, G19_START_MAX_MV);
         return;
       }
@@ -233,34 +233,34 @@ void handleCommand(char* line) {
       settings::set(n);
       g19::setStartMillivolts(n.g19_start_mv);
       if (!g19::active()) g19::toSafe();
-      Serial.printf("# стартове значення G19: %u мВ (збережено). У EEPROM ЦАП %u мВ%s\n", n.g19_start_mv,
-                    g19::eepromMillivolts(), g19::eepromMatchesStart() ? "" : " — записати: dac eeprom");
+      Serial.printf("# G19 start value: %u mV (saved). DAC EEPROM %u mV%s\n", n.g19_start_mv,
+                    g19::eepromMillivolts(), g19::eepromMatchesStart() ? "" : " - write: dac eeprom");
       return;
     }
     if (arg && !strcmp(arg, "eeprom")) {      // явна дія: стартове значення в EEPROM ЦАП
       g19::requestEepromWrite();
       for (int i = 0; i < 40 && g19::eepromBusy(); i++) delay(10);
-      if (g19::eepromBusy()) Serial.println("# запис у EEPROM ЦАП ще виконується, перевірте status");
-      else if (g19::eepromLastFailed()) Serial.println("# ПОМИЛКА запису в EEPROM ЦАП");
-      else Serial.printf("# EEPROM ЦАП: %u мВ (після ввімкнення живлення)\n", g19::eepromMillivolts());
+      if (g19::eepromBusy()) Serial.println("# DAC EEPROM write still in progress, check status");
+      else if (g19::eepromLastFailed()) Serial.println("# DAC EEPROM WRITE ERROR");
+      else Serial.printf("# DAC EEPROM: %u mV (at power-up)\n", g19::eepromMillivolts());
       return;
     }
-    if (!DAC_TEST_ENABLED) { Serial.println("# тест DAC вимкнений у config.h"); return; }
+    if (!DAC_TEST_ENABLED) { Serial.println("# DAC test disabled in config.h"); return; }
     if (arg && !strcmp(arg, "off")) {
       g19::toSafe();
-      Serial.printf("# вихід G19: стартові %u мВ (запише цикл двигуна; помилку видно в status)\n",
+      Serial.printf("# G19 output: start %u mV (written by the engine cycle; errors in status)\n",
                     g19::startMillivolts());
       return;
     }
     if (!parseUint(arg, 0, MCP4725_VREF_MV, v)) {
-      Serial.printf("# помилка: dac 0..%u | dac off | dac start MV | dac eeprom\n", MCP4725_VREF_MV);
+      Serial.printf("# error: dac 0..%u | dac off | dac start MV | dac eeprom\n", MCP4725_VREF_MV);
       return;
     }
-    if (!g19::setTestMillivolts(static_cast<uint16_t>(v))) { Serial.println("# тест DAC недоступний"); return; }
-    Serial.printf("# MCP4725 ~%ld мВ (номінально, опорна %u мВ, без калібрування). НЕ підключати до ЕБУ!\n", v,
+    if (!g19::setTestMillivolts(static_cast<uint16_t>(v))) { Serial.println("# DAC test unavailable"); return; }
+    Serial.printf("# MCP4725 ~%ld mV (nominal, reference %u mV, uncalibrated). DO NOT connect to the ECU!\n", v,
                   MCP4725_VREF_MV);
   } else {
-    Serial.printf("# невідома команда '%s', див. help\n", cmd);
+    Serial.printf("# unknown command '%s', see help\n", cmd);
   }
 }
 
@@ -295,9 +295,9 @@ void pollBootButton() {
   stable_pressed = raw;
   if (!stable_pressed) return;   // дія — на натискання, не на відпускання
   const bool on = web::setWifi(!web::apOn());
-  if (on) Serial.println("# кнопка BOOT: точку доступу DMRV-logger увімкнено");
-  else if (web::running()) Serial.println("# кнопка BOOT: точку доступу вимкнено; домашня мережа і dmrv.local працюють");
-  else Serial.println("# кнопка BOOT: Wi-Fi вимкнено");
+  if (on) Serial.println("# BOOT button: access point DMRV-logger on");
+  else if (web::running()) Serial.println("# BOOT button: access point off; home network and dmrv.local keep working");
+  else Serial.println("# BOOT button: Wi-Fi off");
 }
 
 // Сервіси: Serial, кнопка BOOT, веб, домашня мережа, світлодіод, live.
@@ -347,48 +347,48 @@ void setup() {
   delay(300);
   Serial.printf("\n# DMRV logger %s\n", FW_VERSION);
   if (dac_ok)
-    Serial.printf("# MCP4725 (вихід G19) знайдено: 0x%02X, стартове %u мВ; у EEPROM ЦАП %u мВ%s\n",
+    Serial.printf("# MCP4725 (G19 output) found: 0x%02X, start %u mV; DAC EEPROM %u mV%s\n",
                   g19::address(), g19::startMillivolts(), g19::eepromMillivolts(),
-                  g19::eepromMatchesStart() ? "" : " — ВІДРІЗНЯЄТЬСЯ, записати: dac eeprom");
-  else Serial.println("# MCP4725 (вихід G19) не знайдено — тест DAC недоступний; на збір даних не впливає");
-  if (!g_ads_ok) Serial.println("# УВАГА: ADS1115 не відповідає. Перевірте живлення, SDA/SCL, адресу");
-  if (!sampler_ok) Serial.println("# ПОМИЛКА: не вдалося створити задачу збору");
+                  g19::eepromMatchesStart() ? "" : " - DIFFERS, write: dac eeprom");
+  else Serial.println("# MCP4725 (G19 output) not found - DAC test unavailable; data logging not affected");
+  if (!g_ads_ok) Serial.println("# WARNING: ADS1115 not responding. Check power, SDA/SCL, address");
+  if (!sampler_ok) Serial.println("# ERROR: failed to create the sampling task");
 
   g_flash_ok = flash::begin();
-  if (flash::autoFormatted()) Serial.println("# пам'ять для логів була порожня — відформатовано автоматично");
+  if (flash::autoFormatted()) Serial.println("# log storage was empty - formatted automatically");
   if (!g_flash_ok && flash::isSd())
-    Serial.println("# УВАГА: картки microSD немає або вона не читається — запис логів зупинено (G19 працює); "
-                   "плата шукатиме картку кожні кілька секунд");
+    Serial.println("# WARNING: no microSD card or it is unreadable - logging stopped (G19 keeps working); "
+                   "the board will look for the card every few seconds");
   else if (!g_flash_ok)
-    Serial.println("# УВАГА: пам'ять для логів пошкоджена і НЕ форматується автоматично, щоб не стерти логи. "
-                   "Кнопка на веб-сторінці або 'format YES'. Також перевірте Partition Scheme");
+    Serial.println("# WARNING: log storage corrupted and NOT formatted automatically (to keep the logs). "
+                   "Use the web page button or 'format YES'. Also check the Partition Scheme");
 
   // Файл відкривається вже після старту циклу (пріоритет — вихід G19), тож перші
   // ~сотні мс після ввімкнення в лог не потрапляють.
   // Без ADS1115 запис заблоковано: CSV з невалідними даними не створюється.
   const bool log_on = settings::get().log_on;
   if (capture::begin(g_ads_ok, log_on)) {
-    Serial.printf("# логування почато, файл %u\n", capture::currentFileIndex());
+    Serial.printf("# logging started, file %u\n", capture::currentFileIndex());
   } else if (g_ads_ok && !log_on) {
-    Serial.println("# запис логів вимкнено в налаштуваннях (веб: Налаштування → Запис логів)");
+    Serial.println("# logging disabled in settings (web: Settings -> Log recording)");
   } else if (!g_ads_ok) {
-    Serial.println("# логування ЗАБЛОКОВАНО: ADS1115 не ініціалізувався. Live/status працюють");
+    Serial.println("# logging BLOCKED: ADS1115 did not initialise. Live/status still work");
   } else if (!g_flash_ok) {
-    Serial.println("# логування не почато: пам'ять для логів недоступна (див. вище)");
+    Serial.println("# logging not started: log storage unavailable (see above)");
   } else {
-    Serial.println("# УВАГА: не вдалося відкрити файл логу (місце на flash?)");
+    Serial.println("# WARNING: failed to open a log file (no space?)");
   }
 
   web::setStatusRefs(g_ads_ok, g_flash_ok);
   home_net::begin();
   web::begin();
   if (WEB_ENABLED) nas::begin();
-  if (WEB_ENABLED) Serial.printf("# веб: http://%s/ (SSID %s, пароль %s)\n", web::apIp(), AP_SSID, AP_PASSWORD);
+  if (WEB_ENABLED) Serial.printf("# web: http://%s/ (SSID %s, password %s)\n", web::apIp(), AP_SSID, AP_PASSWORD);
 
   if (g_flash_ok) flash::list(Serial);
   if (xTaskCreatePinnedToCore(svcTask, "svc", SVC_TASK_STACK, nullptr, SVC_TASK_PRIORITY, nullptr, 0) != pdPASS)
-    Serial.println("# ПОМИЛКА: не вдалося створити задачу сервісів (веб, Serial)");
-  Serial.println("# готово. help — список команд");
+    Serial.println("# ERROR: failed to create the services task (web, Serial)");
+  Serial.println("# ready. help - command list");
 }
 
 // Arduino loop() (ядро 1) нічого не робить: сервіси — у svcTask на ядрі 0.

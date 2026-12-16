@@ -323,10 +323,10 @@ uint16_t lastClosedIndex() {
 uint16_t currentOpenIndex() { return s_open_index; }
 
 void list(Print& out) {
-  if (!s_ok) { out.println(LOG_STORAGE_SD ? "# microSD: картки немає або не читається" : "# flash: LittleFS недоступна"); return; }
+  if (!s_ok) { out.println(LOG_STORAGE_SD ? "# microSD: no card or unreadable" : "# flash: LittleFS unavailable"); return; }
   bool any = false;
   if (s_open_index) {
-    out.printf("#  %3u: пишеться зараз (деталі — status)\n", s_open_index);
+    out.printf("#  %3u: being written now (details - status)\n", s_open_index);
     any = true;
   }
   static uint16_t idxs[50];
@@ -338,18 +338,18 @@ void list(Print& out) {
     const CaptureStats& st = r.stats();
     const float seconds = st.duration_ms / 1000.0f;
     if (st.stats_known) {
-      out.printf("#  %3u: %6lu записів, період %u мс, ~%.1f с, overruns %lu, ads_errors %lu\n", i,
+      out.printf("#  %3u: %6lu rows, period %u ms, ~%.1f s, overruns %lu, ads_errors %lu\n", i,
                  static_cast<unsigned long>(st.count), r.fixedMeta().period_ms, seconds,
                  static_cast<unsigned long>(st.overruns), static_cast<unsigned long>(st.ads_errors));
     } else {
-      out.printf("#  %3u: %6lu записів, період %u мс, ~%.1f с  [обірвано — зникло живлення]\n", i,
+      out.printf("#  %3u: %6lu rows, period %u ms, ~%.1f s  [truncated - power lost]\n", i,
                  static_cast<unsigned long>(st.count), r.fixedMeta().period_ms, seconds);
     }
     any = true;
   }
-  if (!any) out.println("#  (немає збережених записів)");
-  if (n == 50) out.println("#  (показано 50 найновіших)");
-  out.printf("# %s: вільно %llu з %llu КБ\n", LOG_STORAGE_SD ? "microSD" : "flash",
+  if (!any) out.println("#  (no stored files)");
+  if (n == 50) out.println("#  (showing the 50 newest)");
+  out.printf("# %s: free %llu of %llu KB\n", LOG_STORAGE_SD ? "microSD" : "flash",
              static_cast<unsigned long long>(freeBytes() / 1024), static_cast<unsigned long long>(totalBytes() / 1024));
 }
 

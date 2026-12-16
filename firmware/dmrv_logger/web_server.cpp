@@ -1445,7 +1445,7 @@ void loop() {
     g_last_client_ms = now;   // вдома Wi-Fi не вимикаємо: потрібні dmrv.local і відправка на NAS
   } else if (now - g_last_client_ms >= WIFI_IDLE_OFF_MS) {
     stopAp(true);
-    Serial.printf("# Wi-Fi вимкнено: %lu хв без підключень. Увімкнути — кнопка BOOT або перезапуск\n",
+    Serial.printf("# Wi-Fi off: %lu min without clients. Turn on - BOOT button or restart\n",
                   static_cast<unsigned long>(WIFI_IDLE_OFF_MS / 60000UL));
   }
 }

@@ -211,20 +211,20 @@ bool active() { return g_active; }
 bool start(Print* out) {
   if (!g_lock) return false;
   if (!g_allowed) {
-    if (out) out->println("# запис заблоковано: ADS1115 не ініціалізувався при старті");
+    if (out) out->println("# logging blocked: ADS1115 did not initialise at boot");
     return false;
   }
   Lock l;
   if (g_active) {
-    if (out) out->println("# логування вже йде");
+    if (out) out->println("# logging already running");
     return false;
   }
   xQueueReset(g_queue);   // прибрати записи, що могли потрапити в чергу під час паузи
   g_user_paused = false;
   openNewFileLocked();
   if (out) {
-    if (g_active) out->printf("# логування продовжено, файл %u\n", g_file_index);
-    else out->println("# не вдалося відкрити файл (flash?)");
+    if (g_active) out->printf("# logging resumed, file %u\n", g_file_index);
+    else out->println("# failed to open a file (storage?)");
   }
   return g_active;
 }
@@ -235,14 +235,14 @@ void stop(Print* out) {
   g_user_paused = true;
   g_startup = false;   // пауза завершує лог запуску
   if (!g_active) {
-    if (out) out->println("# логування вже на паузі");
+    if (out) out->println("# logging already paused");
     return;
   }
   drainLocked();   // дописати все, що вже в черзі, у поточний файл
   const uint16_t idx = g_file_index;
   const uint32_t n = g_file_records;
   closeFileLocked();
-  if (out) out->printf("# пауза: файл %u закрито, %lu записів\n", idx, static_cast<unsigned long>(n));
+  if (out) out->printf("# paused: file %u closed, %lu rows\n", idx, static_cast<unsigned long>(n));
 }
 
 uint16_t currentFileIndex() { return g_file_index; }

@@ -81,12 +81,12 @@ void loop() {
       configTzTime(NET_TZ, NET_NTP1, NET_NTP2);
       g_ntp_started = true;
     }
-    Serial.printf("# домашня мережа %s: %s%s%s%s\n", g_ssid, g_ip, g_mdns ? ", http://" : "",
+    Serial.printf("# home network %s: %s%s%s%s\n", g_ssid, g_ip, g_mdns ? ", http://" : "",
                   g_mdns ? NET_HOSTNAME : "", g_mdns ? ".local/" : "");
   } else if (!c && g_connected) {
     g_ip[0] = 0;
     if (g_mdns) { MDNS.end(); g_mdns = false; }
-    Serial.println("# домашня мережа: відключено");
+    Serial.println("# home network: disconnected");
   }
   g_connected = c;
 
@@ -102,7 +102,7 @@ void loop() {
       if (idx) flash::setStartEpochMs(idx, now_ms - capture::currentFileElapsedMs());
       char buf[24];
       formatLocal(now_ms, "%Y-%m-%d %H:%M:%S", buf, sizeof(buf));
-      Serial.printf("# час синхронізовано: %s\n", buf);
+      Serial.printf("# time synchronised: %s\n", buf);
     }
   }
 }

@@ -301,9 +301,9 @@ bool engineRunning() {
 }
 
 bool setBypass(bool on, const char** why) {
-  if (!g19::present()) { if (why) *why = "ЦАП MCP4725 не знайдено"; return false; }
+  if (!g19::present()) { if (why) *why = "DAC MCP4725 not found"; return false; }
   if (!on && g19::bypassRequested() && engineRunning()) {
-    if (why) *why = "двигун працює: вихід упав би на стартове значення. Заглушіть двигун і вимкніть байпас";
+    if (why) *why = "engine running: output would drop to the start value. Stop the engine, then turn bypass off";
     return false;
   }
   g19::setBypass(on);
