@@ -101,6 +101,8 @@ void printStatus() {
     Serial.printf("# БАЙПАС: G19 = вхід ДМРВ; ітерацій %lu, макс. проміжок між записами в ЦАП %lu мкс, "
                   "помилок читання A1 %lu\n", static_cast<unsigned long>(cs.bypass_loops),
                   static_cast<unsigned long>(cs.bypass_max_gap_us), static_cast<unsigned long>(cs.bypass_read_errors));
+  Serial.printf("# ADS1115: повторних спроб %lu, з них невдалих %lu\n", static_cast<unsigned long>(cs.ads_retries),
+                static_cast<unsigned long>(cs.ads_retry_failed));
   Serial.printf("# лямбда (A2): %s, звернень %lu, помилок %lu\n", settings::lambdaOn() ? "підключено" : "вимкнено",
                 static_cast<unsigned long>(cs.lambda_reads), static_cast<unsigned long>(cs.lambda_errors));
   if (web::running()) Serial.printf("# веб: http://%s/ (SSID %s)\n", web::apIp(), AP_SSID);

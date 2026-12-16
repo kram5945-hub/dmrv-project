@@ -116,9 +116,10 @@ void begin() {
 }
 
 void onSample(float rpm, float map_v, float ref_v, bool ok, uint8_t engine_state, uint32_t now_ms) {
+  if (!ok) return;   // збій читання — пропускаємо кадр; вікно скидається, лише якщо збої тривали довше MAP16_GAP_MS
   if (s_raw_fill && now_ms - s_last_ms > MAP16_GAP_MS) restartWindow();
   s_last_ms = now_ms;
-  if (!ok || rpm < MAP16_MIN_RPM) { restartWindow(); return; }
+  if (rpm < MAP16_MIN_RPM) { restartWindow(); return; }
 
   s_raw_map[s_raw_head] = map_v;
   s_raw_ref[s_raw_head] = ref_v;

@@ -142,11 +142,20 @@ void taskFn(void*) {
 
     // Через локальні змінні: на поля packed-структури не можна брати посилання (невирівняний доступ).
     // Час фіксується безпосередньо перед кожним каналом: канали читаються послідовно.
+    // Збій читання — одразу друга спроба (~0,6 мс лише в цьому разі); час — початок вдалої спроби.
     int16_t map_raw = 0, ref_raw = 0;
-    const int64_t t_map = esp_timer_get_time();
-    if (!s_ads->readSingle(ADS_CH_MAP, map_raw)) { s.flags |= FLAG_MAP_ADC_ERR; map_raw = 0; }
-    const int64_t t_ref = esp_timer_get_time();
-    if (!s_ads->readSingle(ADS_CH_REF, ref_raw)) { s.flags |= FLAG_REF_ADC_ERR; ref_raw = 0; }
+    int64_t t_map = esp_timer_get_time();
+    if (!s_ads->readSingle(ADS_CH_MAP, map_raw)) {
+      s_stats.ads_retries++;
+      t_map = esp_timer_get_time();
+      if (!s_ads->readSingle(ADS_CH_MAP, map_raw)) { s.flags |= FLAG_MAP_ADC_ERR; map_raw = 0; s_stats.ads_retry_failed++; }
+    }
+    int64_t t_ref = esp_timer_get_time();
+    if (!s_ads->readSingle(ADS_CH_REF, ref_raw)) {
+      s_stats.ads_retries++;
+      t_ref = esp_timer_get_time();
+      if (!s_ads->readSingle(ADS_CH_REF, ref_raw)) { s.flags |= FLAG_REF_ADC_ERR; ref_raw = 0; s_stats.ads_retry_failed++; }
+    }
     s.t_us = static_cast<uint32_t>(t_map);   // молодші 32 біти; повний час відновлює flash::Reader
     const int64_t dt = t_ref - t_map;
     s.ref_dt_us = static_cast<uint16_t>(dt > 65535 ? 65535 : dt);
@@ -164,7 +173,13 @@ void taskFn(void*) {
         lambda_last_us = t_map;
         int16_t v = 0;
         s_stats.lambda_reads++;
-        if (s_ads->readSingle(ADS_CH_LAMBDA, v, ADS_PGA_LAMBDA_BITS)) {
+        bool lam_ok = s_ads->readSingle(ADS_CH_LAMBDA, v, ADS_PGA_LAMBDA_BITS);
+        if (!lam_ok) {
+          s_stats.ads_retries++;
+          lam_ok = s_ads->readSingle(ADS_CH_LAMBDA, v, ADS_PGA_LAMBDA_BITS);
+          if (!lam_ok) s_stats.ads_retry_failed++;
+        }
+        if (lam_ok) {
           s.lambda_adc = (v == LAMBDA_NONE) ? static_cast<int16_t>(v + 1) : v;
           s_lambda_raw = s.lambda_adc;
           s_lambda_err = false;
