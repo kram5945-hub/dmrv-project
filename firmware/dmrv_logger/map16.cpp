@@ -44,6 +44,25 @@ bool s_save_failed = false;
 float s_row_v[MAP16_N];
 Blob s_blob;                           // буфер збереження (не на стеку задачі)
 
+// Робоча карта: окремий ключ NVS «w» (не залежить від версії блоба зібраних карт).
+constexpr uint32_t WORK_MAGIC = 0x4D315701;   // 'M1W' + версія 1
+struct WorkBlob {
+  uint32_t magic;
+  uint16_t mv[MAP16_N][MAP16_N];
+};
+WorkBlob s_work;                       // доступ лише з ядра 0 (веб), тож без блокування
+
+bool saveWork() {
+  s_work.magic = WORK_MAGIC;
+  Preferences p;
+  bool ok = p.begin("dmrvmap", false);
+  if (ok) {
+    ok = p.putBytes("w", &s_work, sizeof(s_work)) == sizeof(s_work);
+    p.end();
+  }
+  return ok;
+}
+
 // Вікно сирих значень і історія медіан (лише ядро 1).
 constexpr uint8_t W = 2 * MAP16_HALF_WIN + 1;
 float s_raw_map[W], s_raw_ref[W], s_raw_rpm[W];
@@ -105,7 +124,13 @@ void begin() {
   for (uint8_t r = 0; r < MAP16_N; r++) s_row_v[r] = rowMapV(r);
   memset(s_cells, 0, sizeof(s_cells));
   Preferences p;
+  for (uint8_t r = 0; r < MAP16_N; r++)
+    for (uint8_t c = 0; c < MAP16_N; c++) s_work.mv[r][c] = WORK_EMPTY;
   if (p.begin("dmrvmap", true)) {
+    WorkBlob w;
+    if (p.getBytesLength("w") == sizeof(WorkBlob) && p.getBytes("w", &w, sizeof(w)) == sizeof(w) &&
+        w.magic == WORK_MAGIC)
+      memcpy(&s_work, &w, sizeof(w));
     if (p.getBytesLength("t") == sizeof(Blob) && p.getBytes("t", &s_blob, sizeof(Blob)) == sizeof(Blob) &&
         s_blob.magic == BLOB_MAGIC)
       memcpy(s_cells, s_blob.cells, sizeof(s_cells));
@@ -223,6 +248,29 @@ void reset(uint8_t m) {
   portEXIT_CRITICAL(&s_mux);
   save();
   s_last_save_ms = millis();
+}
+
+void workSnapshot(uint16_t out[MAP16_N][MAP16_N]) { memcpy(out, s_work.mv, sizeof(s_work.mv)); }
+
+bool workSet(const uint16_t in[MAP16_N][MAP16_N]) {
+  memcpy(s_work.mv, in, sizeof(s_work.mv));
+  return saveWork();
+}
+
+bool workSeedFromWarm(uint16_t min_frames) {
+  static Cell warm[MAP16_N][MAP16_N];
+  int8_t r0, c0, m0;
+  snapshot(WARM_MAP, warm, r0, c0, m0);
+  for (uint8_t r = 0; r < MAP16_N; r++)
+    for (uint8_t c = 0; c < MAP16_N; c++)
+      s_work.mv[r][c] = warm[r][c].n >= min_frames ? warm[r][c].mean_mv : vankoMv(r, c);
+  return saveWork();
+}
+
+bool workClear() {
+  for (uint8_t r = 0; r < MAP16_N; r++)
+    for (uint8_t c = 0; c < MAP16_N; c++) s_work.mv[r][c] = WORK_EMPTY;
+  return saveWork();
 }
 
 uint32_t savedCount() { return s_saves; }

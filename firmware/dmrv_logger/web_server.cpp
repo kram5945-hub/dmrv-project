@@ -1019,6 +1019,7 @@ void handleMap() {
   printNav(out, 1);
   out.print("<div class=vb id=mb><button class='btn sec sm on' data-m=0>Прогрітий</button>"
             "<button class='btn sec sm' data-m=1>Холодний</button>"
+            "<button class='btn sec sm' data-m=2>Робоча</button>"
             "<span class=muted id=me style='align-self:center;margin-left:4px'></span></div>"
             "<div class=vb id=vb><button class='btn sec sm on' data-v=0>ДМРВ</button>"
             "<button class='btn sec sm' data-v=1>VanKo</button><button class='btn sec sm' data-v=2>Різниця</button>"
@@ -1030,12 +1031,31 @@ void handleMap() {
             "у програмному байпасі не заповнюються. Дві карти: для прогрітого і холодного двигуна; поки стан двигуна "
             "невідомий (перші хвилини після пуску), не пишеться в жодну. Жовта рамка — де двигун зараз. «VanKo» — базова карта VanKo Flow 3.6 "
             "(ABK/2E), «Різниця» — ДМРВ мінус VanKo. Карта зберігається в пам'яті плати раз на хвилину. "
+            "«Робоча» — окрема карта для правок (імпорт таблиці нижче): плата її не заповнює й зібраних карт не чіпає; "
+            "згодом саме вона стане таблицею для виходу G19. "
             "Лише перегляд: на вихід G19 не впливає.</p>"
             "<div style='display:flex;gap:10px;flex-wrap:wrap;margin-top:10px'>"
             "<a class='btn sec' href=/map.csv>Завантажити CSV</a>"
             "<form method=post action=/map/reset style='margin:0' "
-            "onsubmit=\"return confirm('Скинути карту «'+(MP?'холодний':'прогрітий')+'»? Її комірки буде очищено.')\">"
+            "onsubmit=\"return confirm('Скинути карту «'+['прогрітий','холодний','робоча'][MP]+'»? Її комірки буде очищено.')\">"
             "<input type=hidden name=m id=rm value=0><button class='btn ghost'>Скинути цю карту</button></form></div>");
+  // Робоча карта: заповнення, таблиця 16×16 для правок, імпорт (рішення власника 16.12.2026).
+  out.printf(
+      "<h2>Робоча карта</h2><div class=card>"
+      "<p class=muted style='margin:0 0 10px'>Таблиця 16×16 для правок (у вольтах на вході ЕБУ): рядки — тиск (кПа), "
+      "стовпці — оберти, як на карті вище. Порожня клітинка — значення не задане. Excel з ; і десятковою комою "
+      "теж підходить. Імпорт замінює всю робочу карту; зібрані карти не змінюються.</p>"
+      "<div style='display:flex;gap:10px;flex-wrap:wrap'>"
+      "<form method=post action=/map/work/seed style='margin:0' onsubmit=\"return confirm('Заповнити робочу карту з "
+      "прогрітої? Комірки, де менше %u кадрів, — з VanKo. Поточна робоча карта буде замінена.')\">"
+      "<button class='btn sec'>Заповнити з прогрітої</button></form>"
+      "<a class='btn sec' href=/map/work.csv>Завантажити робочу карту</a></div>"
+      "<input type=file id=wf accept='.csv,.txt,text/csv' style='width:100%%;margin:12px 0 10px'>"
+      "<button class='btn sec full' style='margin-top:0' onclick='wimp()'>Імпортувати робочу карту</button>"
+      "<div class=muted id=wst style='margin-top:8px'></div></div>",
+      MAP16_SEED_MIN_FRAMES);
+  if (server.hasArg("wi")) out.printf("<p><span class='pill ok'>Робочу карту імпортовано: %s комірок</span></p>",
+                                      server.arg("wi").c_str());
   if (map16::saveFailed()) out.print("<p><span class='pill bad'>Карта не зберігається в пам'ять плати</span></p>");
   out.print("<script>const K=[");
   for (uint8_t r = 0; r < MAP16_N; r++) out.printf("%s%.0f", r ? "," : "", map16::rowKpa(r));
@@ -1055,6 +1075,25 @@ document.querySelectorAll('#vb .btn').forEach(b=>b.onclick=()=>{V=+b.dataset.v;d
 document.querySelectorAll('#mb .btn').forEach(b=>b.onclick=()=>{MP=+b.dataset.m;document.getElementById('rm').value=MP;
 document.querySelectorAll('#mb .btn').forEach(x=>x.classList.toggle('on',x===b));D=null;draw();poll(1);});
 const EN=['невідомо — у карту не пишеться','холодний','прогрітий'];
+// Імпорт робочої карти: таблиця 16×16 (перший рядок — оберти, перший стовпець — тиск), роздільник , ; або Tab.
+function wimp(){const f=document.getElementById('wf').files[0],s=document.getElementById('wst');
+if(!f){s.textContent='Оберіть файл таблиці (.csv).';return;}
+const rd=new FileReader();rd.onload=async()=>{let lines;try{
+const L=String(rd.result).replace(/^\uFEFF/,'').replace(/\r/g,'').split('\n').filter(x=>x.trim().length);
+if(L.length<17)throw'у файлі менше 17 рядків (заголовок + 16 рядків тиску)';
+const h=L[0],d=(h.split(';').length>=17)?';':(h.split('\t').length>=17?'\t':',');
+const hd=h.split(d);if(hd.length<17)throw'у першому рядку менше 17 стовпців';
+for(let c=0;c<N;c++){if(parseInt(hd[c+1].replace(/"/g,''),10)!==C[c])throw'оберти в заголовку не збігаються з сіткою (стовпець '+(c+2)+')';}
+lines=[];for(let r=0;r<N;r++){const p=L[r+1].split(d);if(p.length<17)throw'рядок '+(r+2)+': менше 17 значень';
+for(let c=0;c<N;c++){let v=p[c+1].replace(/"/g,'').trim();if(d!==',')v=v.replace(',','.');if(v==='')continue;
+const x=parseFloat(v);if(!isFinite(x)||x<0||x>5)throw'рядок '+(r+2)+', стовпець '+(c+2)+': «'+v+'» (треба 0–5 В)';
+lines.push(r+','+c+','+Math.round(x*1000));}}
+if(!lines.length)throw'жодного значення';}catch(e){s.textContent='Не імпортовано: '+e;return;}
+if(!confirm('Замінити робочу карту даними з '+f.name+' ('+lines.length+' комірок)?'))return;
+s.textContent='Надсилаю…';
+try{const r=await fetch('/map/work',{method:'POST',headers:{'Content-Type':'text/plain'},body:lines.join('\n')});
+const t=await r.text();if(!r.ok){s.textContent='Плата не прийняла: '+t;return;}location.href='/map?wi='+lines.length;}
+catch(e){s.textContent='Зв’язок обірвався.';}};rd.readAsText(f);}
 const f2=v=>(v/1000).toFixed(2);
 function cell(i){const c=D?D.c[i]:[0,0,0,0];return{mv:c[0],n:c[1],mn:c[2],mx:c[3],vk:VK[i]};}
 function draw(){for(let i=0;i<N*N;i++){const e=td[i],x=cell(i);let t='',bg='',cls='';
@@ -1063,10 +1102,11 @@ if(V===0&&x.n){t=f2(x.mv);bg='rgba(59,130,246,'+(0.12+0.68*x.mv/5000).toFixed(2)
 if(V===2){if(x.n){const d=(x.mv-x.vk)/1000,a=Math.min(Math.abs(d)/0.6,1);t=(d>0?'+':'')+d.toFixed(2);
 bg=Math.abs(d)<0.08?'var(--line)':(d>0?'rgba(239,68,68,':'rgba(59,130,246,')+(0.15+0.6*a).toFixed(2)+')';}else{t='·';cls='e';}}
 if(V===3){if(x.n){t=x.n>9999?Math.round(x.n/1000)+'k':x.n;bg='rgba(34,197,94,'+(0.1+0.7*Math.min(Math.log10(x.n+1)/4,1)).toFixed(2)+')';}else{t='·';cls='e';}}
-e.textContent=t;e.style.background=bg;e.className=cls+(D&&D.cur&&D.cm===MP&&D.cur[0]*N+D.cur[1]===i?' cur':'')+(sel===i?' sel':'');}
+e.textContent=t;e.style.background=bg;e.className=cls+(D&&D.cur&&(MP===2||D.cm===MP)&&D.cur[0]*N+D.cur[1]===i?' cur':'')+(sel===i?' sel':'');}
+document.querySelector('#vb [data-v="0"]').textContent=MP===2?'Робоча':'ДМРВ';
 document.getElementById('me').textContent=D?('двигун зараз: '+(D.run?EN[D.eng]||'—':'не працює')):'';
 if(sel>=0){const x=cell(sel),r=Math.floor(sel/N),c=sel%N;I.textContent='≈'+K[r]+' кПа (ДАД ≈'+KV[r].toFixed(2)+' В) · '+C[c]+' об/хв: '+
-(x.n?'ДМРВ '+f2(x.mv)+' В (мін '+f2(x.mn)+', макс '+f2(x.mx)+', кадрів '+x.n+') · ':'даних ще немає · ')+'VanKo '+f2(x.vk)+' В'+
+(x.n?(MP===2?'робоча '+f2(x.mv)+' В · ':'ДМРВ '+f2(x.mv)+' В (мін '+f2(x.mn)+', макс '+f2(x.mx)+', кадрів '+x.n+') · '):(MP===2?'не задано · ':'даних ще немає · '))+'VanKo '+f2(x.vk)+' В'+
 (x.n?' · різниця '+((x.mv-x.vk)>0?'+':'')+((x.mv-x.vk)/1000).toFixed(2)+' В':'');}}
 async function poll(f){if(busy&&!f)return;busy=1;const m=MP;try{const r=await fetch('/map.json?m='+m);if(r.ok){const d=await r.json();if(m===MP){D=d;draw();}}}catch(e){}busy=0;}
 draw();poll();setInterval(poll,1000);
@@ -1078,7 +1118,17 @@ void handleMapJson() {
   static map16::Cell cells[MAP16_N][MAP16_N];   // svc — єдина задача вебу; не на стеку
   int8_t cr = -1, cc = -1, cm = -1;
   const uint8_t m = static_cast<uint8_t>(server.arg("m").toInt());
-  map16::snapshot(m, cells, cr, cc, cm);
+  map16::snapshot(m == 2 ? map16::WARM_MAP : m, cells, cr, cc, cm);   // для робочої — лише поточна комірка
+  if (m == 2) {   // робоча карта: [мВ, 1, мВ, мВ] або нулі для незаданої комірки
+    static uint16_t w[MAP16_N][MAP16_N];
+    map16::workSnapshot(w);
+    for (uint8_t r = 0; r < MAP16_N; r++)
+      for (uint8_t c = 0; c < MAP16_N; c++) {
+        const bool set = w[r][c] != map16::WORK_EMPTY;
+        cells[r][c] = map16::Cell{set ? w[r][c] : uint16_t(0), set ? w[r][c] : uint16_t(0),
+                                  set ? w[r][c] : uint16_t(0), uint16_t(set ? 1 : 0)};
+      }
+  }
   ChunkedPrint out(server);
   beginChunked("application/json");
   out.printf("{\"eng\":%u,\"run\":%s,\"cm\":%d,", static_cast<unsigned>(engine::state()),
@@ -1118,7 +1168,65 @@ void handleMapCsv() {
 }
 
 void handleMapReset() {
-  map16::reset(static_cast<uint8_t>(server.arg("m").toInt()));
+  const uint8_t m = static_cast<uint8_t>(server.arg("m").toInt());
+  if (m == 2) map16::workClear();
+  else map16::reset(m);
+  server.sendHeader("Location", "/map");
+  server.send(303);
+}
+
+// Робоча карта — таблиця 16×16 для правок: перший рядок — оберти, перший стовпець — тиск (кПа, орієнтовно),
+// значення — вольти на вході ЕБУ (3 знаки), порожньо — не задано. Лише ASCII.
+void handleMapWorkCsv() {
+  static uint16_t w[MAP16_N][MAP16_N];
+  map16::workSnapshot(w);
+  server.sendHeader("Content-Disposition", "attachment; filename=dmrv_map_work.csv");
+  ChunkedPrint out(server);
+  beginChunked("text/csv; charset=utf-8");
+  out.print("kpa/rpm");
+  for (uint8_t c = 0; c < MAP16_N; c++) out.printf(",%u", MAP16_RPM[c]);
+  out.print("\n");
+  for (uint8_t r = 0; r < MAP16_N; r++) {
+    out.printf("%.0f", map16::rowKpa(r));
+    for (uint8_t c = 0; c < MAP16_N; c++) {
+      if (w[r][c] == map16::WORK_EMPTY) out.print(",");
+      else out.printf(",%.3f", w[r][c] / 1000.0f);
+    }
+    out.print("\n");
+  }
+  out.finish();
+}
+
+// Імпорт робочої карти: тіло — рядки «рядок,стовпець,мВ» (браузер перетворює таблицю 16×16 сам).
+// Замінює всю робочу карту; комірок, яких немає в тілі, — не задано.
+void handleMapWorkImport() {
+  static uint16_t w[MAP16_N][MAP16_N];
+  for (uint8_t r = 0; r < MAP16_N; r++)
+    for (uint8_t c = 0; c < MAP16_N; c++) w[r][c] = map16::WORK_EMPTY;
+  const String body = server.arg("plain");
+  unsigned count = 0;
+  int start = 0;
+  while (start < static_cast<int>(body.length())) {
+    int end = body.indexOf('\n', start);
+    if (end < 0) end = body.length();
+    unsigned r = 0, c = 0, mv = 0;
+    const String line = body.substring(start, end);
+    start = end + 1;
+    if (!line.length()) continue;
+    if (sscanf(line.c_str(), "%u,%u,%u", &r, &c, &mv) != 3 || r >= MAP16_N || c >= MAP16_N || mv > 5000) {
+      server.send(400, "text/plain; charset=utf-8", "некоректний рядок: " + line);
+      return;
+    }
+    w[r][c] = static_cast<uint16_t>(mv);
+    count++;
+  }
+  if (!count) { server.send(400, "text/plain; charset=utf-8", "жодного значення"); return; }
+  if (!map16::workSet(w)) { server.send(500, "text/plain; charset=utf-8", "не вдалося зберегти в пам'ять плати"); return; }
+  server.send(200, "text/plain", "OK");
+}
+
+void handleMapWorkSeed() {
+  map16::workSeedFromWarm(MAP16_SEED_MIN_FRAMES);
   server.sendHeader("Location", "/map");
   server.send(303);
 }
@@ -1379,6 +1487,9 @@ void startAp() {
     server.on("/map.json", HTTP_GET, handleMapJson);
     server.on("/map.csv", HTTP_GET, handleMapCsv);
     server.on("/map/reset", HTTP_POST, handleMapReset);
+    server.on("/map/work.csv", HTTP_GET, handleMapWorkCsv);
+    server.on("/map/work", HTTP_POST, handleMapWorkImport);
+    server.on("/map/work/seed", HTTP_POST, handleMapWorkSeed);
     g_routes = true;
   }
   if (!g_started) server.begin();

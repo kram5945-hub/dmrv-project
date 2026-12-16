@@ -36,6 +36,15 @@ void reset(uint8_t m);   // очистити карту m й одразу збе
 uint16_t vankoMv(uint8_t r, uint8_t c);   // базова карта VanKo, мВ на виході
 float rowKpa(uint8_t r);                  // тиск рядка (шкала VanKo)
 float rowMapV(uint8_t r);                 // наша напруга ДАД рядка (орієнтовна шкала MAP_KPA_EST_*)
+// --- Робоча карта (рішення власника 16.12.2026): окрема третя карта, яку правлять люди (імпорт
+// таблиці 16×16). Плата її не заповнює й зібраних карт не чіпає. Значення — напруга G19 на вході ЕБУ, мВ;
+// WORK_EMPTY — комірка не задана. Зараз лише перегляд; згодом — таблиця для виходу G19.
+constexpr uint16_t WORK_EMPTY = 0xFFFF;
+void workSnapshot(uint16_t out[MAP16_N][MAP16_N]);
+bool workSet(const uint16_t in[MAP16_N][MAP16_N]);   // замінити всю й одразу зберегти; false — помилка NVS
+bool workSeedFromWarm(uint16_t min_frames);          // прогріта (від min_frames кадрів), решта — VanKo
+bool workClear();
+
 uint32_t savedCount();                    // скільки разів збережено з моменту старту
 bool saveFailed();                        // останнє збереження не вдалося
 
