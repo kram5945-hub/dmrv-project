@@ -14,7 +14,6 @@
 #include "map16.h"
 #include "screen_awake_js.h"
 #include "fw_version.h"
-#include "pc_link.h"
 
 #include <WiFi.h>
 #include <WebServer.h>
@@ -1128,30 +1127,6 @@ void handleMapJson() {
   out.finish();
 }
 
-// Програма на ПК (tools/pc/): ті самі дані, що й кабелем (pc_link.h).
-void handlePcLive() {
-  char json[400];
-  pc::liveJson(json, sizeof(json));
-  server.sendHeader("Cache-Control", "no-store");
-  server.send(200, "application/json", json);
-}
-
-void handlePcProblems() {
-  ChunkedPrint out(server);
-  server.sendHeader("Cache-Control", "no-store");
-  beginChunked("application/json");
-  web::printProblemsJson(out);
-  out.finish();
-}
-
-void handlePcInfo() {
-  ChunkedPrint out(server);
-  server.sendHeader("Cache-Control", "no-store");
-  beginChunked("application/json");
-  pc::printInfo(out);
-  out.finish();
-}
-
 void handleMapCsv() {
   static map16::Cell cells[MAP16_N][MAP16_N];
   int8_t cr, cc, cm;
@@ -1493,9 +1468,6 @@ void startAp() {
     server.on("/settings/export", HTTP_GET, handleSettingsExport);
     server.on("/map", HTTP_GET, handleMap);
     server.on("/map.json", HTTP_GET, handleMapJson);
-    server.on("/pc/live", HTTP_GET, handlePcLive);
-    server.on("/pc/info", HTTP_GET, handlePcInfo);
-    server.on("/pc/problems", HTTP_GET, handlePcProblems);
     server.on("/map.csv", HTTP_GET, handleMapCsv);
     server.on("/map/reset", HTTP_POST, handleMapReset);
     server.on("/map/work.csv", HTTP_GET, handleMapWorkCsv);
