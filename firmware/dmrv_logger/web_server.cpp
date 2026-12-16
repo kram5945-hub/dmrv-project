@@ -68,7 +68,7 @@ void forEachProblem(F item) {
   if (rs.rejected_pulses) {
     snprintf(buf, sizeof(buf), "Відкинуто %lu імпульсів RPM як завади (ближче %lu мкс один до одного).",
              static_cast<unsigned long>(rs.rejected_pulses), static_cast<unsigned long>(RPM_MIN_PULSE_GAP_US));
-    item("bad", buf);
+    item("warn", buf);   // жовтим, без блимання світлодіода (власник 16.12.2026): фільтр завад працює штатно
   }
   if (!g19::present()) {
     snprintf(buf, sizeof(buf), "ЦАП MCP4725 (вихід G19) не відповідає — шукаю знову (спроб: %lu). "
