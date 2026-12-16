@@ -19,7 +19,7 @@ button.primary:hover:not(:disabled){background:#ffa063}
 button.danger{border-color:#5a2c33;color:#ffb3b3}
 button.sel,.seg button.sel{background:#3a2618;border-color:#8a4a1f;color:var(--aqua)}
 button.info{width:22px;height:22px;padding:0;justify-content:center;border-radius:50%;font:600 12px var(--mono);color:var(--muted)}
-input[type=text],input[type=number]{height:32px;border-radius:7px;border:1px solid var(--line);background:#16171a;padding:0 10px;width:100%}
+input[type=text],input[type=number],input[type=password]{height:32px;border-radius:7px;border:1px solid var(--line);background:#16171a;padding:0 10px;width:100%}
 input:focus,select:focus,button:focus-visible{outline:2px solid #8a4a1f;outline-offset:1px}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .seg button{border:0;border-radius:0;height:30px;background:transparent}
@@ -252,9 +252,25 @@ dialog .dfoot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;bo
    <article class="content">
     <div class="row between">
      <h2>Журнал <small id="logCount"></small></h2>
-     <div class="row"><input id="csvFile" type="file" accept=".csv,.txt" multiple hidden><button id="logImport">Відкрити лог / CSV</button><button id="logExport">Експорт CSV</button><button id="logClear" class="danger">Очистити</button></div>
+     <div class="row"><input id="csvFile" type="file" accept=".csv,.txt" multiple hidden><button id="logNas">З NAS</button><button id="logImport">Відкрити лог / CSV</button><button id="logExport">Експорт CSV</button><button id="logClear" class="danger">Очистити</button></div>
     </div>
-    <div id="logEmpty" class="empty"><h3>Журнал порожній</h3><span>Відкрийте CSV-лог плати (з картки або NAS) чи запис цієї програми, або почніть «Запис».</span><button id="logImport2">Вибрати файли</button></div>
+    <div id="nasBox" class="content" hidden style="border:1px solid var(--line);border-radius:10px;padding:12px 14px">
+     <div class="row between"><h2>Журнали з NAS <small>FTP, та сама папка, куди плата відправляє логи</small></h2><button id="nasClose" class="info" title="Закрити">×</button></div>
+     <div class="row" style="flex-wrap:nowrap">
+      <input id="nasHost" type="text" placeholder="Адреса NAS (IP або ім’я)" style="flex:2">
+      <input id="nasPort" type="number" placeholder="21" style="width:80px;flex:0 0 80px">
+      <input id="nasUser" type="text" placeholder="Користувач" style="flex:1">
+      <input id="nasPass" type="password" placeholder="Пароль (не зберігається)" style="flex:1">
+      <input id="nasDir" type="text" placeholder="Папка, напр. /dmrv" style="flex:1.2">
+     </div>
+     <div class="row between">
+      <div class="row"><button id="nasFromBoard" title="Адреса, користувач і папка з налаштувань плати (Wi-Fi). Пароль плата не віддає.">Взяти з плати</button><button id="nasList" class="primary">Показати файли</button></div>
+      <div class="row"><span class="subtle" id="nasSel"></span><button id="nasAll">Вибрати всі</button><button id="nasGet" disabled>Відкрити вибрані</button></div>
+     </div>
+     <div class="scroll" style="max-height:260px"><table class="frames" id="nasTable"><thead><tr><th style="width:32px"></th><th style="text-align:left">Файл</th><th>Розмір</th><th>Змінено на NAS</th><th>На ПК</th></tr></thead><tbody></tbody></table></div>
+     <div class="subtle" id="nasHint">Копії файлів зберігаються в «Документи / Digifant MAP / NAS»; повторно той самий файл не завантажується.</div>
+    </div>
+    <div id="logEmpty" class="empty"><h3>Журнал порожній</h3><span>Відкрийте лог плати з NAS («З NAS») або з картки, запис цієї програми, або почніть «Запис».</span><button id="logImport2">Вибрати файли</button></div>
     <div id="logArea" class="content" hidden>
      <div class="row between"><select id="logSession" style="max-width:520px"></select>
       <div class="row"><div class="seg" id="logView"><button data-view="graph" class="sel">Графіки</button><button data-view="table">Кадри</button></div><button id="logToAn">Аналіз</button></div></div>
@@ -805,6 +821,52 @@ async function importLogs(files){
  toast('Додано сеансів: '+parsed.length+' · кадрів: '+parsed.reduce((n,p)=>n+p.frames.length,0).toLocaleString('uk-UA'));
  showTab('log');
 }
+/* ---------- Журнали з NAS ---------- */
+let nasFiles=[],nasPicked=new Set();
+const nasCfg=()=>({host:$('nasHost').value.trim(),port:+$('nasPort').value||21,user:$('nasUser').value.trim(),pass:$('nasPass').value,dir:$('nasDir').value.trim()});
+function nasSaveCfg(){const c=nasCfg();store.set('nas',{host:c.host,port:c.port,user:c.user,dir:c.dir});}
+(()=>{const c=store.get('nas',{});$('nasHost').value=c.host||'';$('nasPort').value=c.port||21;$('nasUser').value=c.user||'';$('nasDir').value=c.dir||'';})();
+$('logNas').onclick=()=>{$('nasBox').hidden=!$('nasBox').hidden;if(!$('nasBox').hidden)($('nasHost').value?$('nasPass'):$('nasHost')).focus();};
+$('nasClose').onclick=()=>{$('nasBox').hidden=true;};
+async function nasCall(path,body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw Error(j.error||('HTTP '+r.status));return j;}
+$('nasFromBoard').onclick=async()=>{
+ try{const j=await nasCall('/api/nas/board',{});$('nasHost').value=j.host||'';$('nasPort').value=j.port||21;$('nasUser').value=j.user||'';$('nasDir').value=j.dir||'';nasSaveCfg();
+  toast('Налаштування NAS узято з плати'+(j.password_set?'. Пароль введіть вручну — плата його не віддає.':'. На платі пароль не задано.'));$('nasPass').focus();}
+ catch(e){toast('NAS: '+e.message,true);}
+};
+const kb=n=>n>=1048576?fmt(n/1048576,1)+' МБ':Math.max(1,Math.round(n/1024))+' КБ';
+const nasDate=m=>{const x=String(m).match(/^(\d{4})(\d\d)(\d\d)(\d\d)(\d\d)/);return x?x[3]+'.'+x[2]+'.'+x[1]+' '+x[4]+':'+x[5]+' UTC':'—';};
+const openedNames=()=>new Set(sessions.map(s=>s.file));
+function drawNas(){
+ const t=$('nasTable').tBodies[0];const opened=openedNames();
+ t.innerHTML=nasFiles.length?'':'<tr><td colspan="5" style="text-align:left;color:var(--muted)">Немає логів dmrv_*.csv у цій папці.</td></tr>';
+ for(const f of nasFiles){const tr=document.createElement('tr');tr.dataset.n=f.name;
+  tr.innerHTML='<td><input type="checkbox"></td><td style="text-align:left"></td><td></td><td></td><td></td>';
+  tr.cells[0].firstChild.checked=nasPicked.has(f.name);tr.cells[1].textContent=f.name;tr.cells[2].textContent=f.size?kb(f.size):'—';tr.cells[3].textContent=nasDate(f.mtime);tr.cells[4].textContent=opened.has(f.name)?'відкрито':'';
+  t.append(tr);}
+ $('nasGet').disabled=!nasPicked.size;txt('nasSel',nasPicked.size?'Вибрано: '+nasPicked.size+' · '+kb(nasFiles.filter(f=>nasPicked.has(f.name)).reduce((n,f)=>n+f.size,0)):'');
+}
+$('nasTable').tBodies[0].onclick=e=>{const tr=e.target.closest('tr[data-n]');if(!tr)return;const n=tr.dataset.n;if(nasPicked.has(n))nasPicked.delete(n);else nasPicked.add(n);drawNas();};
+$('nasAll').onclick=()=>{if(nasPicked.size===nasFiles.length)nasPicked.clear();else nasFiles.forEach(f=>nasPicked.add(f.name));drawNas();};
+$('nasList').onclick=async()=>{
+ const c=nasCfg();if(!c.host){toast('Вкажіть адресу NAS.',true);return;}nasSaveCfg();
+ $('nasList').disabled=true;txt('nasHint','Підключаюся до '+c.host+'…');
+ try{const j=await nasCall('/api/nas/list',c);nasFiles=j.files;nasPicked=new Set([...nasPicked].filter(n=>nasFiles.some(f=>f.name===n)));drawNas();
+  txt('nasHint','На NAS '+nasFiles.length+' логів · '+kb(nasFiles.reduce((n,f)=>n+f.size,0))+'. Клік на рядку — вибрати. Копії — у «Документи / Digifant MAP / NAS».');addMsg('info','NAS '+c.host+': '+nasFiles.length+' логів');}
+ catch(e){txt('nasHint','Не вдалося: '+e.message);toast('NAS: '+e.message,true);}
+ finally{$('nasList').disabled=false;}
+};
+$('nasGet').onclick=async()=>{
+ const names=nasFiles.filter(f=>nasPicked.has(f.name)).map(f=>f.name).reverse();   // від старіших до новіших
+ const total=nasFiles.filter(f=>nasPicked.has(f.name)).reduce((n,f)=>n+f.size,0);
+ if(total>80e6){toast('Разом до 80 МБ за раз — виберіть менше файлів.',true);return;}
+ $('nasGet').disabled=true;txt('nasHint','Завантажую '+names.length+' файл(ів), '+kb(total)+'…');
+ try{const j=await nasCall('/api/nas/get',{...nasCfg(),names});
+  await importLogs(j.files.map(f=>new File([f.text],f.name,{type:'text/csv'})));nasPicked.clear();drawNas();
+  txt('nasHint','Відкрито з NAS: '+j.files.length+'. Копії: '+(j.files[0]?.path?.replace(/[^/\\]+$/,'')||''));}
+ catch(e){txt('nasHint','Не вдалося: '+e.message);toast('NAS: '+e.message,true);}
+ finally{$('nasGet').disabled=!nasPicked.size;}
+};
 $('csvFile').onchange=e=>{const f=[...e.target.files];e.target.value='';if(f.length)importLogs(f);};
 for(const id of ['logImport','logImport2','anImport'])$(id).onclick=()=>$('csvFile').click();
 $('logExport').onclick=()=>{

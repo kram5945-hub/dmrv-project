@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import argparse
+import ftplib
 import json
 import os
 import queue
@@ -35,12 +36,13 @@ except ImportError:  # програма працює і без pyserial: лиш�
     serial = None
 
 APP_NAME = "Digifant MAP Studio"
-APP_VERSION = "0.3.0"
+APP_VERSION = "0.4.0"
 BAUD = 921600              # SERIAL_BAUD у firmware/dmrv_logger/config.h
 WIFI_POLL_S = 0.1          # як PC_INTERVAL_MS у прошивці
 MAP_POLL_S = 2.0           # карта з плати — не частіше
 PROBLEMS_POLL_S = 2.0      # перелік «Помилки й попередження» плати (PR #85: /pc/problems, pc problems → @P)
 SILENCE_S = 3.0            # як у VanKo: понад 3 с без даних — зв'язок втрачено
+DOCS_DIR = os.path.join(os.path.expanduser("~"), "Documents", "Digifant MAP")
 UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
 
 
@@ -394,6 +396,109 @@ def disconnect():
         link.join(timeout=2)
 
 
+# ---------------------------------------------------------------------------
+# Журнали з NAS: плата відправляє закриті логи dmrv_*.csv по FTP (nas_upload.cpp). Програма читає
+# ту саму папку напряму з NAS. Пароль не зберігається — лише в запиті.
+# ---------------------------------------------------------------------------
+def nas_open(cfg: dict) -> ftplib.FTP:
+    host = str(cfg.get("host") or "").strip()
+    if not host:
+        raise RuntimeError("не вказано адресу NAS")
+    ftp = ftplib.FTP(timeout=12)
+    ftp.encoding = "utf-8"
+    try:
+        ftp.connect(host, int(cfg.get("port") or 21))
+        ftp.login(str(cfg.get("user") or "anonymous"), str(cfg.get("pass") or ""))
+        ftp.set_pasv(True)
+        d = str(cfg.get("dir") or "").strip()
+        if d:
+            ftp.cwd(d)   # як на платі: з «/» — від кореня FTP, без — від папки входу
+    except Exception:
+        try:
+            ftp.close()
+        except Exception:  # noqa: BLE001
+            pass
+        raise
+    return ftp
+
+
+def is_board_log(name: str) -> bool:
+    return name.startswith("dmrv_") and name.endswith(".csv")
+
+
+def nas_list(cfg: dict) -> list[dict]:
+    ftp = nas_open(cfg)
+    try:
+        files = []
+        try:
+            for name, facts in ftp.mlsd(facts=["type", "size", "modify"]):
+                if facts.get("type", "file") == "file" and is_board_log(name):
+                    files.append({"name": name, "size": int(facts.get("size") or 0), "mtime": facts.get("modify", "")})
+        except ftplib.error_perm:   # сервер без MLSD
+            for name in ftp.nlst():
+                name = os.path.basename(name)
+                if not is_board_log(name):
+                    continue
+                size, mtime = 0, ""
+                try:
+                    size = ftp.size(name) or 0
+                    mtime = ftp.voidcmd(f"MDTM {name}").split()[-1]
+                except ftplib.all_errors:
+                    pass
+                files.append({"name": name, "size": size, "mtime": mtime})
+        files.sort(key=lambda f: (f["mtime"], f["name"]), reverse=True)
+        return files
+    finally:
+        try:
+            ftp.quit()
+        except ftplib.all_errors:
+            ftp.close()
+
+
+def nas_get(cfg: dict, names: list[str]) -> list[dict]:
+    """Завантажує файли з NAS; копія — у «Документи/Digifant MAP/NAS» (той самий розмір — береться копія)."""
+    cache = os.path.join(DOCS_DIR, "NAS")
+    os.makedirs(cache, exist_ok=True)
+    out = []
+    ftp = nas_open(cfg)
+    try:
+        for name in names:
+            name = os.path.basename(str(name))
+            if not is_board_log(name):
+                continue
+            local = os.path.join(cache, name)
+            size = None
+            try:
+                size = ftp.size(name)
+            except ftplib.all_errors:
+                pass
+            if not (size and os.path.exists(local) and os.path.getsize(local) == size):
+                part = local + ".part"
+                with open(part, "wb") as f:
+                    ftp.retrbinary(f"RETR {name}", f.write)
+                os.replace(part, local)
+            with open(local, "r", encoding="utf-8", errors="replace") as f:
+                out.append({"name": name, "text": f.read(), "path": local})
+        return out
+    finally:
+        try:
+            ftp.quit()
+        except ftplib.all_errors:
+            ftp.close()
+
+
+def board_nas_settings() -> dict:
+    """Налаштування NAS з плати (лише Wi-Fi): /settings/export — без пароля."""
+    link = LINK
+    if not isinstance(link, WifiLink):
+        raise RuntimeError("під’єднайте плату по Wi-Fi, щоб узяти налаштування NAS з неї")
+    with urllib.request.urlopen(link.base() + "/settings/export", timeout=4) as r:
+        j = json.loads(r.read().decode("utf-8"))
+    n = j.get("nas") or {}
+    return {"host": n.get("host", ""), "port": n.get("port", 21), "user": n.get("user", ""), "dir": n.get("dir", ""),
+            "password_set": bool(n.get("password_set"))}
+
+
 def list_ports():
     if serial is None:
         return []
@@ -483,6 +588,17 @@ class Handler(BaseHTTPRequestHandler):
             disconnect()
             state("offline")
             return self.send_json({"ok": True})
+        if u.path in ("/api/nas/list", "/api/nas/get", "/api/nas/board"):
+            try:
+                if u.path == "/api/nas/list":
+                    return self.send_json({"files": nas_list(body)})
+                if u.path == "/api/nas/get":
+                    return self.send_json({"files": nas_get(body, body.get("names") or [])})
+                return self.send_json(board_nas_settings())
+            except ftplib.error_perm as e:
+                return self.send_json({"error": f"NAS відмовив: {e}"}, 502)
+            except (OSError, EOFError, ftplib.Error, RuntimeError, ValueError) as e:
+                return self.send_json({"error": str(e) or e.__class__.__name__}, 502)
         if u.path == "/api/save":
             return self.save_file(body)
         if u.path == "/api/maps":
@@ -498,7 +614,7 @@ class Handler(BaseHTTPRequestHandler):
         if not name or not isinstance(content, str) or len(content) > 80_000_000:
             return self.send_json({"error": "bad file"}, 400)
         name = "".join(ch for ch in name if ch.isalnum() or ch in "._- ")[:120] or "digimap.txt"
-        folder = os.path.join(os.path.expanduser("~"), "Documents", "Digifant MAP")
+        folder = DOCS_DIR
         os.makedirs(folder, exist_ok=True)
         path = os.path.join(folder, name)
         with open(path, "w", encoding="utf-8", newline="") as f:
