@@ -4,44 +4,50 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'">
 <title>Digifant MAP Studio</title>
 <style>
-:root{--bg:#0c1118;--panel:#141b25;--panel2:#18212d;--line:#263142;--line2:#1f2835;--ink:#e6edf5;--muted:#8d9bb0;--dim:#5f6d82;
---aqua:#54e5bd;--blue:#73aeff;--amber:#f7be6b;--purple:#bf9cff;--pink:#fa92b9;--red:#ff7676;--green:#7ee08a;--head:58px;
+:root{--bg:#111214;--panel:#1a1b1f;--panel2:#222328;--line:#303238;--line2:#27282d;--ink:#ededee;--muted:#9c9ea6;--dim:#676973;
+--aqua:#ff8a3d;--blue:#45c4e6;--amber:#f2b54b;--purple:#b4dc5a;--pink:#ffd24a;--rose:#f0607a;--red:#ff7676;--green:#7ee08a;--head:58px;
 --mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.42 -apple-system,"SF Pro Text","Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums;user-select:none;display:flex;flex-direction:column;min-height:100vh}
 button,select,input{font:inherit;color:inherit}
 button,select{height:32px;border-radius:7px;border:1px solid var(--line);background:var(--panel2);padding:0 12px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:7px}
-button:hover:not(:disabled){border-color:#3a4a61;background:#1d2836}
+button:hover:not(:disabled){border-color:#45474f;background:#2a2b31}
 button:disabled,select:disabled,input:disabled{opacity:.42;cursor:default}
-button.primary{background:var(--aqua);border-color:var(--aqua);color:#06241c;font-weight:600}
-button.primary:hover:not(:disabled){background:#6cf0cb}
+button.primary{background:var(--aqua);border-color:var(--aqua);color:#2a1200;font-weight:600}
+button.primary:hover:not(:disabled){background:#ffa063}
 button.danger{border-color:#5a2c33;color:#ffb3b3}
-button.sel,.seg button.sel{background:#223a37;border-color:#2f6a5c;color:var(--aqua)}
+button.sel,.seg button.sel{background:#3a2618;border-color:#8a4a1f;color:var(--aqua)}
 button.info{width:22px;height:22px;padding:0;justify-content:center;border-radius:50%;font:600 12px var(--mono);color:var(--muted)}
-input[type=text],input[type=number]{height:32px;border-radius:7px;border:1px solid var(--line);background:#0f151d;padding:0 10px;width:100%}
-input:focus,select:focus,button:focus-visible{outline:2px solid #2f6a5c;outline-offset:1px}
+input[type=text],input[type=number]{height:32px;border-radius:7px;border:1px solid var(--line);background:#16171a;padding:0 10px;width:100%}
+input:focus,select:focus,button:focus-visible{outline:2px solid #8a4a1f;outline-offset:1px}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .seg button{border:0;border-radius:0;height:30px;background:transparent}
 .seg button+button{border-left:1px solid var(--line)}
-header{height:var(--head);display:flex;align-items:center;gap:26px;padding:0 22px;background:#0f151d;border-bottom:1px solid var(--line);flex-shrink:0}
+header{height:var(--head);display:flex;align-items:center;gap:26px;padding:0 22px;background:#16171a;border-bottom:1px solid var(--line);flex-shrink:0}
 .brand{display:flex;align-items:center;gap:9px;font-size:19px;letter-spacing:-.5px;white-space:nowrap}
 .brand svg{width:30px;color:var(--aqua)}
-.brand b{font:600 11px var(--mono);background:#223a37;color:var(--aqua);border-radius:5px;padding:2px 6px;letter-spacing:0}
+.brand b{font:600 11px var(--mono);background:#3a2618;color:var(--aqua);border-radius:5px;padding:2px 6px;letter-spacing:0}
 nav{display:flex;gap:18px;align-self:stretch;margin-right:auto}
 nav button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;height:auto;padding:3px 2px 0;color:var(--muted)}
 nav button.on,nav button:hover:not(:disabled){background:none;color:var(--aqua);border-color:var(--aqua)}
 #recDot{width:8px;height:8px;border-radius:50%;background:var(--red);display:inline-block}
 .portbar{display:flex;align-items:center;gap:8px}
 #target{width:190px}
+#port,#host{flex:1;min-width:0;width:auto;overflow:hidden;text-overflow:ellipsis}
+header{min-width:0}.portbar{min-width:0;flex-shrink:1}
+.msgs{display:flex;flex-direction:column;gap:4px;font:12px/1.45 var(--mono);max-height:170px;overflow:auto;user-select:text}
+.msgs div{display:grid;grid-template-columns:auto 1fr;gap:8px}.msgs span{color:var(--dim)}
+.msgs .err b{color:#ffb3b3;font-weight:500}.msgs .warn b{color:#ffe2a8;font-weight:500}.msgs .info b{color:var(--ink);font-weight:400}.msgs .board b{color:var(--muted);font-weight:400}
+#msgBadge{background:#5a2c33;color:#ffd0d0;border-radius:9px;padding:0 7px;font:600 11px var(--mono)}
 #mode{display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:13px;min-width:92px}
 #mode::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--dim)}
 #mode.online{color:var(--aqua)}#mode.online::before{background:var(--aqua)}
 #mode.demo{color:var(--amber)}#mode.demo::before{background:var(--amber)}
 #mode.busy::before{background:var(--blue)}
 .toggle{display:inline-flex;align-items:center;gap:8px}
-.toggle i{width:34px;height:18px;border-radius:9px;background:#2a3441;position:relative;display:inline-block}
-.toggle i::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#8d9bb0;transition:.15s}
+.toggle i{width:34px;height:18px;border-radius:9px;background:#34363c;position:relative;display:inline-block}
+.toggle i::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#9c9ea6;transition:.15s}
 .toggle[aria-checked=true]{border-color:#6a5a2c;color:var(--amber)}
 .toggle[aria-checked=true] i{background:#5b4a22}.toggle[aria-checked=true] i::after{left:18px;background:var(--amber)}
 main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px;padding:18px 22px;align-items:start}
@@ -65,7 +71,7 @@ h2 small{font:500 12px var(--mono);color:var(--muted)}
 .metric strong{display:block;font-size:30px;font-weight:600;letter-spacing:-1px;margin:4px 0 0;white-space:nowrap}
 .metric strong small{font-size:13px;color:var(--muted);font-weight:500;margin-left:5px;letter-spacing:0}
 .metric .sub{color:var(--muted);font-size:12px;min-height:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.meter{height:5px;background:#2a3441;border-radius:3px;overflow:hidden;margin-top:8px}
+.meter{height:5px;background:#34363c;border-radius:3px;overflow:hidden;margin-top:8px}
 .meter div{height:100%;width:0;background:var(--color);transition:width .12s}
 .metric.off strong{color:var(--dim)}
 .scope{display:flex;flex-direction:column;gap:10px}
@@ -78,7 +84,7 @@ h2 small{font:500 12px var(--mono);color:var(--muted)}
 canvas{width:100%;height:100%;display:block}
 .waiting{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--muted);pointer-events:none}
 .waiting strong{color:var(--ink);font-size:16px}
-.tip{position:absolute;top:8px;background:#0f151dee;border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:12px/1.5 var(--mono);white-space:pre;pointer-events:none;z-index:2}
+.tip{position:absolute;top:8px;background:#16171aee;border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:12px/1.5 var(--mono);white-space:pre;pointer-events:none;z-index:2}
 .diag{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;border-top:1px solid var(--line2);padding-top:10px}
 .diag div{display:flex;flex-direction:column;gap:2px;min-width:0}
 .diag span{color:var(--muted);font-size:12px}
@@ -87,10 +93,10 @@ canvas{width:100%;height:100%;display:block}
 table.map{border-collapse:separate;border-spacing:2px;font:12px var(--mono);width:100%;min-width:900px}
 table.map th{color:var(--muted);font-weight:500;padding:4px 3px;position:sticky;top:0;background:var(--panel);z-index:1}
 table.map tbody th{position:sticky;left:0;text-align:right;padding-right:8px;white-space:nowrap}
-table.map td{background:var(--heat,#1a2230);text-align:center;padding:6px 2px;border-radius:4px;cursor:pointer;outline:1px solid transparent;min-width:44px;color:#dfe8f2}
-table.map td.none{color:#3d4a5c;background:#121922}
+table.map td{background:var(--heat,#202126);text-align:center;padding:6px 2px;border-radius:4px;cursor:pointer;outline:1px solid transparent;min-width:44px;color:#f2f2f3}
+table.map td.none{color:#4a4c53;background:#18191c}
 table.map td.changed{box-shadow:inset 0 0 0 1px #c7a65d}
-table.map td.hot{outline:2px solid var(--amber);outline-offset:-1px}
+table.map td.hot{outline:2px solid var(--blue);outline-offset:-1px}
 table.map td.sel{outline:2px solid #fff;outline-offset:-1px}
 .editLine{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .editLine input{width:110px}
@@ -101,7 +107,7 @@ table.map td.sel{outline:2px solid #fff;outline-offset:-1px}
 table.frames{border-collapse:collapse;width:100%;font:12px var(--mono)}
 table.frames th{color:var(--muted);text-align:right;font-weight:500;padding:5px 8px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel)}
 table.frames td{text-align:right;padding:4px 8px;border-bottom:1px solid var(--line2)}
-table.frames tr:hover td{background:#1b2430;cursor:pointer}
+table.frames tr:hover td{background:#25262b;cursor:pointer}
 .scroll{overflow:auto;max-height:460px}
 .scrub{display:flex;align-items:center;gap:8px}
 .scrub input[type=range]{flex:1;accent-color:var(--aqua)}
@@ -115,11 +121,11 @@ aside{display:flex;flex-direction:column;gap:14px;min-width:0}
 .flag{display:flex;gap:8px;align-items:flex-start}
 .flag i{width:8px;height:8px;border-radius:50%;margin-top:6px;flex-shrink:0;background:var(--green)}
 .flag.warn i{background:var(--amber)}.flag.err i{background:var(--red)}.flag.off i{background:var(--dim)}
-.readonly{border:1px dashed #3a4a61;border-radius:9px;padding:9px 11px;color:var(--muted);font-size:12.5px}
-footer{height:44px;display:flex;align-items:center;gap:12px;padding:0 22px;border-top:1px solid var(--line);background:#0f151d;color:var(--muted);font-size:13px;flex-shrink:0}
+.readonly{border:1px dashed #45474f;border-radius:9px;padding:9px 11px;color:var(--muted);font-size:12.5px}
+footer{height:44px;display:flex;align-items:center;gap:12px;padding:0 22px;border-top:1px solid var(--line);background:#16171a;color:var(--muted);font-size:13px;flex-shrink:0}
 footer #liveLine{margin-right:auto}
 footer #liveLine.on{color:var(--aqua)}
-#toast{position:fixed;left:50%;bottom:60px;transform:translateX(-50%);background:#1c2633;border:1px solid var(--line);border-radius:9px;padding:10px 16px;z-index:20;max-width:80vw}
+#toast{position:fixed;left:50%;bottom:60px;transform:translateX(-50%);background:#26272c;border:1px solid var(--line);border-radius:9px;padding:10px 16px;z-index:20;max-width:80vw}
 #toast.error{background:#3a1d22;border-color:#6a2c35;color:#ffd0d0}
 dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:0;width:min(560px,92vw)}
 dialog::backdrop{background:#000a}
@@ -141,14 +147,6 @@ dialog .dfoot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;bo
  </nav>
  <button id="demoToggle" class="toggle" role="switch" aria-checked="false" title="Деморежим: змодельовані сигнали без плати">Демо <i></i></button>
  <span id="mode">Офлайн</span>
- <div class="portbar">
-  <div class="seg" id="linkKind"><button data-kind="serial" class="sel" title="Кабель USB">Кабель</button><button data-kind="wifi" title="Wi-Fi: точка доступу DigiMAP або домашня мережа">Wi-Fi</button></div>
-  <select id="port" title="Послідовний порт"></select>
-  <input id="host" type="text" list="hosts" placeholder="192.168.4.1" hidden title="Адреса плати">
-  <datalist id="hosts"><option value="192.168.4.1"><option value="digimap.local"><option value="127.0.0.1:8080"></datalist>
-  <button id="refresh" title="Оновити список портів">↻</button>
-  <button id="connect" class="primary">Під’єднати</button>
- </div>
  <button id="help" class="info" title="Довідка">?</button>
 </header>
 <main>
@@ -167,7 +165,7 @@ dialog .dfoot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;bo
      <article class="metric" style="--color:var(--aqua)"><label><i></i>Оберти</label><strong><span id="vRpm">—</span><small>об/хв</small></strong><div class="sub" id="sRpm">&nbsp;</div><div class="meter"><div id="bRpm"></div></div></article>
      <article class="metric" style="--color:var(--blue)"><label><i></i>ДАД <button class="info" id="mapInfo">i</button></label><strong><span id="vKpa">—</span><small>кПа ≈</small></strong><div class="sub" id="sMap">&nbsp;</div><div class="meter"><div id="bMap"></div></div></article>
      <article class="metric" style="--color:var(--purple)"><label><i></i>Рідний ДМРВ</label><strong><span id="vMaf">—</span><small>В</small></strong><div class="sub" id="sMaf">&nbsp;</div><div class="meter"><div id="bMaf"></div></div></article>
-     <article class="metric" style="--color:var(--amber)"><label><i></i>Вихід G19</label><strong><span id="vG19">—</span><small>В</small></strong><div class="sub" id="sG19">&nbsp;</div><div class="meter"><div id="bG19"></div></div></article>
+     <article class="metric" style="--color:var(--rose)"><label><i></i>Вихід G19</label><strong><span id="vG19">—</span><small>В</small></strong><div class="sub" id="sG19">&nbsp;</div><div class="meter"><div id="bG19"></div></div></article>
      <article class="metric" id="lamCard" style="--color:var(--pink)"><label><i></i>Лямбда</label><strong><span id="vLam">—</span><small>В</small></strong><div class="sub" id="sLam">&nbsp;</div><div class="meter"><div id="bLam"></div></div></article>
     </div>
     <article class="scope">
@@ -278,6 +276,16 @@ dialog .dfoot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;bo
  </div>
 
  <aside>
+  <div class="card" id="connCard">
+   <div class="row between"><h2>Підключення</h2><div class="seg" id="linkKind"><button data-kind="serial" class="sel" title="Кабель USB">Кабель</button><button data-kind="wifi" title="Wi-Fi: точка доступу DigiMAP або домашня мережа">Wi-Fi</button></div></div>
+   <div class="row" style="margin-top:10px;flex-wrap:nowrap">
+    <select id="port" title="Послідовний порт"></select>
+    <input id="host" type="text" list="hosts" placeholder="192.168.4.1" hidden title="Адреса плати">
+    <datalist id="hosts"><option value="192.168.4.1"><option value="digimap.local"><option value="127.0.0.1:8080"></datalist>
+    <button id="refresh" title="Оновити список портів">↻</button>
+   </div>
+   <button id="connect" class="primary" style="width:100%;justify-content:center;margin-top:8px">Під’єднати</button>
+  </div>
   <div class="card">
    <div class="row between"><h2>Плата</h2><small class="subtle" id="boardName">—</small></div>
    <div class="kv" style="margin-top:10px">
@@ -301,6 +309,10 @@ dialog .dfoot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;bo
    <h2>Аналіз наживо</h2>
    <div class="subtle" style="margin:6px 0 10px">Поки йде «Запис», кадри розкладаються по комірках карти.</div>
    <div class="kv"><span>Сеанс</span><b id="kSess">—</b><span>Кадрів у журналі</span><b id="kRec">0</b><span>Комірок заповнено</span><b id="kCells">—</b></div>
+  </div>
+  <div class="card">
+   <div class="row between"><h2>Повідомлення <span id="msgBadge" hidden></span></h2><div class="row"><button id="msgAll" style="height:26px;font-size:12px">Усі</button></div></div>
+   <div class="msgs" id="msgs" style="margin-top:10px"></div>
   </div>
   <div class="readonly">Лише читання: програма не змінює ні вихід G19, ні байпас, ні налаштування плати. Усе це — лише через веб-сторінку плати.</div>
  </aside>
@@ -344,7 +356,7 @@ const kpaOf=v=>v==null?null:info.kpa_est[0]+info.kpa_est[1]*v;
 
 /* ---------- Діалоги й повідомлення ---------- */
 let toastTimer;
-function toast(s,err=false){const t=$('toast');t.textContent=s;t.className=err?'error':'';t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,err?6500:3200);}
+function toast(s,err=false){if(err)addMsg('err',s);const t=$('toast');t.textContent=s;t.className=err?'error':'';t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,err?6500:3200);}
 function ask(title,body,ok=''){
  const d=$('dialog');if(d.open)return Promise.resolve(false);
  txt('dTitle',title);txt('dBody',body);txt('dOk',ok||'Зрозуміло');$('dCancel').hidden=!ok;d.showModal();
@@ -355,6 +367,24 @@ async function saveFile(name,content){
  catch(e){toast('Не вдалося зберегти файл: '+e.message,true);}
 }
 const stamp=()=>new Date().toISOString().slice(0,19).replace('T','_').replaceAll(':','-');
+
+/* ---------- Повідомлення: помилки й події, щоб їх можна було переглянути пізніше ---------- */
+const msgs=[];let unseen=0;
+function addMsg(kind,text){
+ const last=msgs.at(-1);const now=new Date();
+ if(last&&last.text===text&&now-last.at<5000){last.n++;last.at=now;}else msgs.push({kind,text,at:now,n:1});
+ if(msgs.length>500)msgs.splice(0,msgs.length-500);
+ if(kind==='err')unseen++;renderMsgs();
+}
+const hms=d=>d.toTimeString().slice(0,8);
+function renderMsgs(){
+ const box=$('msgs');if(!box)return;box.replaceChildren();
+ const list=msgs.slice(-8);
+ if(!list.length){const d=document.createElement('div');d.className='subtle';d.textContent='Немає повідомлень.';box.append(d);}
+ for(const m of list){const d=document.createElement('div');d.className=m.kind;d.innerHTML='<span></span><b></b>';d.firstChild.textContent=hms(m.at);d.lastChild.textContent=m.text+(m.n>1?' ×'+m.n:'');box.append(d);}
+ box.scrollTop=box.scrollHeight;
+ const b=$('msgBadge');b.hidden=!unseen;b.textContent=unseen+(unseen===1?' помилка':' помилок');
+}
 
 /* ---------- Стан ---------- */
 let link={status:'offline'},demo=false,paused=false,recording=false,tab='monitor';
@@ -370,11 +400,20 @@ function openStream(){
  es.addEventListener('state',e=>{link=JSON.parse(e.data);onLinkState();});
  es.addEventListener('info',e=>{const d=JSON.parse(e.data);if(Array.isArray(d.rpm)&&d.rpm.length===16&&Array.isArray(d.vanko)&&d.vanko.length===256)info=d;else toast('Плата надіслала неочікувану довідку /pc/info.',true);refreshAll();});
  es.addEventListener('live',e=>{if(demo)return;onLive(JSON.parse(e.data));});
+ es.addEventListener('console',e=>{const l=JSON.parse(e.data);if(/error|fail|not found|missing|no |lost|reset|warn/i.test(l))addMsg('board',l.replace(/^#\s*/,''));});
  es.addEventListener('frames',e=>{if(demo)return;for(const f of JSON.parse(e.data))onLive(f);});
  es.addEventListener('map',e=>{if(demo)return;const d=JSON.parse(e.data);if(Array.isArray(d.c)&&d.c.length===256){boardMaps[d.m]=d;if(tab==='map')drawMap();}});
  es.onerror=()=>{if(link.status==='online'){link={status:'offline',error:'Програма втратила зв’язок зі своїм сервером. Перезапустіть її.'};onLinkState();}};
 }
+let lastLinkStatus='offline';
 function onLinkState(){
+ if(link.status!==lastLinkStatus||link.stream){
+  if(link.status==='connecting')addMsg('info','Під’єднання: '+(link.link==='serial'?'кабель ':'Wi-Fi ')+(link.target||''));
+  else if(link.status==='online'&&lastLinkStatus!=='online')addMsg('info','На зв’язку: '+(link.link==='serial'?'кабель ':'Wi-Fi ')+(link.target||''));
+  else if(link.status==='online'&&link.stream)addMsg('info',link.stream==='fast'?'Швидкий потік: кожен запис циклу'+(link.period_ms?' ('+link.period_ms+' мс)':''):'Звичайний потік 10 за секунду (прошивка без «pc fast»)');
+  else if(link.status==='offline'&&lastLinkStatus!=='offline'&&!link.error)addMsg('info','Від’єднано');
+ }
+ lastLinkStatus=link.status;
  if(link.error&&link.status==='offline')toast('Зв’язок: '+link.error,true);
  if(link.status!=='online'){live=null;}
  refreshAll();
@@ -396,12 +435,12 @@ setInterval(()=>{fps=fpsCount;fpsCount=0;},1000);
 
 /* ---------- Монітор ---------- */
 const chans=[
- {key:'rpm',label:'Оберти',color:'#54e5bd',max:7000,unit:'об/хв',val:f=>f.rpm},
- {key:'map',label:'ДАД',color:'#73aeff',max:5,unit:'В',val:f=>f.map},
- {key:'maf',label:'ДМРВ',color:'#bf9cff',max:5,unit:'В',val:f=>f.maf},
- {key:'g19',label:'G19',color:'#f7be6b',max:5,unit:'В',val:f=>f.g19},
+ {key:'rpm',label:'Оберти',color:'#ff8a3d',max:7000,unit:'об/хв',val:f=>f.rpm},
+ {key:'map',label:'ДАД',color:'#45c4e6',max:5,unit:'В',val:f=>f.map},
+ {key:'maf',label:'ДМРВ',color:'#b4dc5a',max:5,unit:'В',val:f=>f.maf},
+ {key:'g19',label:'G19',color:'#f0607a',max:5,unit:'В',val:f=>f.g19},
 ];
-const lamChan={key:'lam',label:'Лямбда',color:'#fa92b9',max:1,unit:'В',val:f=>f.lam,sparse:true};
+const lamChan={key:'lam',label:'Лямбда',color:'#ffd24a',max:1,unit:'В',val:f=>f.lam,sparse:true};
 function makeLegend(box,list,onchange){
  box.replaceChildren();
  for(const ch of list){const b=document.createElement('button');b.textContent=ch.label;b.style.setProperty('--lineColor',ch.color);b.title='100 % = '+ch.max+' '+ch.unit;b.onclick=()=>{ch.off=!ch.off;b.classList.toggle('off',!!ch.off);onchange();};box.append(b);}
@@ -414,12 +453,12 @@ function drawScope(cv,rows,t0,t1,list,opt){
  const s=devicePixelRatio||1;if(cv.width!==Math.round(w*s)||cv.height!==Math.round(h*s)){cv.width=Math.round(w*s);cv.height=Math.round(h*s);}
  const g=cv.getContext('2d');g.setTransform(s,0,0,s,0,0);g.clearRect(0,0,w,h);
  const L=46,R=12,T=8,B=opt.small?8:22,W=w-L-R,H=h-T-B;if(H<10)return null;
- g.font='11px -apple-system,"Segoe UI",Arial';g.fillStyle='#8d9bb0';g.textBaseline='middle';g.textAlign='right';g.lineWidth=1;
+ g.font='11px -apple-system,"Segoe UI",Arial';g.fillStyle='#9c9ea6';g.textBaseline='middle';g.textAlign='right';g.lineWidth=1;
  const line=(x1,y1,x2,y2,c)=>{g.strokeStyle=c;g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke();};
  const div=opt.small?2:4;
- for(let i=0;i<=div;i++){const v=1-i/div,y=Math.round(T+H*(1-v))+.5;line(L,y,L+W,y,'#243040');g.fillText(opt.small?fmt(v*list[0].max,1):Math.round(v*100)+' %',L-8,y);}
+ for(let i=0;i<=div;i++){const v=1-i/div,y=Math.round(T+H*(1-v))+.5;line(L,y,L+W,y,'#2a2c31');g.fillText(opt.small?fmt(v*list[0].max,1):Math.round(v*100)+' %',L-8,y);}
  const ticks=W<460?4:6;
- for(let i=0;i<=ticks;i++){const x=L+W*i/ticks;line(x,T,x,T+H,'#1e2734');if(opt.small)continue;g.textAlign=i===ticks?'right':i?'center':'left';const ms=t0+(t1-t0)*i/ticks;g.fillText(opt.label(ms),x,T+H+13);}
+ for(let i=0;i<=ticks;i++){const x=L+W*i/ticks;line(x,T,x,T+H,'#232428');if(opt.small)continue;g.textAlign=i===ticks?'right':i?'center':'left';const ms=t0+(t1-t0)*i/ticks;g.fillText(opt.label(ms),x,T+H+13);}
  const X=t=>L+W*(t-t0)/(t1-t0);
  let pick=null;
  if(opt.hover!=null&&rows.length){const goal=t0+(t1-t0)*opt.hover;let best=Infinity;for(const r of rows){const d=Math.abs(r.at-goal);if(d<best){best=d;pick=r;}}}
@@ -435,8 +474,8 @@ function drawScope(cv,rows,t0,t1,list,opt){
    prev=r;}
   g.stroke();
  }
- if(pick){const x=X(pick.at);g.setLineDash([3,3]);line(x,T,x,T+H,'#b9ccdf');g.setLineDash([]);
-  for(const ch of list){if(ch.off)continue;const v=ch.val(pick.f);if(v==null)continue;g.beginPath();g.fillStyle=ch.color;g.arc(x,T+H*(1-clamp(v/ch.max,0,1)),3.4,0,7);g.fill();g.strokeStyle='#0c1118';g.stroke();}}
+ if(pick){const x=X(pick.at);g.setLineDash([3,3]);line(x,T,x,T+H,'#c9c9cc');g.setLineDash([]);
+  for(const ch of list){if(ch.off)continue;const v=ch.val(pick.f);if(v==null)continue;g.beginPath();g.fillStyle=ch.color;g.arc(x,T+H*(1-clamp(v/ch.max,0,1)),3.4,0,7);g.fill();g.strokeStyle='#111214';g.stroke();}}
  return pick?{pick,x:X(pick.at),w}:null;
 }
 function frameText(f){
@@ -508,14 +547,15 @@ function renderAside(f){
  const warn=[],soft=[];
  if(f){const fl=f.fl|0;if(fl&1)warn.push('ДАД не читається (АЦП).');if(fl&2)warn.push('ДМРВ не читається (АЦП).');if(f.lamon&&fl&32)warn.push('Лямбда не читається (АЦП).');if(f.g19m===0)warn.push('MCP4725 не знайдено — вихід G19 не формується.');if(fl&16)soft.push('Частину записів на платі відкинуто.');}
  if(on&&!demo&&lastLiveAt&&performance.now()-lastLiveAt>1500)soft.push('Кадри з плати затримуються.');
+ const ntext=[...warn,...soft].join('  ');if(ntext&&ntext!==lastNotice)for(const w of warn)addMsg('warn',w);lastNotice=ntext;
  const n=$('notice');n.hidden=!warn.length&&!soft.length;n.className=warn.length?'':'warn';n.textContent=[...warn,...soft].join('  ');
  txt('kFrames',demo||link.status!=='online'?'—':(statFrames|0).toLocaleString('uk-UA')+' / '+(statErrors|0));
  txt('kLost',link.stream!=='fast'||link.status!=='online'||demo?'—':String(statLost));
  txt('kRec',fint(recSession?recSession.frames.length:0));txt('kSess',recSession?'#'+recSession.id:'—');
  txt('kCells',recSession?String(cellCount(recSession)):'—');
 }
-let statFrames=0,statErrors=0,statLost=0;
-setInterval(async()=>{if(link.status!=='online'||demo)return;try{const r=await fetch('/api/stats');const j=await r.json();statFrames=j.frames;statErrors=j.errors;statLost=j.lost||0;}catch{}},2000);
+let statFrames=0,statErrors=0,statLost=0,lastNotice='',lastLostMsg=0;
+setInterval(async()=>{if(link.status!=='online'||demo)return;try{const r=await fetch('/api/stats');const j=await r.json();statFrames=j.frames;statErrors=j.errors;statLost=j.lost||0;if(statLost>lastLostMsg){addMsg('warn','Втрачено записів швидкого потоку: '+statLost+' (черга на платі переповнилась)');lastLostMsg=statLost;}}catch{}},2000);
 
 $('plotBox').addEventListener('pointermove',e=>{const b=$('chart').getBoundingClientRect();hoverX=clamp((e.clientX-b.left-46)/(b.width-58),0,1);drawLive();});
 $('plotBox').addEventListener('pointerleave',()=>{hoverX=null;drawLive();});
@@ -532,8 +572,8 @@ if(!Array.isArray(draft)||draft.length!==16)draft=Array.from({length:16},()=>Arr
 let undos=[];
 function saveDraft(){store.set('draft',draft);}
 function rowLabel(r){return rowAxis==='kpa'?fmt(info.kpa[r],1):fmt(info.map_v[r],2);}
-function heat(z,hue=215){z=clamp(z,0,1);return 'hsl('+(hue-47*z)+' '+(30+33*z)+'% '+(15+16*z)+'%)';}
-function diffHeat(d,scale){const z=clamp(Math.abs(d)/scale,0,1);return d>=0?'hsl(34 '+(25+40*z)+'% '+(16+16*z)+'%)':'hsl(210 '+(25+40*z)+'% '+(16+16*z)+'%)';}
+function heat(z,hue){z=clamp(z,0,1);return hue==null?'hsl('+(250-225*z)+' '+(32+34*z)+'% '+(15+19*z)+'%)':'hsl('+hue+' '+(28+30*z)+'% '+(14+18*z)+'%)';}
+function diffHeat(d,scale){const z=clamp(Math.abs(d)/scale,0,1);return d>=0?'hsl(16 '+(25+40*z)+'% '+(16+16*z)+'%)':'hsl(192 '+(25+40*z)+'% '+(16+16*z)+'%)';}
 function buildGrid(t,id){
  let h='<thead><tr><th id="'+id+'Corner"></th>'+info.rpm.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>';
  for(let r=0;r<16;r++){h+='<tr><th data-r="'+r+'"></th>';for(let c=0;c<16;c++)h+='<td data-r="'+r+'" data-c="'+c+'"></td>';h+='</tr>';}
@@ -569,7 +609,7 @@ function drawMap(){
   if(mv!=null)filled++;
   let text='·',bg='',empty=false;
   if(mapView==='vanko'){text=fmt(vk/1000,2);bg=heat(vk/4800);}
-  else if(mapView==='n'){if(n){text=String(n);bg=heat(Math.sqrt(n/400),169);}else empty=true;}
+  else if(mapView==='n'){if(n){text=String(n);bg=heat(Math.sqrt(n/400),140);}else empty=true;}
   else if(mapView==='diff'){if(mv!=null){const d=mv-vk;text=sgn(d);bg=diffHeat(d,600);}else empty=true;}
   else{if(mv!=null){text=fmt(mv/1000,2);bg=heat(mv/4800);}else empty=true;}
   if(td.textContent!==text)td.textContent=text;
@@ -849,8 +889,8 @@ function drawAnalysis(){
    if(anMetric==='mean'){text=fmt(mean/1000,2);bg=heat(mean/4800);}
    else if(anMetric==='dv'){text=sgn(mean-vk);bg=diffHeat(mean-vk,600);}
    else if(anMetric==='dd'){if(dr==null){text='?';bg='';}else{text=sgn(mean-dr);bg=diffHeat(mean-dr,300);}}
-   else if(anMetric==='n'){text=String(p.n);bg=heat(Math.sqrt(p.n/maxN),169);}
-   else if(anMetric==='rich'){if(p.lamN){const pc=p.rich*100/p.lamN;text=Math.round(pc)+'';bg='hsl(337 '+(25+40*pc/100)+'% '+(16+18*pc/100)+'%)';}else text='—';}
+   else if(anMetric==='n'){text=String(p.n);bg=heat(Math.sqrt(p.n/maxN),140);}
+   else if(anMetric==='rich'){if(p.lamN){const pc=p.rich*100/p.lamN;text=Math.round(pc)+'';bg='hsl(48 '+(25+40*pc/100)+'% '+(16+18*pc/100)+'%)';}else text='—';}
   }
   if(td.textContent!==text)td.textContent=text;td.style.setProperty('--heat',bg);td.classList.toggle('none',empty);
   td.classList.toggle('sel',!!anSel&&anSel[0]===r&&anSel[1]===c);
@@ -916,9 +956,16 @@ async function loadPorts(){
  try{const j=await (await fetch('/api/ports')).json();const sel=$('port'),prev=sel.value||store.get('port','');sel.replaceChildren();
   if(!j.serial){sel.add(new Option('pyserial не встановлено',''));}
   else if(!j.ports.length)sel.add(new Option('Портів немає',''));
-  for(const p of j.ports)sel.add(new Option(p.device.replace('/dev/','')+(p.desc&&p.desc!=='n/a'?' · '+p.desc:''),p.device));
+  for(const p of j.ports){const o=new Option(portLabel(p),p.device);o.title=p.device+(p.desc?' · '+p.desc:'');sel.add(o);}
   if(j.ports.some(p=>p.device===prev))sel.value=prev;
  }catch{toast('Не вдалося отримати список портів.',true);}
+}
+// Коротка назва порту: «cu.usbserial-0001 · CP2102». Повний опис — у підказці.
+function portLabel(p){
+ const dev=p.device.replace('/dev/','');let d=(p.desc||'').split(' - ')[0].trim();
+ if(!d||d==='n/a'||dev.includes(d))return dev;
+ const chip=d.match(/CP210\d|CH34\d|CH9102|FT232\w*|PL2303/i);
+ return dev+' · '+(chip?chip[0].toUpperCase():d.slice(0,18));
 }
 function setKind(k){linkKind=k;store.set('kind',k);qa('#linkKind button').forEach(b=>b.classList.toggle('sel',b.dataset.kind===k));$('port').hidden=k!=='serial';$('host').hidden=k!=='wifi';$('refresh').hidden=k!=='serial';if(k==='serial')loadPorts();refreshAll();}
 qa('#linkKind button').forEach(b=>b.onclick=()=>setKind(b.dataset.kind));
@@ -970,6 +1017,9 @@ setInterval(()=>{if(tab==='monitor')renderLive();else if(tab==='map')drawMap();e
 setInterval(()=>{if(recording){renderAside(paused?frozen.at(-1):live);refreshSessions();}},1000);
 window.addEventListener('keydown',e=>{if(e.key===' '&&e.target===document.body){e.preventDefault();$('pause').click();}});
 
+$('msgAll').onclick=async()=>{unseen=0;renderMsgs();
+ const body=msgs.length?msgs.map(m=>hms(m.at)+'  '+({err:'ПОМИЛКА',warn:'Увага',info:'',board:'Плата:'}[m.kind]||'')+' '+m.text+(m.n>1?' ×'+m.n:'')).join('\n'):'Немає повідомлень.';
+ if(await ask('Повідомлення ('+msgs.length+')',body,'Зберегти у файл'))saveFile('digimap_messages_'+stamp()+'.txt',body+'\n');};
 $('help').onclick=()=>ask('Digifant MAP Studio','Програма для ПК до плати Digifant MAP (ДАД + оберти → сигнал G19 для Digifant). Лише читання: нічого на платі не змінює.\n\nПід’єднання: «Кабель» — USB від ESP32 (на Mac порт /dev/cu.usbserial… або /dev/cu.wchusbserial…), «Wi-Fi» — мережа DigiMAP і адреса 192.168.4.1, удома — digimap.local. Потрібна прошивка з модулем pc_link.\n\nМонітор — наживо: оберти, ДАД, рідний ДМРВ, вихід G19, лямбда; графіки за 10 с – 2 хв, наведіть курсор на графік. Пробіл — пауза.\n\nКарта — карти плати (прогріта, холодна, робоча) і чернетка на ПК, яку можна редагувати й зберегти таблицею для імпорту у вебі плати.\n\nАналіз — кадри журналу по комірках сітки: середня напруга ДМРВ, різниця з VanKo або з чернеткою, кількість кадрів, частка «багатої» лямбди.\n\nЖурнал — «Запис» пише кадри (10 за секунду) у пам’ять програми; можна відкрити логи плати з картки чи NAS (50–200 записів за секунду) і переглядати графіки та кадри.\n\nДемо — змодельовані сигнали без плати.');
 $('mapInfo').onclick=()=>ask('Шкала ДАД','Тиск у кПа — орієнтовний: p ≈ '+fmt(info.kpa_est[0],1)+' + '+fmt(info.kpa_est[1],1)+' × U (U — напруга датчика, В). Коефіцієнти задаються в прошивці (MAP_KPA_EST_*) і приходять з плати. До остаточного калібрування Delphi 16137039 орієнтуйтеся на вольти.');
 $('mapHelp').onclick=()=>ask('Карта 16 × 16','Сітка — як у VanKo Flow 3.6 і на сторінці /map плати: 16 вузлів обертів × 16 вузлів тиску. Рядки — тиск (≈ кПа) або напруга нашого ДАД, яка йому відповідає за орієнтовною шкалою.\n\nПрогріта і холодна — карти, які плата збирає сама в сталих режимах (середня напруга рідного ДМРВ). Робоча — третя карта в пам’яті плати (поки лише для перегляду). Поточна комірка — жовта рамка.\n\nЧернетка ПК: клік на комірці, введіть напругу у вольтах; Enter і стрілки переходять до сусідньої; − / + — по 10 мВ; «Скасувати» — до 50 кроків. Змінені відносно VanKo комірки обведено. Чернетка зберігається в програмі між запусками.\n\nВид «Різниця» — значення мінус базова карта VanKo, мВ.');
@@ -977,6 +1027,6 @@ $('anHelp').onclick=()=>ask('Як рахується аналіз','Кожен �
 
 const APP={version:''};
 fetch('/api/about').then(r=>r.json()).then(j=>{APP.version=j.version;txt('appVer',j.version);txt('appInfo',j.name+' '+j.version+(j.serial?'':' · без pyserial: лише Wi-Fi і демо'));}).catch(()=>{});
-setKind(linkKind);openStream();showTab('monitor');
+setKind(linkKind);openStream();showTab('monitor');renderMsgs();
 </script>
 </body></html>
