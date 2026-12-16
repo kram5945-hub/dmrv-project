@@ -1298,9 +1298,13 @@ void apOnlyOff() {
 void begin() {
   if (!WEB_ENABLED) return;
   startAp();
-  // Точка доступу, вимкнена кнопкою BOOT, лишається вимкненою після перезапуску — але лише з домашньою
-  // мережею (без неї до плати інакше не достукатись).
-  if (!settings::get().ap_on && settings::staConfigured()) apOnlyOff();
+  // Точка доступу, вимкнена кнопкою BOOT, лишається вимкненою після перезапуску (власник 16.12.2026,
+  // 21:02: і без домашньої мережі — увімкнути завжди можна кнопкою BOOT). З домашньою мережею — лише
+  // точка доступу; без неї — Wi-Fi повністю.
+  if (!settings::get().ap_on) {
+    if (settings::staConfigured()) apOnlyOff();
+    else stopAp(false);
+  }
 }
 
 bool setWifi(bool on) {
