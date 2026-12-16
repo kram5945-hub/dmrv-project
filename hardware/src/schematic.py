@@ -246,7 +246,7 @@ with schemdraw.Drawing(show=False) as d:
     # ===== 9. microSD (навісний монтаж) =====
     sx, sy = 31, -53
     header(d, (sx - 6, sy + 4.4), '9. Модуль microSD — логи (навісний монтаж, SPI)')
-    a4 = elm.Ic(pins=[elm.IcPin(name='VCC', side='left', slot='2/2'),
+    a4 = elm.Ic(pins=[elm.IcPin(name='3V3', side='left', slot='2/2'),
                       elm.IcPin(name='GND', side='left', slot='1/2'),
                       elm.IcPin(name='CS', side='right', slot='4/4'),
                       elm.IcPin(name='SCK', side='right', slot='3/4'),
@@ -254,9 +254,9 @@ with schemdraw.Drawing(show=False) as d:
                       elm.IcPin(name='MISO', side='right', slot='1/4')],
                 size=(4.0, 4.0)).anchor('center').at((sx, sy))
     d += a4
-    ic_title(d, a4, 4.0, 'A4  міні-модуль microSD SPI (стабілізатор 3,3 В на модулі)')
-    d += elm.Line().at(a4.VCC).left().length(0.8)
-    net(d, d.here, '+5V (A1 «VIN»)', 'left')
+    ic_title(d, a4, 4.0, 'A4  міні-модуль microSD SPI (без стабілізатора, живлення 3,3 В)')
+    d += elm.Line().at(a4['3V3']).left().length(0.8)
+    net(d, d.here, '+3V3 (A1 «3V3»)', 'left')
     d += elm.Line().at(a4.GND).left().length(0.8)
     gnd(d, d.here)
     for pin, n in [('CS', 'SD_CS → A1 «D4»'), ('SCK', 'SD_SCK → A1 «D18»'),
@@ -265,10 +265,10 @@ with schemdraw.Drawing(show=False) as d:
         net(d, d.here, n)
     note(d, (sx - 6, sy - 3.2),
          'Навісний монтаж дротами до ніжок гнізд A1 з боку доріжок; розводка v7.2 не змінюється.\n'
-         'Живлення VCC — +5V (вивід VIN ESP32): стабілізатор U1 модуля дає картці 3,3 В; пікові струми запису\n'
-         '(до 100–200 мА) не навантажують стабілізатор ESP32. Перетворювача рівнів на модулі немає — сигнали 3,3 В\n'
-         'від ESP32 ідуть на картку напряму. CS — GPIO4 (GPIO5 не використовується — рішення власника 14.12.2026).\n'
-         'Порядок виводів (зазвичай GND, VCC, MISO, MOSI, SCK, CS) звірити з написами на екземплярі.')
+         'Живлення — вивід «3V3» модуля від +3V3 ESP32 (вивід 3V3). На модулі немає стабілізатора: вивід 3V3 іде\n'
+         'прямо на картку. НЕ ПІДКЛЮЧАТИ ДО +5V — картка згорить. Перетворювача рівнів немає — сигнали 3,3 В від ESP32\n'
+         'ідуть на картку напряму. CS — GPIO4 (GPIO5 не використовується — рішення власника 14.12.2026).\n'
+         'Порядок виводів на модулі (за написами, 16.12.2026): 3V3, CS, MOSI, CLK (SCK), MISO, GND.')
 
     # ===== Примітки =====
     d += elm.Label().at((25, -35.5)).label(
@@ -286,12 +286,12 @@ with schemdraw.Drawing(show=False) as d:
         '4. D21 = GPIO21 (SDA), D22 = GPIO22 (SCL), D34 = GPIO34 (RPM) — збігаються з config.h прошивки.\n    +5V — на вивід VIN. DAC ESP32 (GPIO25) не використовується.\n'
         '5. G42 до схеми не підключається; його штатна проводка не змінюється. JP2 замінено тумблером SA1.\n'
         '6. U1 — регульований модуль: ДО підключення плати виставити підстроювальним резистором 5,0 В на виході\n    (без навантаження, від 12 В) і перевірити мультиметром.\n'
-        '7. Другий GND MCP4725 не підключається (з\'єднаний на самому модулі). A3 і ALRT ADS1115 не підключаються.\n    A4 microSD — навісний монтаж поверх плати v7.2, SPI: D18 SCK, D19 MISO, D23 MOSI, D4 CS; VCC від +5V (VIN).\n'
+        '7. Другий GND MCP4725 не підключається (з\'єднаний на самому модулі). A3 і ALRT ADS1115 не підключаються.\n    A4 microSD — навісний монтаж поверх плати v7.2, SPI: D18 SCK, D19 MISO, D23 MOSI, D4 CS; живлення від +3V3 ESP32 (не +5V!).\n'
         '8. Датчик MAP — Delphi 16137039 (AS4954 виключено з проєкту 10.12.2026). Розпіновка підтверджена:\n    A — маса, B — сигнал, C — +5 В. Не плутати C і B — датчик виходить з ладу.\n'
         '9. Схема попередня. Входи RPM і MAP перевірено на авто 11.12.2026; решта на стенді й на авто не перевірена.',
         halign='left', fontsize=10)
 
     for ext in ('svg', 'pdf'):
-        d.save(f'/home/claude/out/DMRV schema v0.25.{ext}')
-    d.save('/home/claude/out/DMRV schema v0.25.png', dpi=110)
+        d.save(f'/home/claude/out/DMRV schema v0.26.{ext}')
+    d.save('/home/claude/out/DMRV schema v0.26.png', dpi=110)
 print('ok')
