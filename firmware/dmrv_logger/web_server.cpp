@@ -778,6 +778,13 @@ void handleSettings() {
         static_cast<unsigned>(free_b / 1024), static_cast<unsigned>(total / 1024), used_pct);
   }
 
+  // --- Експорт налаштувань (прохання власника 16.12.2026) ---
+  out.print("<h2>Резервна копія налаштувань</h2><div class=card>"
+            "<p class=muted style='margin:0 0 10px'>Файл JSON з усіма налаштуваннями плати: домашня мережа, NAS, "
+            "служби, лямбда, стартове значення G19, байпас, запис логів, точка доступу. Паролі Wi-Fi і FTP "
+            "у файл не потрапляють — лише позначка, чи вони задані.</p>"
+            "<a class='btn sec full' href=/settings/export>Експортувати налаштування</a></div>");
+
   // --- Оновлення прошивки файлом .bin (перенесено з головної сторінки) ---
   out.print("<h2>Оновлення прошивки · " FW_VERSION "</h2><div class=card>");
   out.print(flash::isSd()
@@ -868,6 +875,72 @@ void handleG19Eeprom() {
 
 // Програмний байпас: вмикає/вимикає цикл двигуна; стан зберігається (NVS). Вимкнення на працюючому
 // двигуні заборонене.
+// Експорт налаштувань у JSON (прохання власника 16.12.2026). Паролі Wi-Fi і FTP не експортуються —
+// вони зберігаються лише в пам'яті плати (правило проєкту); замість них — «задано: так/ні».
+void printJsonStr(Print& out, const char* v) {
+  out.print('"');
+  for (; *v; ++v) {
+    const unsigned char c = static_cast<unsigned char>(*v);
+    if (c == '"' || c == '\\') { out.print('\\'); out.print(static_cast<char>(c)); }
+    else if (c < 0x20) out.printf("\\u%04x", c);
+    else out.print(static_cast<char>(c));
+  }
+  out.print('"');
+}
+
+void handleSettingsExport() {
+  const settings::Net n = settings::get();
+  char stamp[24] = "";
+  char fname[64];
+  int64_t now_ms = 0;
+  {
+    struct timeval tv;
+    gettimeofday(&tv, nullptr);
+    if (tv.tv_sec > 1700000000) now_ms = static_cast<int64_t>(tv.tv_sec) * 1000;
+  }
+  if (now_ms && home_net::formatLocal(now_ms, "%Y-%m-%d_%H-%M", stamp, sizeof(stamp)))
+    snprintf(fname, sizeof(fname), "attachment; filename=dmrv_settings_%s.json", stamp);
+  else
+    snprintf(fname, sizeof(fname), "attachment; filename=dmrv_settings.json");
+  server.sendHeader("Content-Disposition", fname);
+  ChunkedPrint out(server);
+  beginChunked("application/json; charset=utf-8");
+  auto b = [](bool v) { return v ? "true" : "false"; };
+  out.print("{\n  \"format\": \"dmrv-settings-1\",\n  \"firmware\": ");
+  printJsonStr(out, FW_VERSION);
+  out.print(",\n  \"exported\": ");
+  printJsonStr(out, stamp[0] ? stamp : "");
+  out.print(",\n  \"home_wifi\": {\"enabled\": ");
+  out.print(b(n.sta_on));
+  out.print(", \"ssid\": ");
+  printJsonStr(out, n.sta_ssid);
+  out.printf(", \"password_set\": %s, \"dhcp\": %s, \"ip\": ", b(n.sta_pass[0] != 0), b(n.dhcp));
+  printJsonStr(out, n.ip);
+  out.print(", \"gateway\": ");
+  printJsonStr(out, n.gw);
+  out.print(", \"mask\": ");
+  printJsonStr(out, n.mask);
+  out.print(", \"dns\": ");
+  printJsonStr(out, n.dns);
+  out.printf("},\n  \"services\": {\"mdns_dmrv_local\": %s, \"ntp\": %s},\n  \"nas\": {\"host\": ",
+             b(n.mdns_on), b(n.ntp_on));
+  printJsonStr(out, n.ftp_host);
+  out.printf(", \"port\": %u, \"user\": ", n.ftp_port);
+  printJsonStr(out, n.ftp_user);
+  out.printf(", \"password_set\": %s, \"dir\": ", b(n.ftp_pass[0] != 0));
+  printJsonStr(out, n.ftp_dir);
+  out.printf(", \"upload\": %s},\n", b(n.upload_on));
+  out.printf("  \"lambda_connected\": %s,\n  \"g19_start_mv\": %u,\n  \"bypass\": %s,\n"
+             "  \"logging\": %s,\n  \"access_point\": %s,\n",
+             b(n.lambda_on), n.g19_start_mv, b(n.bypass_on), b(n.log_on), b(n.ap_on));
+  // Довідково — сталі прошивки, від яких залежать значення (змінюються лише новою прошивкою).
+  out.printf("  \"firmware_constants\": {\"mcp4725_vref_mv\": %u, \"g19_load_comp\": %.3f, "
+             "\"map_kpa_est\": [%.2f, %.2f], \"period_ms\": %u, \"lambda_poll_ms\": %u, \"nas_keep_files\": %u}\n}\n",
+             MCP4725_VREF_MV, G19_LOAD_COMP, MAP_KPA_EST_OFFSET, MAP_KPA_EST_SLOPE, sampler::periodMs(),
+             LAMBDA_POLL_MS, NAS_KEEP_FILES);
+  out.finish();
+}
+
 // Скрипт перемикача «Екран не гасне»: віддається один раз, далі телефон бере з кешу (тиждень).
 void handleScreenAwakeJs() {
   server.sendHeader("Cache-Control", "max-age=604800");
@@ -1264,6 +1337,7 @@ void startAp() {
     server.on("/bypass", HTTP_POST, handleBypass);
     server.on("/log", HTTP_POST, handleLogSwitch);
     server.on("/ns.js", HTTP_GET, handleScreenAwakeJs);
+    server.on("/settings/export", HTTP_GET, handleSettingsExport);
     server.on("/map", HTTP_GET, handleMap);
     server.on("/map.json", HTTP_GET, handleMapJson);
     server.on("/map.csv", HTTP_GET, handleMapCsv);
