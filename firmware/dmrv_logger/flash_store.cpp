@@ -512,7 +512,16 @@ bool appendRecords(const Sample* recs, size_t n) {
 }
 
 void flushOpen() {
-  if (s_open_file) s_open_file.flush();
+  if (!s_open_file) return;
+  s_open_file.flush();
+  // Картка: бібліотека ігнорує помилку скидання (VFSFileImpl::flush → fflush/fsync без результату),
+  // а дрібні записи осідають у буфері — вийняту картку так не помітити (перевірено 16.12.2026: плата
+  // хвилинами «писала» без картки). Тому після кожного скидання — пряме читання сектора 0 з картки
+  // (≈1 мс на 10 МГц); немає відповіді — картки немає.
+  if (LOG_STORAGE_SD) {
+    static uint8_t sector[512];
+    if (!SD.readRAW(sector, 0)) sdLost();
+  }
 }
 
 bool closeCurrent(const CaptureStats& stats) {
