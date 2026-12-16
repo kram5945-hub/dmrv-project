@@ -12,6 +12,7 @@
 #include "home_net.h"
 #include "nas_upload.h"
 #include "map16.h"
+#include "screen_awake_js.h"
 
 #include <WiFi.h>
 #include <WebServer.h>
@@ -251,11 +252,16 @@ const char PAGE_CSS[] =
     ".nav{display:flex;gap:4px;margin:0 0 14px;border-bottom:1px solid var(--line)}"
     ".nav a{padding:9px 12px;color:var(--muted);text-decoration:none;font-size:15px;"
     "border-bottom:2px solid transparent;margin-bottom:-1px}"
-    ".nav a.on{color:var(--text);border-bottom-color:var(--accent);font-weight:600}";
+    ".nav a.on{color:var(--text);border-bottom-color:var(--accent);font-weight:600}"
+    ".nav a.nsb{margin:0 0 6px auto;align-self:center;font-size:12px;padding:5px 10px;border:1px solid var(--line);"
+    "border-radius:999px;white-space:nowrap}"
+    ".nav a.nsb.on{color:var(--ok);border-color:var(--ok);font-weight:600}";
 
 // Однакова навігація вгорі кожної сторінки (прохання власника 16.12.2026). active: 0 головна, 1 карта, 2 налаштування.
 void printNav(Print& out, int active) {
-  out.printf("<nav class=nav><a href=/%s>Головна</a><a href=/map%s>Карта</a><a href=/settings%s>Налаштування</a></nav>",
+  out.printf("<nav class=nav><a href=/%s>Головна</a><a href=/map%s>Карта</a><a href=/settings%s>Налаштування</a>"
+             // Перемикач «Екран не гасне» (прохання власника 16.12.2026): працює телефон, плата лише віддає /ns.js.
+             "<a href=# id=nsb class=nsb>Екран</a></nav><script src=/ns.js defer></script>",
              active == 0 ? " class=on" : "", active == 1 ? " class=on" : "", active == 2 ? " class=on" : "");
 }
 
@@ -808,6 +814,12 @@ void handleG19Eeprom() {
 
 // Програмний байпас: вмикає/вимикає цикл двигуна; стан зберігається (NVS). Вимкнення на працюючому
 // двигуні заборонене.
+// Скрипт перемикача «Екран не гасне»: віддається один раз, далі телефон бере з кешу (тиждень).
+void handleScreenAwakeJs() {
+  server.sendHeader("Cache-Control", "max-age=604800");
+  server.send_P(200, "application/javascript", SCREEN_AWAKE_JS, sizeof(SCREEN_AWAKE_JS) - 1);
+}
+
 void handleLogSwitch() {
   settings::Net n = settings::get();
   n.log_on = server.arg("on") == "1";
@@ -1182,6 +1194,7 @@ void startAp() {
     server.on("/g19/eeprom", HTTP_POST, handleG19Eeprom);
     server.on("/bypass", HTTP_POST, handleBypass);
     server.on("/log", HTTP_POST, handleLogSwitch);
+    server.on("/ns.js", HTTP_GET, handleScreenAwakeJs);
     server.on("/map", HTTP_GET, handleMap);
     server.on("/map.json", HTTP_GET, handleMapJson);
     server.on("/map.csv", HTTP_GET, handleMapCsv);
