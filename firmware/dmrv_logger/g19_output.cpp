@@ -35,9 +35,12 @@ bool s_req_test = false;
 
 constexpr uint8_t PD_NORMAL = 0x0;
 
+// mv — напруга, яку має побачити вхід G19 ЕБУ; на виході ЦАП — mv × G19_LOAD_COMP (спад на R8).
 uint16_t mvToCode(uint16_t mv) {
-  if (mv > MCP4725_VREF_MV) mv = MCP4725_VREF_MV;
-  return static_cast<uint16_t>((static_cast<uint32_t>(mv) * 4095u + MCP4725_VREF_MV / 2) / MCP4725_VREF_MV);
+  float out_mv = mv * G19_LOAD_COMP;
+  if (out_mv > MCP4725_VREF_MV) out_mv = MCP4725_VREF_MV;
+  const uint32_t code = static_cast<uint32_t>(out_mv * 4095.0f / MCP4725_VREF_MV + 0.5f);
+  return static_cast<uint16_t>(code > 4095 ? 4095 : code);
 }
 
 bool probe(uint8_t addr) {
@@ -138,7 +141,8 @@ void setStartMillivolts(uint16_t mv) { s_start_mv = mv; }
 
 uint16_t eepromMillivolts() {
   if (!s_ee_read) return 0;
-  return static_cast<uint16_t>((static_cast<uint32_t>(s_ee_code) * MCP4725_VREF_MV + 2047) / 4095);
+  // Назад у напругу на вході ЕБУ (з урахуванням G19_LOAD_COMP), як її задає власник.
+  return static_cast<uint16_t>(s_ee_code * static_cast<float>(MCP4725_VREF_MV) / 4095.0f / G19_LOAD_COMP + 0.5f);
 }
 
 bool eepromMatchesStart() {
