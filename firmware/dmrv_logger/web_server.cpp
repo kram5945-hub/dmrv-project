@@ -544,9 +544,9 @@ setInterval(()=>{if(on())poll();},1000);window.addEventListener('resize',draw);
             "</script>");
 
   out.printf("<footer class=muted>Коли бракує місця, найстаріші файли видаляються автоматично.<br>"
-             "Wi-Fi %s · %s%s%s%s<br>Прошивка %s</footer></body></html>",
+             "Wi-Fi %s · %s%s%s%s</footer></body></html>",
              AP_SSID, apIp(), home_net::mdnsOn() ? " · вдома: http://" : "",
-             home_net::mdnsOn() ? NET_HOSTNAME : "", home_net::mdnsOn() ? ".local/" : "", fwFull());
+             home_net::mdnsOn() ? NET_HOSTNAME : "", home_net::mdnsOn() ? ".local/" : "");
   out.finish();
 }
 
@@ -819,8 +819,7 @@ r.readAsText(f);}
 )JS" "</script>");
 
   // --- Оновлення прошивки файлом .bin (перенесено з головної сторінки) ---
-  out.printf("<h2>Оновлення прошивки</h2><div class=card><div class=row style='border:0;padding:0 0 10px'>"
-             "<span>Зараз стоїть</span><b style='font-size:13px;word-break:break-all'>%s</b></div>", fwFull());
+  out.print("<h2>Оновлення прошивки</h2><div class=card>");
   out.print(flash::isSd()
                 ? "<p class=muted style='margin:0 0 10px'>Лише при заглушеному двигуні. Логування стане на паузу, "
                   "логи на картці лишаються, після оновлення плата перезапуститься. "
@@ -843,6 +842,10 @@ r.readAsText(f);}
       "x.open('POST','/update');x.send(d);s.textContent='Завантаження 0%';}"
       "</script>");
 
+  // Назва прошивки, що стоїть, — у самому кінці сторінки налаштувань (прохання власника 16.12.2026).
+  out.printf("<div class=card style='margin-top:18px'><div class=row style='border:0;padding:0'>"
+             "<span>Прошивка, що стоїть</span><b style='font-size:13px;word-break:break-all;text-align:right'>%s</b>"
+             "</div></div>", fwFull());
   out.print("<footer class=muted>Паролі зберігаються лише в пам'яті плати й на сторінці не показуються.</footer>"
             "</body></html>");
   out.finish();
