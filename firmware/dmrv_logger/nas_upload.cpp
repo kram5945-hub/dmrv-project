@@ -64,7 +64,22 @@ public:
 
   bool open(const settings::Net& n) {
     if (!ctrl_.connect(n.ftp_host, n.ftp_port, NAS_IO_TIMEOUT_MS)) return fail("NAS не відповідає (адреса/порт FTP)", "NAS not responding (FTP address/port)");
-    if (reply() != 220) return fail("NAS: немає привітання FTP", "no FTP greeting");
+    // Що саме відповів NAS — у текст помилки (16.12.2026: «немає привітання», причину не видно).
+    char t[200] = "";
+    const uint32_t t0 = millis();
+    const int g = reply(t, sizeof(t));
+    if (g != 220) {
+      char why[48];
+      if (g) snprintf(why, sizeof(why), "%.40s", t);   // напр. «421 Too many connections»
+      else if (!ctrl_.connected()) snprintf(why, sizeof(why), "NAS закрив з'єднання за %lu мс",
+                                            static_cast<unsigned long>(millis() - t0));
+      else snprintf(why, sizeof(why), "тиша %lu с", static_cast<unsigned long>(NAS_IO_TIMEOUT_MS / 1000));
+      snprintf(err, sizeof(err), "NAS: немає привітання FTP (%s)", why);
+      // для Serial — лише ASCII: код відповіді або причина англійською
+      if (g) snprintf(err_en, sizeof(err_en), "no FTP greeting (reply %d)", g);
+      else snprintf(err_en, sizeof(err_en), "no FTP greeting (%s)", ctrl_.connected() ? "timeout" : "closed by NAS");
+      return false;
+    }
     int c = cmd("USER %s", n.ftp_user);
     if (c == 331) c = cmd("PASS %s", n.ftp_pass);
     if (c != 230) return fail("NAS: невірний користувач або пароль FTP", "wrong FTP user or password");
