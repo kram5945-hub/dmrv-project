@@ -1136,6 +1136,14 @@ void handlePcLive() {
   server.send(200, "application/json", json);
 }
 
+void handlePcProblems() {
+  ChunkedPrint out(server);
+  server.sendHeader("Cache-Control", "no-store");
+  beginChunked("application/json");
+  web::printProblemsJson(out);
+  out.finish();
+}
+
 void handlePcInfo() {
   ChunkedPrint out(server);
   server.sendHeader("Cache-Control", "no-store");
@@ -1487,6 +1495,7 @@ void startAp() {
     server.on("/map.json", HTTP_GET, handleMapJson);
     server.on("/pc/live", HTTP_GET, handlePcLive);
     server.on("/pc/info", HTTP_GET, handlePcInfo);
+    server.on("/pc/problems", HTTP_GET, handlePcProblems);
     server.on("/map.csv", HTTP_GET, handleMapCsv);
     server.on("/map/reset", HTTP_POST, handleMapReset);
     server.on("/map/work.csv", HTTP_GET, handleMapWorkCsv);
@@ -1521,6 +1530,42 @@ void apOnlyOff() {
 
 // JSON карти m (0 прогріта, 1 холодна, 2 робоча) — для /map.json і для кабелю (команда "pc map N").
 // Лише із задачі сервісів (svc): статичні буфери.
+namespace {
+// Рядок UTF-8 → вміст рядка JSON лише ASCII: \" \\ керівні символи й усе не-ASCII як \uXXXX.
+void printJsonAscii(Print& out, const char* s) {
+  const uint8_t* p = reinterpret_cast<const uint8_t*>(s);
+  while (*p) {
+    uint32_t cp = *p++;
+    if (cp >= 0x80) {
+      int extra = cp >= 0xF0 ? 3 : cp >= 0xE0 ? 2 : cp >= 0xC0 ? 1 : -1;
+      if (extra < 0) { cp = 0xFFFD; extra = 0; }   // байт продовження без початку
+      else cp &= extra == 3 ? 0x07 : extra == 2 ? 0x0F : 0x1F;
+      for (; extra > 0 && (*p & 0xC0) == 0x80; extra--) cp = (cp << 6) | (*p++ & 0x3F);
+      if (extra) cp = 0xFFFD;   // обірвана послідовність
+    }
+    if (cp == '"' || cp == '\\') { out.write('\\'); out.write(static_cast<uint8_t>(cp)); }
+    else if (cp >= 0x20 && cp < 0x80) out.write(static_cast<uint8_t>(cp));
+    else if (cp < 0x10000) out.printf("\\u%04X", static_cast<unsigned>(cp));
+    else {
+      cp -= 0x10000;
+      out.printf("\\u%04X\\u%04X", static_cast<unsigned>(0xD800 + (cp >> 10)), static_cast<unsigned>(0xDC00 + (cp & 0x3FF)));
+    }
+  }
+}
+}  // namespace
+
+void printProblemsJson(Print& out) {
+  out.print("{\"p\":[");
+  bool first = true;
+  forEachProblem([&](const char* cls, const char* text) {
+    out.printf("%s{\"l\":\"%s\",\"t\":\"", first ? "" : ",", cls);
+    first = false;
+    printJsonAscii(out, text);
+    out.print("\"}");
+  });
+  out.print("]}");
+}
+
 void printMapJson(Print& out, uint8_t m) {
   static map16::Cell cells[MAP16_N][MAP16_N];   // svc — єдина задача вебу; не на стеку
   int8_t cr = -1, cc = -1, cm = -1;

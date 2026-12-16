@@ -22,5 +22,8 @@ void setStatusRefs(bool ads_ok, bool flash_ok);
 
 // JSON карти m (0 прогріта, 1 холодна, 2 робоча), як /map.json. Лише із задачі сервісів (svc).
 void printMapJson(Print& out, uint8_t m);
+// Помилки й попередження (той самий перелік, що на головній сторінці й для світлодіода) для програми на ПК:
+// {"p":[{"l":"bad|warn|muted","t":"текст"}]}. Лише ASCII: не-ASCII символи як \uXXXX (у Serial — лише латиниця).
+void printProblemsJson(Print& out);
 
 }  // namespace web

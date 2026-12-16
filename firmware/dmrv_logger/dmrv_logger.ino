@@ -58,6 +58,7 @@ void printHelp() {
       "#   live            on/off: current values 5 times per second\n"
       "#   pc on|off       PC program stream: @L {json} lines; pc info - @I {json}; pc map N - @M {json}\n"
       "#   pc fast on|off  every sample (@S csv lines, ~200/s), scales first as @H {json}\n"
+      "#   pc problems     board errors and warnings (as on the web page) as @P {json}, ASCII only\n"
       "#   dump            CSV of the last closed file\n"
       "#   dump N          CSV of file N\n"
       "#   list            stored files\n"
@@ -204,6 +205,11 @@ void handleCommand(char* line) {
     if (arg && !strcmp(arg, "info")) {
       Serial.print("@I ");
       pc::printInfo(Serial);
+      Serial.println();
+    } else if (arg && !strcmp(arg, "problems")) {
+      // Перелік «Помилки й попередження» для програми на ПК; швидкий потік не вимикає.
+      Serial.print("@P ");
+      web::printProblemsJson(Serial);
       Serial.println();
     } else if (arg && !strcmp(arg, "fast")) {
       char* a2 = strtok(nullptr, " \t");
