@@ -1,6 +1,7 @@
 #include "capture_control.h"
 #include "config.h"
 #include "flash_store.h"
+#include "pc_link.h"
 
 // Дві задачі:
 //  - задача збору (sampler, ядро 1) викликає onSample(): лише кладе запис у чергу,
@@ -184,6 +185,7 @@ bool begin(bool ads_ok, bool open_file) {
 }
 
 void onSample(const Sample& sample, uint32_t measure_us) {
+  pc::tap(sample);   // швидкий потік на ПК кабелем (якщо ввімкнено) — незалежно від логування
   if (!g_active || !g_queue) return;
 
   // Двигун не працює (немає імпульсів RPM) — пишемо рідше. У лозі запуску — кожен запис.
