@@ -1237,6 +1237,7 @@ void handleDeleteAll() {
 }  // namespace
 
 bool g_routes = false;   // маршрути реєструються один раз; точка доступу може вмикатися знову
+bool g_ap_on = false;    // точка доступу DMRV-logger (веб може працювати й без неї — через домашню мережу)
 
 void startAp() {
   // З домашньою мережею — точка доступу й клієнт одночасно. Увага: точка доступу
@@ -1269,18 +1270,29 @@ void startAp() {
     server.on("/map/reset", HTTP_POST, handleMapReset);
     g_routes = true;
   }
-  server.begin();
+  if (!g_started) server.begin();
   g_started = true;
+  g_ap_on = true;
   g_wifi_off = false;
   g_last_client_ms = millis();   // відлік автовимкнення — заново
 }
 
+// Повне вимкнення радіо: точка доступу, домашня мережа й веб.
 void stopAp(bool automatic) {
   server.stop();
   WiFi.softAPdisconnect(true);
   WiFi.mode(WIFI_OFF);
   g_started = false;
+  g_ap_on = false;
   g_wifi_off = automatic;
+}
+
+// Лише точка доступу DMRV-logger; домашня мережа, dmrv.local, веб і NAS лишаються (власник 16.12.2026:
+// кнопка BOOT відключала плату від домашньої мережі).
+void apOnlyOff() {
+  WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_STA);
+  g_ap_on = false;
 }
 
 void begin() {
@@ -1290,10 +1302,15 @@ void begin() {
 
 bool setWifi(bool on) {
   if (!WEB_ENABLED) return false;
-  if (on && !g_started) startAp();
-  else if (!on && g_started) stopAp(false);
-  return g_started;
+  if (on && !g_ap_on) startAp();
+  else if (!on && g_ap_on) {
+    if (settings::staConfigured()) apOnlyOff();   // домашня мережа лишається
+    else stopAp(false);
+  }
+  return g_ap_on;
 }
+
+bool apOn() { return g_ap_on; }
 
 void loop() {
   if (!g_started) return;

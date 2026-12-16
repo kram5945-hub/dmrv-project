@@ -57,7 +57,9 @@ void apply() {
   if (g_mdns) { MDNS.end(); g_mdns = false; }
   WiFi.disconnect(false, true);
   const bool sta = settings::staConfigured();
-  WiFi.mode(sta ? WIFI_AP_STA : WIFI_AP);
+  // Точку доступу, вимкнену кнопкою BOOT, не вмикаємо назад (без домашньої мережі — лише точка доступу).
+  const bool ap = (m & WIFI_AP) || !sta;
+  WiFi.mode(sta ? (ap ? WIFI_AP_STA : WIFI_STA) : WIFI_AP);
   if (sta) radioOn();
 }
 

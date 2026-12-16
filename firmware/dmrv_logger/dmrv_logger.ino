@@ -107,7 +107,8 @@ void printStatus() {
                 static_cast<unsigned long>(cs.ads_retry_failed));
   Serial.printf("# лямбда (A2): %s, звернень %lu, помилок %lu\n", settings::lambdaOn() ? "підключено" : "вимкнено",
                 static_cast<unsigned long>(cs.lambda_reads), static_cast<unsigned long>(cs.lambda_errors));
-  if (web::running()) Serial.printf("# веб: http://%s/ (SSID %s)\n", web::apIp(), AP_SSID);
+  if (web::running() && web::apOn()) Serial.printf("# веб: http://%s/ (SSID %s)\n", web::apIp(), AP_SSID);
+  else if (web::running()) Serial.println("# точка доступу вимкнена кнопкою BOOT; веб — через домашню мережу (dmrv.local)");
   else if (web::autoOff()) Serial.println("# Wi-Fi вимкнено (не було підключень); увімкнути — кнопка BOOT");
   else if (WEB_ENABLED) Serial.println("# Wi-Fi вимкнено кнопкою BOOT");
 }
@@ -293,8 +294,10 @@ void pollBootButton() {
   if (raw == stable_pressed || now - changed_ms < BUTTON_DEBOUNCE_MS) return;
   stable_pressed = raw;
   if (!stable_pressed) return;   // дія — на натискання, не на відпускання
-  const bool on = web::setWifi(!web::running());
-  Serial.printf("# кнопка BOOT: Wi-Fi %s\n", on ? "увімкнено" : "вимкнено");
+  const bool on = web::setWifi(!web::apOn());
+  if (on) Serial.println("# кнопка BOOT: точку доступу DMRV-logger увімкнено");
+  else if (web::running()) Serial.println("# кнопка BOOT: точку доступу вимкнено; домашня мережа і dmrv.local працюють");
+  else Serial.println("# кнопка BOOT: Wi-Fi вимкнено");
 }
 
 // Сервіси: Serial, кнопка BOOT, веб, домашня мережа, світлодіод, live.
