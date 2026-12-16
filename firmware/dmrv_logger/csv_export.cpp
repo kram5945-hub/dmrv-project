@@ -15,35 +15,39 @@ void printBegin(Print& out, const CaptureFixedMeta& m, const CaptureStats& st, c
                 const char* start_local) {
   out.println("# BEGIN");
   out.printf("# fw=%s source=%s\n", FW_VERSION, source);
-  if (start_local) out.printf("# start_time=%s (Europe/Kyiv, за NTP; ≈ час першого рядка)\n", start_local);
+  // Службові рядки — лише ASCII англійською (рішення власника 16.12.2026: без кирилиці в таблицях,
+  // щоб Excel, pandas та інші утиліти не плутали кодування). Ключі key=value — у тому ж форматі, що й раніше.
+  if (start_local) out.printf("# start_time=%s (Europe/Kyiv local time from NTP, approx. time of the first row)\n", start_local);
   if (st.stats_known) {
     out.printf("# period_ms=%u rows=%lu overruns=%lu ads_errors=%lu max_cycle_us=%lu\n", m.period_ms,
                static_cast<unsigned long>(st.count), static_cast<unsigned long>(st.overruns),
                static_cast<unsigned long>(st.ads_errors), static_cast<unsigned long>(st.max_cycle_us));
-    out.println("# max_cycle_us — найдовше вимірювання (2 канали ADS1115 + RPM), без запису у flash");
+    out.println("# max_cycle_us - longest measurement of one cycle (ADS1115 MAP + MAF reads + RPM)");
   } else {
-    out.printf("# period_ms=%u rows=%lu (файл обірвано: зникло живлення, лічильники недоступні)\n",
+    out.printf("# period_ms=%u rows=%lu (file truncated: power lost, counters unavailable)\n",
                m.period_ms, static_cast<unsigned long>(st.count));
   }
   out.printf("# ads_fsr_v=%.3f map_divider_ratio=%.4f ref_divider_ratio=%.4f rpm_pulses_per_rev=%.2f\n",
              m.ads_fsr_v, m.map_divider_ratio, m.ref_divider_ratio, m.rpm_pulses_per_rev);
-  out.println("# timestamp_ms — від увімкнення плати, початок перетворення MAP");
-  out.printf("# без імпульсів RPM (двигун не працює) — 1 запис на %lu мс; інакше кожен період\n",
+  out.println("# timestamp_ms - since board power-up, start of the MAP conversion");
+  out.printf("# no RPM pulses (engine stopped): 1 row per %lu ms, otherwise every period; "
+             "startup log (file name ends with _start): every period\n",
              static_cast<unsigned long>(IDLE_LOG_INTERVAL_MS));
-  out.println("# ref_dt_us — на скільки мкс пізніше почалося перетворення ДМРВ (канали послідовні)");
-  out.println("# map_kpa порожній: характеристика датчика MAP (Delphi/GM 16137039) не відкалібрована");
+  out.println("# ref_dt_us - delay in us of the MAF (reference) conversion after MAP (channels are sequential)");
+  out.println("# map_kpa empty: MAP sensor (Delphi/GM 16137039) transfer function not calibrated");
   if (m.lambda_fsr_v > 0)
-    out.printf("# lambda: A2 відносно GND, PGA ±%.3f В, опитування раз на %u мс; значення лише в рядках з "
-               "опитуванням; lambda_rich: 1 — вище %.3f В (багата), 0 — нижче (бідна); холодний зонд недостовірний\n",
+    out.printf("# lambda: A2 vs GND, PGA +/-%.3f V, polled every %u ms (converted after the previous row); "
+               "value only in polled rows; lambda_rich: 1 - above %.3f V (rich), 0 - below (lean); "
+               "cold sensor unreliable\n",
                m.lambda_fsr_v, m.lambda_poll_ms, m.lambda_rich_v);
   else
-    out.println("# lambda: не записувалась (лямбда-зонд вимкнено в налаштуваннях або старий формат файлу)");
+    out.println("# lambda: not recorded (lambda sensor disabled in settings or old file format)");
   out.println("# flags: 1=MAP ADC err, 2=REF ADC err, 4=RPM no signal, 8=late sample, "
-              "16=перед цим записом частину відкинуто (черга повна), 32=лямбда не прочиталась");
-  out.println("# bypass: 1 — програмний байпас (вихід G19 повторює ДМРВ): ДАД і лямбда не вимірювались, "
-              "колонки порожні; час — момент запису ДМРВ");
-  out.println("# engine_state: 0 — невідомо, 1 — холодний, 2 — прогрітий (оцінка за обертами ХХ і лямбдою; "
-              "у старих файлах — 0)");
+              "16=rows dropped before this one (queue full), 32=lambda read error");
+  out.println("# bypass: 1 - software bypass (G19 output follows the MAF input): MAP and lambda not measured, "
+              "columns empty; time - moment of the MAF read");
+  out.println("# engine_state: 0 - unknown, 1 - cold, 2 - warm (estimated from idle RPM and lambda; "
+              "0 in old files)");
   out.println("timestamp_ms,rpm,pulse_hz,map_adc,map_voltage_v,map_kpa,reference_adc,"
               "reference_voltage_v,mode,flags,rpm_period_us,ref_dt_us,lambda_adc,lambda_v,lambda_rich,engine_state,bypass");
 }
