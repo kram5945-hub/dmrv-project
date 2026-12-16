@@ -1,0 +1,461 @@
+#!/usr/bin/env python3
+"""Digifant MAP Studio — програма на ПК для плати Digifant MAP (macOS, також Linux/Windows).
+
+Інтерфейс — сторінка ui/index.html у вікні (pywebview, якщо встановлено) або в браузері.
+Цей файл — маленький локальний сервер на 127.0.0.1: зв'язок з платою кабелем (pyserial)
+або по Wi-Fi (HTTP), потік кадрів у сторінку через Server-Sent Events.
+
+ЛИШЕ ЧИТАННЯ: програма нічого на платі не змінює. Протокол — firmware/dmrv_logger/pc_link.h:
+  Wi-Fi:  GET /pc/info, /pc/live, /map.json?m=N
+  кабель: "pc info" -> "@I {json}", "pc on" -> "@L {json}" кожні 100 мс, "pc map N" -> "@M {json}"
+
+Запуск:  python3 digimap_studio.py            (вікно або браузер)
+         python3 digimap_studio.py --no-window (лише сервер, адреса в консолі)
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import queue
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+try:
+    import serial  # pyserial
+    import serial.tools.list_ports
+except ImportError:  # програма працює і без pyserial: лише Wi-Fi і демо
+    serial = None
+
+APP_NAME = "Digifant MAP Studio"
+APP_VERSION = "0.1.0"
+BAUD = 921600              # SERIAL_BAUD у firmware/dmrv_logger/config.h
+WIFI_POLL_S = 0.1          # як PC_INTERVAL_MS у прошивці
+MAP_POLL_S = 2.0           # карта з плати — не частіше
+SILENCE_S = 3.0            # як у VanKo: понад 3 с без даних — зв'язок втрачено
+UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
+
+
+# ---------------------------------------------------------------------------
+# Шина подій: кожен підписник (вкладка браузера) отримує свою чергу
+# ---------------------------------------------------------------------------
+class Bus:
+    def __init__(self):
+        self._subs: list[queue.Queue] = []
+        self._lock = threading.Lock()
+        self.last: dict[str, object] = {}   # останні info / state / map — новому підписнику одразу
+
+    def subscribe(self) -> queue.Queue:
+        q: queue.Queue = queue.Queue(maxsize=2000)
+        with self._lock:
+            self._subs.append(q)
+            for kind in ("state", "info", "map0", "map1", "map2"):
+                if kind in self.last:
+                    q.put((kind[:3] if kind.startswith("map") else kind, self.last[kind]))
+        return q
+
+    def unsubscribe(self, q: queue.Queue):
+        with self._lock:
+            if q in self._subs:
+                self._subs.remove(q)
+
+    def emit(self, kind: str, data):
+        key = kind
+        if kind == "map" and isinstance(data, dict):
+            key = f"map{data.get('m', 0)}"
+        if kind in ("state", "info", "map"):
+            self.last[key] = data
+        with self._lock:
+            subs = list(self._subs)
+        for q in subs:
+            try:
+                q.put_nowait((kind, data))
+            except queue.Full:   # сторінка не встигає — пропускаємо кадр, не блокуємо зв'язок
+                pass
+
+
+BUS = Bus()
+
+
+def state(status: str, **kw):
+    BUS.emit("state", {"status": status, **kw})
+
+
+# ---------------------------------------------------------------------------
+# Зв'язок з платою
+# ---------------------------------------------------------------------------
+class Link(threading.Thread):
+    kind = "?"
+
+    def __init__(self, target: str):
+        super().__init__(daemon=True)
+        self.target = target
+        self.stop_ev = threading.Event()
+        self.maps_wanted: set[int] = set()
+        self.frames = 0
+        self.errors = 0
+
+    def stop(self):
+        self.stop_ev.set()
+
+    def run(self):
+        state("connecting", link=self.kind, target=self.target)
+        try:
+            self.loop()
+            state("offline", link=self.kind, target=self.target)
+        except Exception as e:  # noqa: BLE001
+            state("offline", link=self.kind, target=self.target, error=str(e))
+
+    def loop(self):
+        raise NotImplementedError
+
+    def got_live(self, d: dict):
+        self.frames += 1
+        d["_pc"] = round(time.time() * 1000)   # час ПК — для логу
+        BUS.emit("live", d)
+
+
+class SerialLink(Link):
+    kind = "serial"
+
+    def loop(self):
+        if serial is None:
+            raise RuntimeError("не встановлено pyserial — кабель недоступний (pip3 install pyserial)")
+        s = serial.Serial()
+        s.port = self.target
+        s.baudrate = BAUD
+        s.timeout = 0.05
+        # ESP32 DevKit перезапускається, коли DTR і RTS різні. Обидві в одному стані до відкриття —
+        # плата НЕ перезапускається і вихід G19 не зникає. Перший раз перевірити на столі.
+        s.dtr = True
+        s.rts = True
+        s.open()
+        try:
+            s.reset_input_buffer()
+            s.write(b"\npc info\npc on\n")
+            buf = b""
+            got_info = False
+            t_open = last_rx = asked = time.monotonic()
+            next_map = 0.0
+            map_rr = 0
+            while not self.stop_ev.is_set():
+                now = time.monotonic()
+                if not got_info and now - asked > 2.0:
+                    asked = now
+                    s.write(b"pc info\npc on\n")
+                if got_info and self.maps_wanted and now >= next_map:
+                    want = sorted(self.maps_wanted)
+                    m = want[map_rr % len(want)]
+                    map_rr += 1
+                    next_map = now + MAP_POLL_S / len(want)
+                    s.write(f"pc map {m}\n".encode())
+                chunk = s.read(8192)
+                if chunk:
+                    last_rx = now
+                    buf += chunk
+                    while b"\n" in buf:
+                        raw, buf = buf.split(b"\n", 1)
+                        got_info |= self.line(raw.decode("utf-8", "replace").strip())
+                    if len(buf) > 65536:
+                        buf = b""
+                        self.errors += 1
+                elif now - last_rx > SILENCE_S + (3.0 if not got_info else 0.0):
+                    raise RuntimeError("плата мовчить по кабелю (стара прошивка без команди «pc»?)"
+                                       if not got_info else "понад 3 с без даних по кабелю")
+                if now - t_open > 8 and not got_info:
+                    raise RuntimeError("плата не відповідає на «pc info» — потрібна прошивка з pc_link")
+        finally:
+            try:
+                s.write(b"pc off\n")
+                s.flush()
+            except Exception:  # noqa: BLE001
+                pass
+            s.close()
+
+    def line(self, line: str) -> bool:
+        if not line:
+            return False
+        tag, _, body = line.partition(" ")
+        try:
+            if tag == "@L":
+                self.got_live(json.loads(body))
+            elif tag == "@M":
+                BUS.emit("map", json.loads(body))
+            elif tag == "@I":
+                BUS.emit("info", json.loads(body))
+                state("online", link=self.kind, target=self.target)
+                return True
+            elif line.startswith("#"):
+                BUS.emit("console", line)
+        except ValueError:
+            self.errors += 1
+        return False
+
+
+class WifiLink(Link):
+    kind = "wifi"
+
+    def base(self) -> str:
+        t = self.target.strip().rstrip("/")
+        return t if t.startswith("http") else "http://" + t
+
+    def get(self, path: str, timeout=1.5):
+        with urllib.request.urlopen(self.base() + path, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+    def loop(self):
+        try:
+            info = self.get("/pc/info", timeout=4)
+        except urllib.error.HTTPError as e:
+            if e.code == 404:
+                raise RuntimeError("плата відповіла 404 — потрібна прошивка з pc_link") from e
+            raise
+        except Exception as e:  # noqa: BLE001
+            raise RuntimeError(f"немає зв'язку з {self.base()} ({e})") from e
+        BUS.emit("info", info)
+        state("online", link=self.kind, target=self.target)
+        last_ok = time.monotonic()
+        next_map = 0.0
+        map_rr = 0
+        while not self.stop_ev.is_set():
+            t0 = time.monotonic()
+            try:
+                self.got_live(self.get("/pc/live"))
+                last_ok = t0
+                if self.maps_wanted and t0 >= next_map:
+                    want = sorted(self.maps_wanted)
+                    m = want[map_rr % len(want)]
+                    map_rr += 1
+                    next_map = t0 + MAP_POLL_S / len(want)
+                    BUS.emit("map", self.get(f"/map.json?m={m}", timeout=3))
+            except Exception:  # noqa: BLE001
+                self.errors += 1
+                if time.monotonic() - last_ok > SILENCE_S:
+                    raise RuntimeError("понад 3 с без даних по Wi-Fi")
+            dt = WIFI_POLL_S - (time.monotonic() - t0)
+            if dt > 0:
+                self.stop_ev.wait(dt)
+
+
+LINK: Link | None = None
+LINK_LOCK = threading.Lock()
+MAPS_WANTED: set[int] = set()
+
+
+def connect(kind: str, target: str):
+    global LINK
+    disconnect()
+    with LINK_LOCK:
+        LINK = SerialLink(target) if kind == "serial" else WifiLink(target)
+        LINK.maps_wanted = MAPS_WANTED
+        LINK.start()
+
+
+def disconnect():
+    global LINK
+    with LINK_LOCK:
+        link, LINK = LINK, None
+    if link:
+        link.stop()
+        link.join(timeout=2)
+
+
+def list_ports():
+    if serial is None:
+        return []
+    out = []
+    for p in serial.tools.list_ports.comports():
+        dev = p.device
+        # macOS: /dev/tty.* блокує відкриття до DCD — беремо лише /dev/cu.*
+        if sys.platform == "darwin" and dev.startswith("/dev/tty."):
+            continue
+        if "Bluetooth" in dev or "debug-console" in dev:
+            continue
+        out.append({"device": dev, "desc": p.description or "", "usb": bool(p.vid)})
+    out.sort(key=lambda x: (not x["usb"], x["device"]))
+    return out
+
+
+# ---------------------------------------------------------------------------
+# HTTP для сторінки
+# ---------------------------------------------------------------------------
+class Handler(BaseHTTPRequestHandler):
+    server_version = "DigifantMAPStudio/" + APP_VERSION
+
+    def log_message(self, *a):
+        pass
+
+    def send_json(self, obj, code=200):
+        b = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def body_json(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        return json.loads(self.rfile.read(n) or b"{}") if n else {}
+
+    def local_only(self) -> bool:
+        # Захист від сторонніх сайтів у браузері: приймаємо лише сторінку з цього ж сервера.
+        origin = self.headers.get("Origin")
+        host = self.headers.get("Host", "")
+        if not host.startswith(("127.0.0.1:", "localhost:")):
+            self.send_json({"error": "forbidden"}, 403)
+            return False
+        if origin and not origin.startswith(("http://127.0.0.1:", "http://localhost:")):
+            self.send_json({"error": "forbidden"}, 403)
+            return False
+        return True
+
+    def do_GET(self):
+        if not self.local_only():
+            return
+        u = urlparse(self.path)
+        if u.path in ("/", "/index.html"):
+            return self.static("index.html", "text/html; charset=utf-8")
+        if u.path == "/api/ports":
+            return self.send_json({"ports": list_ports(), "serial": serial is not None})
+        if u.path == "/api/about":
+            return self.send_json({"name": APP_NAME, "version": APP_VERSION, "platform": sys.platform,
+                                   "serial": serial is not None})
+        if u.path == "/api/stats":
+            link = LINK
+            return self.send_json({"frames": link.frames if link else 0, "errors": link.errors if link else 0})
+        if u.path == "/api/stream":
+            return self.stream()
+        self.send_json({"error": "not found"}, 404)
+
+    def do_POST(self):
+        if not self.local_only():
+            return
+        u = urlparse(self.path)
+        try:
+            body = self.body_json()
+        except ValueError:
+            return self.send_json({"error": "bad json"}, 400)
+        if u.path == "/api/connect":
+            kind = body.get("kind")
+            target = str(body.get("target") or "").strip()
+            if kind not in ("serial", "wifi") or not target:
+                return self.send_json({"error": "kind і target обов'язкові"}, 400)
+            connect(kind, target)
+            return self.send_json({"ok": True})
+        if u.path == "/api/disconnect":
+            disconnect()
+            state("offline")
+            return self.send_json({"ok": True})
+        if u.path == "/api/save":
+            return self.save_file(body)
+        if u.path == "/api/maps":
+            MAPS_WANTED.clear()
+            MAPS_WANTED.update(int(m) for m in body.get("maps", []) if int(m) in (0, 1, 2))
+            return self.send_json({"ok": True})
+        self.send_json({"error": "not found"}, 404)
+
+    def save_file(self, body):
+        # Файли зберігаються в «Документи/Digifant MAP» — так працює і у вікні, і в браузері.
+        name = os.path.basename(str(body.get("name") or ""))
+        content = body.get("content")
+        if not name or not isinstance(content, str) or len(content) > 80_000_000:
+            return self.send_json({"error": "bad file"}, 400)
+        name = "".join(ch for ch in name if ch.isalnum() or ch in "._- ")[:120] or "digimap.txt"
+        folder = os.path.join(os.path.expanduser("~"), "Documents", "Digifant MAP")
+        os.makedirs(folder, exist_ok=True)
+        path = os.path.join(folder, name)
+        with open(path, "w", encoding="utf-8", newline="") as f:
+            f.write(content)
+        return self.send_json({"ok": True, "path": path})
+
+    def static(self, name, ctype):
+        path = os.path.join(UI_DIR, name)
+        try:
+            with open(path, "rb") as f:
+                b = f.read()
+        except OSError:
+            return self.send_json({"error": "ui missing"}, 500)
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def stream(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        q = BUS.subscribe()
+        try:
+            last_ping = time.monotonic()
+            while True:
+                try:
+                    kind, data = q.get(timeout=1.0)
+                    msg = f"event: {kind}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+                    self.wfile.write(msg.encode("utf-8"))
+                    self.wfile.flush()
+                except queue.Empty:
+                    pass
+                if time.monotonic() - last_ping > 10:
+                    last_ping = time.monotonic()
+                    self.wfile.write(b": ping\n\n")
+                    self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        finally:
+            BUS.unsubscribe(q)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=APP_NAME)
+    ap.add_argument("--port", type=int, default=0, help="порт локального сервера (0 — будь-який вільний)")
+    ap.add_argument("--no-window", action="store_true", help="не відкривати вікно чи браузер")
+    ap.add_argument("--browser", action="store_true", help="відкрити в браузері, навіть якщо є pywebview")
+    args = ap.parse_args()
+
+    srv = ThreadingHTTPServer(("127.0.0.1", args.port), Handler)
+    srv.daemon_threads = True
+    url = f"http://127.0.0.1:{srv.server_address[1]}/"
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    state("offline")
+    print(f"{APP_NAME} {APP_VERSION}: {url}", flush=True)
+
+    try:
+        if args.no_window:
+            while True:
+                time.sleep(3600)
+        webview = None
+        if not args.browser:
+            try:
+                import webview  # pywebview — окреме вікно, як застосунок
+            except ImportError:
+                webview = None
+        if webview:
+            webview.create_window(APP_NAME, url, width=1360, height=880, min_size=(980, 640))
+            try:   # private_mode=False — щоб чернетка й налаштування зберігалися між запусками
+                webview.start(private_mode=False)
+            except TypeError:   # старіші pywebview
+                webview.start()
+        else:
+            webbrowser.open(url)
+            print("Вікно браузера відкрито. Щоб закрити програму — Ctrl+C тут або закрийте це вікно.", flush=True)
+            while True:
+                time.sleep(3600)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        disconnect()
+        srv.shutdown()
+
+
+if __name__ == "__main__":
+    main()
