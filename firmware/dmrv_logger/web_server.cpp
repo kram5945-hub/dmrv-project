@@ -832,10 +832,12 @@ r.readAsText(f);}
       "<input type=file id=fw accept='.bin' style='width:100%;margin-bottom:10px'>"
       "<button class='btn full' style='margin-top:0' onclick='upd()'>Оновити прошивку</button>"
       "<div class=muted id=fwst style='margin-top:8px'></div></div>"
-      "<script>"
+      "<script>");
+  out.printf("const SDK=%s;", flash::isSd() ? "true" : "false");
+  out.print(
       "function upd(){const f=document.getElementById('fw').files[0],s=document.getElementById('fwst');"
       "if(!f){s.textContent='Оберіть файл .bin';return;}"
-      "if(!confirm('Оновити прошивку файлом '+f.name+'? Перед прошивкою всі логи буде ВИДАЛЕНО. Двигун має бути заглушений.'))return;"
+      "if(!confirm('Оновити прошивку файлом '+f.name+'? '+(SDK?'Логи на картці лишаються.':'Перед прошивкою всі логи буде ВИДАЛЕНО.')+' Двигун має бути заглушений.'))return;"
       "const d=new FormData();d.append('fw',f);const x=new XMLHttpRequest();"
       "x.upload.onprogress=e=>{if(e.lengthComputable)s.textContent='Завантаження '+Math.round(e.loaded*100/e.total)+'%';};"
       "x.onload=()=>{s.textContent=x.responseText;if(x.status==200)setTimeout(()=>location.reload(),15000);};"
@@ -1386,33 +1388,48 @@ void handleTrend() {
 // перезапуску немає, логування відновлюється.
 String g_update_err;
 bool g_update_resume = false;   // чи відновлювати логування, якщо оновлення не вдалося
+bool g_update_busy = false;     // іде прийом файлу прошивки
+uint32_t g_update_last_ms = 0;  // останній отриманий шматок
+
+// Оновлення не вдалося або обірвалося: стара прошивка лишається — повернути логування й NAS.
+void updateCleanup() {
+  if (Update.isRunning()) Update.abort();
+  if (g_update_busy && g_update_resume) capture::start(nullptr);
+  g_update_busy = false;
+  nas::pauseForUpdate(false);
+}
 
 void handleUpdateUpload() {
   HTTPUpload& up = server.upload();
   if (up.status == UPLOAD_FILE_START) {
     g_update_err = "";
     g_update_resume = capture::active();
+    g_update_busy = true;
+    g_update_last_ms = millis();
+    nas::pauseForUpdate(true);   // NAS не ділить Wi-Fi і картку з файлом прошивки
     capture::stop(nullptr);   // штатно закрити поточний файл логу перед записом прошивки
     // Логи у внутрішній flash видаляються ПЕРЕД записом прошивки (вказівка власника). На картці microSD
     // логи прошивці не заважають — не видаляються (рішення власника 16.12.2026).
     if (!flash::isSd()) flash::removeAll();
     if (!Update.begin(UPDATE_SIZE_UNKNOWN, U_FLASH)) g_update_err = Update.errorString();
   } else if (up.status == UPLOAD_FILE_WRITE) {
+    g_update_last_ms = millis();
     // Update сам перевіряє заголовок образу ESP32 і відхиляє не-прошивку.
     if (g_update_err.isEmpty() && Update.write(up.buf, up.currentSize) != up.currentSize)
       g_update_err = Update.errorString();
   } else if (up.status == UPLOAD_FILE_END) {
     if (g_update_err.isEmpty() && !Update.end(true)) g_update_err = Update.errorString();
   } else if (up.status == UPLOAD_FILE_ABORTED) {
+    // Раніше тут лишалися зупиненими логування (до перезапуску) — тепер прибираємо одразу.
     g_update_err = "завантаження перервано";
+    updateCleanup();
   }
 }
 
 void handleUpdateDone() {
   if (g_update_err.isEmpty() && !Update.isFinished()) g_update_err = "файл не отримано";
   if (!g_update_err.isEmpty()) {
-    if (Update.isRunning()) Update.abort();
-    if (g_update_resume) capture::start(nullptr);
+    updateCleanup();
     server.send(500, "text/plain; charset=utf-8",
                 "Помилка оновлення: " + g_update_err + ". Стара прошивка працює далі.");
     return;
@@ -1625,6 +1642,11 @@ bool apOn() { return g_ap_on; }
 void loop() {
   if (!g_started) return;
   server.handleClient();
+  // Страховка: прийом прошивки завис (з'єднання зникло без сповіщення) — за 30 с повернути логування й NAS.
+  if (g_update_busy && millis() - g_update_last_ms > 30000) {
+    Serial.println("# firmware update: no data for 30 s, cancelled - old firmware keeps running");
+    updateCleanup();
+  }
   trendTick();
 
   // Автовимкнення точки доступу, якщо ніхто не підключений WIFI_IDLE_OFF_MS поспіль.
