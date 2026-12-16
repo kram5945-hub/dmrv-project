@@ -21,6 +21,7 @@ Status g_st{};
 volatile uint32_t g_next_try_ms = 0;
 volatile bool g_retry_wait = false;
 volatile bool g_clear_req = false;
+volatile bool g_pause = false;   // оновлення прошивки — див. pauseForUpdate
 
 void setState(const char* s) {
   xSemaphoreTake(g_mtx, portMAX_DELAY);
@@ -412,11 +413,12 @@ bool uploadOne(uint16_t idx, const settings::Net& n, char* out_name, size_t name
       csv::printBegin(out, r.fixedMeta(), r.stats(), src, start_local[0] ? start_local : nullptr);
       Sample s;
       uint32_t rows = 0;
-      while (r.next(s)) {
+      while (!g_pause && r.next(s)) {
         csv::printRow(out, r.fixedMeta(), s, r.timeUs());
         rows++;
         if ((rows & 1023) == 0) vTaskDelay(1);   // віддати процесор іншим задачам ядра
       }
+      if (g_pause) return false;   // оновлення прошивки: обірвати, файл лишається на платі
       csv::printEnd(out, rows);
       return true;
     });
@@ -435,6 +437,7 @@ bool uploadOne(uint16_t idx, const settings::Net& n, char* out_name, size_t name
 void taskFn(void*) {
   for (;;) {
     vTaskDelay(pdMS_TO_TICKS(2000));
+    if (g_pause) { setState("пауза: оновлення прошивки"); continue; }
     const settings::Net n = settings::get();
     // Очищення NAS на запит власника — незалежно від того, чи ввімкнена відправка.
     if (g_clear_req) {
@@ -486,6 +489,8 @@ void taskFn(void*) {
       g_st.last_err[0] = 0;
       xSemaphoreGive(g_mtx);
       Serial.printf("# NAS: file #%u uploaded as %s, deleted from the board\n", idx, name);
+    } else if (g_pause) {
+      Serial.printf("# NAS: file #%u upload stopped for the firmware update, will be sent later\n", idx);
     } else {
       setError(err);
       g_next_try_ms = millis() + NAS_RETRY_MS;
@@ -524,5 +529,10 @@ void requestClear() {
 }
 
 bool clearPending() { return g_clear_req; }
+
+void pauseForUpdate(bool on) {
+  g_pause = on;
+  if (!on) g_retry_wait = false;
+}
 
 }  // namespace nas
