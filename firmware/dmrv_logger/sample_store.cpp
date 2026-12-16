@@ -1,6 +1,7 @@
 #include "sample_store.h"
 #include "sampler.h"
 #include "settings.h"
+#include "map16.h"
 
 CaptureFixedMeta currentFixedMeta() {
   CaptureFixedMeta m{};
@@ -14,6 +15,8 @@ CaptureFixedMeta currentFixedMeta() {
     m.lambda_poll_ms = LAMBDA_POLL_MS;
     m.lambda_rich_v = LAMBDA_RICH_V;
   }
+  m.work_crc = map16::workCrc();
+  m.work_crc_known = true;
   return m;
 }
 

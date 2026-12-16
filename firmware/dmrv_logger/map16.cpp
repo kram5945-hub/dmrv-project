@@ -250,6 +250,21 @@ void reset(uint8_t m) {
   s_last_save_ms = millis();
 }
 
+uint32_t workCrc() {
+  bool any = false;
+  for (uint8_t r = 0; r < MAP16_N && !any; r++)
+    for (uint8_t c = 0; c < MAP16_N; c++)
+      if (s_work.mv[r][c] != WORK_EMPTY) { any = true; break; }
+  if (!any) return 0;
+  const uint8_t* p = reinterpret_cast<const uint8_t*>(s_work.mv);   // ESP32 — little-endian
+  uint32_t crc = 0xFFFFFFFFu;
+  for (size_t i = 0; i < sizeof(s_work.mv); i++) {
+    crc ^= p[i];
+    for (uint8_t b = 0; b < 8; b++) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+  }
+  return ~crc;
+}
+
 void workSnapshot(uint16_t out[MAP16_N][MAP16_N]) { memcpy(out, s_work.mv, sizeof(s_work.mv)); }
 
 bool workSet(const uint16_t in[MAP16_N][MAP16_N]) {

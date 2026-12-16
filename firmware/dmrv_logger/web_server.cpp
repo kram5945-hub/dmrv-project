@@ -1039,9 +1039,14 @@ void handleMap() {
             "<form method=post action=/map/reset style='margin:0' "
             "onsubmit=\"return confirm('Скинути карту «'+['прогрітий','холодний','робоча'][MP]+'»? Її комірки буде очищено.')\">"
             "<input type=hidden name=m id=rm value=0><button class='btn ghost'>Скинути цю карту</button></form></div>");
+  char wcrc[16];
+  if (const uint32_t crc = map16::workCrc()) snprintf(wcrc, sizeof(wcrc), "%08lX", static_cast<unsigned long>(crc));
+  else strcpy(wcrc, "порожня");
   // Робоча карта: заповнення, таблиця 16×16 для правок, імпорт (рішення власника 16.12.2026).
   out.printf(
       "<h2>Робоча карта</h2><div class=card>"
+      "<p style='margin:0 0 10px'>Контрольна сума: <b>%s</b> "
+      "<span class=muted>— пишеться в кожен лог (рядок work_map_crc32), щоб знати, з якою картою їхали</span></p>"
       "<p class=muted style='margin:0 0 10px'>Таблиця 16×16 для правок (у вольтах на вході ЕБУ): рядки — тиск (кПа), "
       "стовпці — оберти, як на карті вище. Порожня клітинка — значення не задане. Excel з ; і десятковою комою "
       "теж підходить. Імпорт замінює всю робочу карту; зібрані карти не змінюються.</p>"
@@ -1053,7 +1058,7 @@ void handleMap() {
       "<input type=file id=wf accept='.csv,.txt,text/csv' style='width:100%%;margin:12px 0 10px'>"
       "<button class='btn sec full' style='margin-top:0' onclick='wimp()'>Імпортувати робочу карту</button>"
       "<div class=muted id=wst style='margin-top:8px'></div></div>",
-      MAP16_SEED_MIN_FRAMES);
+      wcrc, MAP16_SEED_MIN_FRAMES);
   if (server.hasArg("wi")) out.printf("<p><span class='pill ok'>Робочу карту імпортовано: %s комірок</span></p>",
                                       server.arg("wi").c_str());
   if (map16::saveFailed()) out.print("<p><span class='pill bad'>Карта не зберігається в пам'ять плати</span></p>");

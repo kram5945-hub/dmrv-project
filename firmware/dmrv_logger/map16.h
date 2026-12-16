@@ -44,6 +44,10 @@ void workSnapshot(uint16_t out[MAP16_N][MAP16_N]);
 bool workSet(const uint16_t in[MAP16_N][MAP16_N]);   // замінити всю й одразу зберегти; false — помилка NVS
 bool workSeedFromWarm(uint16_t min_frames);          // прогріта (від min_frames кадрів), решта — VanKo
 bool workClear();
+// Контрольна сума робочої карти (ідея з логів VanKo — profile_crc): CRC-32 (як zlib) по 512 байтах
+// mv[16][16] — uint16 little-endian, рядок за рядком, незадана комірка = 0xFFFF. 0 — карта порожня.
+// Пишеться в кожен лог, щоб знати, з якою картою їхали.
+uint32_t workCrc();
 
 uint32_t savedCount();                    // скільки разів збережено з моменту старту
 bool saveFailed();                        // останнє збереження не вдалося

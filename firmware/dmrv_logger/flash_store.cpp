@@ -60,6 +60,12 @@ struct __attribute__((packed)) FileHeaderV5Ext {
   float    lambda_rich_v;
 };
 
+// Розширення формату 5 (з 16.12.2026) — одразу після FileHeaderV5Ext, версія лишається 5:
+// записи починаються з header_size, тож старіші прошивки такі файли читають, просто без цього поля.
+struct __attribute__((packed)) FileHeaderV5Ext2 {
+  uint32_t work_crc;   // CRC-32 робочої карти на момент відкриття файлу; 0 — порожня
+};
+
 struct __attribute__((packed)) FileFooter {
   uint32_t magic;
   uint32_t record_count;
@@ -457,7 +463,7 @@ uint16_t openNewCapture(const CaptureFixedMeta& meta) {
   FileHeader h{};
   h.magic = HEADER_MAGIC;
   h.version = FORMAT_VERSION;
-  h.header_size = sizeof(FileHeader) + sizeof(FileHeaderV4Ext) + sizeof(FileHeaderV5Ext);
+  h.header_size = sizeof(FileHeader) + sizeof(FileHeaderV4Ext) + sizeof(FileHeaderV5Ext) + sizeof(FileHeaderV5Ext2);
   h.sample_size = sizeof(Sample);
   h.period_ms = meta.period_ms;
   h.map_divider_ratio = meta.map_divider_ratio;
@@ -471,9 +477,12 @@ uint16_t openNewCapture(const CaptureFixedMeta& meta) {
   ext5.lambda_fsr_v = meta.lambda_fsr_v;
   ext5.lambda_poll_ms = meta.lambda_poll_ms;
   ext5.lambda_rich_v = meta.lambda_rich_v;
+  FileHeaderV5Ext2 ext52{};
+  ext52.work_crc = meta.work_crc;
   if (s_open_file.write(reinterpret_cast<const uint8_t*>(&h), sizeof(h)) != sizeof(h) ||
       s_open_file.write(reinterpret_cast<const uint8_t*>(&ext), sizeof(ext)) != sizeof(ext) ||
-      s_open_file.write(reinterpret_cast<const uint8_t*>(&ext5), sizeof(ext5)) != sizeof(ext5)) {
+      s_open_file.write(reinterpret_cast<const uint8_t*>(&ext5), sizeof(ext5)) != sizeof(ext5) ||
+      s_open_file.write(reinterpret_cast<const uint8_t*>(&ext52), sizeof(ext52)) != sizeof(ext52)) {
     s_open_file.close();
     FSX().remove(path);
     if (LOG_STORAGE_SD) sdLost();
@@ -555,11 +564,15 @@ bool Reader::open(uint16_t index) {
   FileHeader h{};
   FileHeaderV4Ext ext{};
   FileHeaderV5Ext ext5{};
+  FileHeaderV5Ext2 ext52{};
+  bool has_crc = false;
   bool hdr_ok = f->read(reinterpret_cast<uint8_t*>(&h), sizeof(h)) == sizeof(h) && h.magic == HEADER_MAGIC;
   if (hdr_ok && h.version == FORMAT_VERSION) {
     hdr_ok = h.sample_size == sizeof(Sample) && h.header_size >= sizeof(h) + sizeof(ext) + sizeof(ext5) &&
              f->read(reinterpret_cast<uint8_t*>(&ext), sizeof(ext)) == sizeof(ext) &&
              f->read(reinterpret_cast<uint8_t*>(&ext5), sizeof(ext5)) == sizeof(ext5);
+    if (hdr_ok && h.header_size >= sizeof(h) + sizeof(ext) + sizeof(ext5) + sizeof(ext52))
+      has_crc = f->read(reinterpret_cast<uint8_t*>(&ext52), sizeof(ext52)) == sizeof(ext52);
   } else if (hdr_ok && h.version == FORMAT_V4) {
     hdr_ok = h.sample_size == SAMPLE_SIZE_V3 && h.header_size >= sizeof(h) + sizeof(ext) &&
              f->read(reinterpret_cast<uint8_t*>(&ext), sizeof(ext)) == sizeof(ext);
@@ -582,6 +595,8 @@ bool Reader::open(uint16_t index) {
   fixed_.lambda_fsr_v = ext5.lambda_fsr_v;
   fixed_.lambda_poll_ms = ext5.lambda_poll_ms;
   fixed_.lambda_rich_v = ext5.lambda_rich_v;
+  fixed_.work_crc = has_crc ? ext52.work_crc : 0;
+  fixed_.work_crc_known = has_crc;
   rec_size_ = h.sample_size;
 
   const size_t file_size = f->size();

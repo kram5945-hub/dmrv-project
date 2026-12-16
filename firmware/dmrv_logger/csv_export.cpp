@@ -28,6 +28,11 @@ void printBegin(Print& out, const CaptureFixedMeta& m, const CaptureStats& st, c
     out.printf("# period_ms=%u rows=%lu (file truncated: power lost, counters unavailable)\n",
                m.period_ms, static_cast<unsigned long>(st.count));
   }
+  if (m.work_crc_known && m.work_crc)
+    out.printf("# work_map_crc32=%08lX (work map in board memory when this file was opened)\n",
+               static_cast<unsigned long>(m.work_crc));
+  else if (m.work_crc_known)
+    out.println("# work_map_crc32=none (work map empty when this file was opened)");
   out.printf("# ads_fsr_v=%.3f map_divider_ratio=%.4f ref_divider_ratio=%.4f rpm_pulses_per_rev=%.2f\n",
              m.ads_fsr_v, m.map_divider_ratio, m.ref_divider_ratio, m.rpm_pulses_per_rev);
   out.println("# timestamp_ms - since board power-up, start of the MAP conversion");

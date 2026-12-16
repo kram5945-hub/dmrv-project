@@ -34,6 +34,9 @@ struct CaptureFixedMeta {
   float    lambda_fsr_v = 0.0f;
   uint16_t lambda_poll_ms = 0;
   float    lambda_rich_v = 0.0f;
+  // CRC-32 робочої карти на момент відкриття файлу (map16::workCrc); 0 — порожня або старий файл.
+  uint32_t work_crc = 0;
+  bool     work_crc_known = false;   // false — файл старішої прошивки, поля в ньому немає
 };
 
 // Підсумкові лічильники файлу. Достовірні (stats_known=true), лише якщо файл
