@@ -30,6 +30,7 @@
 #include "nas_upload.h"
 #include "map16.h"
 #include "fw_version.h"
+#include "pc_link.h"
 
 namespace {
 
@@ -39,6 +40,8 @@ bool g_flash_ok = false;
 
 bool g_live = false;
 uint32_t g_last_live = 0;
+bool g_pc = false;          // "pc on": рядки @L для програми на ПК
+uint32_t g_last_pc = 0;
 
 char g_line[64];
 size_t g_line_len = 0;
@@ -53,6 +56,7 @@ void printHelp() {
       "#   period N        sample period, ms (4..1000), only while paused\n"
       "#   mode N          mode tag 0..255 for the next rows\n"
       "#   live            on/off: current values 5 times per second\n"
+      "#   pc on|off       PC program stream: @L {json} lines; pc info - @I {json}; pc map N - @M {json}\n"
       "#   dump            CSV of the last closed file\n"
       "#   dump N          CSV of file N\n"
       "#   list            stored files\n"
@@ -193,8 +197,26 @@ void handleCommand(char* line) {
   } else if (!strcmp(cmd, "live")) {
     g_live = arg ? strcmp(arg, "off") != 0 : !g_live;
     Serial.printf("# live %s\n", g_live ? "on" : "off");
+  } else if (!strcmp(cmd, "pc")) {
+    // Програма на ПК (tools/pc/). Лише читання.
+    if (arg && !strcmp(arg, "info")) {
+      Serial.print("@I ");
+      pc::printInfo(Serial);
+      Serial.println();
+    } else if (arg && !strcmp(arg, "map")) {
+      char* a2 = strtok(nullptr, " \t");
+      if (!a2 || !parseUint(a2, 0, 2, v)) { Serial.println("# error: pc map N, N = 0..2"); return; }
+      Serial.print("@M ");
+      web::printMapJson(Serial, static_cast<uint8_t>(v));
+      Serial.println();
+    } else {
+      g_pc = arg ? strcmp(arg, "off") != 0 : !g_pc;
+      if (g_pc) g_live = false;   // текстовий live заважав би розбору
+      Serial.printf("# pc %s\n", g_pc ? "on" : "off");
+    }
   } else if (!strcmp(cmd, "dump")) {
     g_live = false;
+    g_pc = false;
     if (arg) {
       if (!parseUint(arg, 1, 60000, v)) { Serial.println("# error: dump N, N = 1..60000"); return; }
       dumpFile(static_cast<uint16_t>(v));
@@ -320,6 +342,14 @@ void svcTask(void*) {
       g_last_live = millis();
       Sample s;
       if (sampler::latest(s)) csv::printLive(Serial, currentFixedMeta(), s);
+    }
+    if (g_pc && millis() - g_last_pc >= PC_INTERVAL_MS) {
+      g_last_pc = millis();
+      static char pc_line[400];
+      const size_t n = pc::liveJson(pc_line, sizeof(pc_line));
+      Serial.print("@L ");
+      Serial.write(reinterpret_cast<const uint8_t*>(pc_line), n);
+      Serial.print('\n');
     }
     vTaskDelay(1);
   }

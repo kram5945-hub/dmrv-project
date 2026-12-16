@@ -185,6 +185,7 @@ constexpr uint16_t MAX_PERIOD_MS     = 1000;
 
 constexpr uint32_t SERIAL_BAUD      = 921600;
 constexpr uint16_t LIVE_INTERVAL_MS = 200;
+constexpr uint16_t PC_INTERVAL_MS   = 100;   // "pc on": рядок @L для програми на ПК (10 разів за секунду)
 
 // ---------------------------------------------------------------------------
 // Безперервне логування у flash

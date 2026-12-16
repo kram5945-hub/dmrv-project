@@ -1,6 +1,7 @@
 // web_server.h — точка доступу Wi-Fi + сторінка для перегляду, запуску
 // та завантаження логів із телефону. Ніяк не впливає на ЕБУ чи вихід G19.
 #pragma once
+#include <Arduino.h>
 
 namespace web {
 
@@ -18,5 +19,8 @@ bool hasProblems();   // є хоч одна помилка/попереджен�
 // Викликати з setup() одразу після перевірки ADS1115 і LittleFS,
 // щоб головна сторінка показувала актуальний статус.
 void setStatusRefs(bool ads_ok, bool flash_ok);
+
+// JSON карти m (0 прогріта, 1 холодна, 2 робоча), як /map.json. Лише із задачі сервісів (svc).
+void printMapJson(Print& out, uint8_t m);
 
 }  // namespace web
