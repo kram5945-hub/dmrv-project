@@ -35,6 +35,7 @@ def main():
     fast = live = False
     seq = 0
     t0 = time.monotonic()
+    t = 0.0
     next_s = next_l = time.monotonic()
     inbuf = b""
     pending_m = []      # шматки @M, що чекають між рядками @S
@@ -57,9 +58,16 @@ def main():
                     fast, live = False, True
                 elif cmd == "pc off":
                     live = False
+                elif cmd == "pc problems":
+                    # Як web::printProblemsJson: лише ASCII, кирилиця як \\uXXXX; пишемо шматками — між ними @S
+                    probs = [{"l": "warn", "t": "Відкинуто 12 імпульсів RPM як завади (ближче 3800 мкс один до одного)."}]
+                    if int(t) % 20 < 10:
+                        probs.append({"l": "bad", "t": "NAS: немає відповіді від сервера (таймаут)."})
+                    body = b"@P " + json.dumps({"p": probs}, ensure_ascii=True).encode() + b"\n"
+                    pending_m += [body[i:i + 60] for i in range(0, len(body), 60)]
                 elif cmd.startswith("pc map"):
                     body = b"@M " + json.dumps(map_json(int(cmd.split()[-1]))).encode() + b"\n"
-                    pending_m = [body[i:i + 200] for i in range(0, len(body), 200)]
+                    pending_m += [body[i:i + 200] for i in range(0, len(body), 200)]
         now = time.monotonic()
         t = now - t0
         if fast:

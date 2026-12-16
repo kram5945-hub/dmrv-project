@@ -35,10 +35,11 @@ except ImportError:  # програма працює і без pyserial: лиш�
     serial = None
 
 APP_NAME = "Digifant MAP Studio"
-APP_VERSION = "0.2.1"
+APP_VERSION = "0.3.0"
 BAUD = 921600              # SERIAL_BAUD у firmware/dmrv_logger/config.h
 WIFI_POLL_S = 0.1          # як PC_INTERVAL_MS у прошивці
 MAP_POLL_S = 2.0           # карта з плати — не частіше
+PROBLEMS_POLL_S = 2.0      # перелік «Помилки й попередження» плати (PR #85: /pc/problems, pc problems → @P)
 SILENCE_S = 3.0            # як у VanKo: понад 3 с без даних — зв'язок втрачено
 UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
 
@@ -56,7 +57,7 @@ class Bus:
         q: queue.Queue = queue.Queue(maxsize=2000)
         with self._lock:
             self._subs.append(q)
-            for kind in ("state", "info", "map0", "map1", "map2"):
+            for kind in ("state", "info", "problems", "map0", "map1", "map2"):
                 if kind in self.last:
                     q.put((kind[:3] if kind.startswith("map") else kind, self.last[kind]))
         return q
@@ -70,7 +71,7 @@ class Bus:
         key = kind
         if kind == "map" and isinstance(data, dict):
             key = f"map{data.get('m', 0)}"
-        if kind in ("state", "info", "map"):
+        if kind in ("state", "info", "map", "problems"):
             self.last[key] = data
         with self._lock:
             subs = list(self._subs)
@@ -142,6 +143,8 @@ class SerialLink(Link):
         self.lost = 0
         self.lam_v = None
         self.lam_at = -1e18
+        self.problems_ok = None         # None — ще не відомо, True / False — прошивка вміє / не вміє
+        self.prob_asked = 0
 
     def loop(self):
         if serial is None:
@@ -162,6 +165,7 @@ class SerialLink(Link):
             got_info = False
             t_open = last_rx = asked = time.monotonic()
             next_map = 0.0
+            next_prob = 0.0
             map_rr = 0
             while not self.stop_ev.is_set():
                 now = time.monotonic()
@@ -172,6 +176,14 @@ class SerialLink(Link):
                     # Немає ні @H, ні @L: прошивка без «pc fast» — просимо звичайний потік 10/с.
                     asked = now
                     s.write(b"pc on\n")
+                if got_info and self.problems_ok is not False and now >= next_prob:
+                    next_prob = now + PROBLEMS_POLL_S
+                    self.prob_asked += 1
+                    if self.prob_asked > 3 and self.problems_ok is None:
+                        self.problems_ok = False          # стара прошивка мовчить на «pc problems»
+                        BUS.emit("problems", {"supported": False})
+                    else:
+                        s.write(b"pc problems\n")
                 if got_info and self.maps_wanted and now >= next_map:
                     want = sorted(self.maps_wanted)
                     m = want[map_rr % len(want)]
@@ -230,6 +242,11 @@ class SerialLink(Link):
                       period_ms=self.h.get("period_ms"))
             elif tag == "@M":
                 BUS.emit("map", json.loads(body))
+            elif tag == "@P":
+                d = json.loads(body)
+                self.problems_ok = True
+                self.prob_asked = 0
+                BUS.emit("problems", {"supported": True, "p": d.get("p", [])})
             elif tag == "@I":
                 BUS.emit("info", json.loads(body))
                 state("online", link=self.kind, target=self.target)
@@ -320,12 +337,24 @@ class WifiLink(Link):
         state("online", link=self.kind, target=self.target)
         last_ok = time.monotonic()
         next_map = 0.0
+        next_prob = 0.0
+        problems_ok = None
         map_rr = 0
         while not self.stop_ev.is_set():
             t0 = time.monotonic()
             try:
                 self.got_live(self.get("/pc/live"))
                 last_ok = t0
+                if problems_ok is not False and t0 >= next_prob:
+                    next_prob = t0 + PROBLEMS_POLL_S
+                    try:
+                        d = self.get("/pc/problems", timeout=2)
+                        problems_ok = True
+                        BUS.emit("problems", {"supported": True, "p": d.get("p", [])})
+                    except urllib.error.HTTPError as e:
+                        if e.code == 404:
+                            problems_ok = False
+                            BUS.emit("problems", {"supported": False})
                 if self.maps_wanted and t0 >= next_map:
                     want = sorted(self.maps_wanted)
                     m = want[map_rr % len(want)]
@@ -349,6 +378,7 @@ MAPS_WANTED: set[int] = set()
 def connect(kind: str, target: str):
     global LINK
     disconnect()
+    BUS.last.pop("problems", None)
     with LINK_LOCK:
         LINK = SerialLink(target) if kind == "serial" else WifiLink(target)
         LINK.maps_wanted = MAPS_WANTED

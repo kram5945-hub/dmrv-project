@@ -302,6 +302,10 @@ dialog .dfoot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;bo
    </div>
   </div>
   <div class="card">
+   <div class="row between"><h2>Помилки на платі</h2><small class="subtle" id="probAge"></small></div>
+   <div class="flags" id="problems" style="margin-top:10px"></div>
+  </div>
+  <div class="card">
    <h2>Стан сигналів</h2>
    <div class="flags" id="flags" style="margin-top:10px"></div>
   </div>
@@ -386,6 +390,31 @@ function renderMsgs(){
  const b=$('msgBadge');b.hidden=!unseen;b.textContent=unseen+(unseen===1?' помилка':' помилок');
 }
 
+/* ---------- Помилки на платі: той самий перелік, що на головній сторінці плати (PR #85) ---------- */
+let boardProblems=null,problemsAt=0,prevProblemTexts=new Set();
+function onProblems(d){
+ boardProblems=d;problemsAt=performance.now();
+ if(d.supported){
+  const now=new Set(d.p.map(x=>x.t));
+  for(const x of d.p)if(!prevProblemTexts.has(x.t)&&x.l!=='muted')addMsg(x.l==='bad'?'err':'warn','Плата: '+x.t);
+  for(const t of prevProblemTexts)if(!now.has(t))addMsg('info','Плата: зникло — '+t);
+  prevProblemTexts=now;
+ }
+ renderProblems();
+}
+function renderProblems(){
+ const box=$('problems');if(!box)return;box.replaceChildren();
+ const add=(k,t)=>{const d=document.createElement('div');d.className='flag '+k;d.innerHTML='<i></i><span></span>';d.lastChild.textContent=t;box.append(d);};
+ const on=link.status==='online'&&!demo;
+ if(demo)add('off','У демо перелік не формується.');
+ else if(!on)add('off','Плата не під’єднана.');
+ else if(!boardProblems)add('off','Чекаю перелік з плати…');
+ else if(!boardProblems.supported)add('warn','Прошивка не віддає перелік помилок. Потрібна прошивка з PR #85 (/pc/problems).');
+ else if(!boardProblems.p.length)add('ok','Помилок і попереджень немає.');
+ else for(const x of boardProblems.p)add(x.l==='bad'?'err':x.l==='warn'?'warn':'off',x.t);
+ txt('probAge',on&&boardProblems?.supported?Math.round((performance.now()-problemsAt)/1000)+' с тому':'');
+}
+
 /* ---------- Стан ---------- */
 let link={status:'offline'},demo=false,paused=false,recording=false,tab='monitor';
 let live=null,lastLiveAt=0,history=[],frozen=[];
@@ -400,6 +429,7 @@ function openStream(){
  es.addEventListener('state',e=>{link=JSON.parse(e.data);onLinkState();});
  es.addEventListener('info',e=>{const d=JSON.parse(e.data);if(Array.isArray(d.rpm)&&d.rpm.length===16&&Array.isArray(d.vanko)&&d.vanko.length===256)info=d;else toast('Плата надіслала неочікувану довідку /pc/info.',true);refreshAll();});
  es.addEventListener('live',e=>{if(demo)return;onLive(JSON.parse(e.data));});
+ es.addEventListener('problems',e=>{if(demo)return;onProblems(JSON.parse(e.data));});
  es.addEventListener('console',e=>{const l=JSON.parse(e.data);if(/error|fail|not found|missing|no |lost|reset|warn/i.test(l))addMsg('board',l.replace(/^#\s*/,''));});
  es.addEventListener('frames',e=>{if(demo)return;for(const f of JSON.parse(e.data))onLive(f);});
  es.addEventListener('map',e=>{if(demo)return;const d=JSON.parse(e.data);if(Array.isArray(d.c)&&d.c.length===256){boardMaps[d.m]=d;if(tab==='map')drawMap();}});
@@ -407,6 +437,7 @@ function openStream(){
 }
 let lastLinkStatus='offline';
 function onLinkState(){
+ if(link.status!=='online'){boardProblems=null;prevProblemTexts=new Set();}
  if(link.status!==lastLinkStatus||link.stream){
   if(link.status==='connecting')addMsg('info','Під’єднання: '+(link.link==='serial'?'кабель ':'Wi-Fi ')+(link.target||''));
   else if(link.status==='online'&&lastLinkStatus!=='online')addMsg('info','На зв’язку: '+(link.link==='serial'?'кабель ':'Wi-Fi ')+(link.target||''));
@@ -547,7 +578,8 @@ function renderAside(f){
  const warn=[],soft=[];
  if(f){const fl=f.fl|0;if(fl&1)warn.push('ДАД не читається (АЦП).');if(fl&2)warn.push('ДМРВ не читається (АЦП).');if(f.lamon&&fl&32)warn.push('Лямбда не читається (АЦП).');if(f.g19m===0)warn.push('MCP4725 не знайдено — вихід G19 не формується.');if(fl&16)soft.push('Частину записів на платі відкинуто.');}
  if(on&&!demo&&lastLiveAt&&performance.now()-lastLiveAt>1500)soft.push('Кадри з плати затримуються.');
- const ntext=[...warn,...soft].join('  ');if(ntext&&ntext!==lastNotice)for(const w of warn)addMsg('warn',w);lastNotice=ntext;
+ if(on&&!demo&&boardProblems?.supported)for(const x of boardProblems.p)if(x.l==='bad')warn.push('Плата: '+x.t);
+ const ntext=[...warn,...soft].join('  ');if(ntext&&ntext!==lastNotice)for(const w of warn)if(!w.startsWith('Плата: '))addMsg('warn',w);lastNotice=ntext;
  const n=$('notice');n.hidden=!warn.length&&!soft.length;n.className=warn.length?'':'warn';n.textContent=[...warn,...soft].join('  ');
  txt('kFrames',demo||link.status!=='online'?'—':(statFrames|0).toLocaleString('uk-UA')+' / '+(statErrors|0));
  txt('kLost',link.stream!=='fast'||link.status!=='online'||demo?'—':String(statLost));
@@ -1014,7 +1046,7 @@ function refreshAll(){
  renderLive();drawMap();drawLog();drawAnalysis();
 }
 setInterval(()=>{if(tab==='monitor')renderLive();else if(tab==='map')drawMap();else if(tab==='analysis'&&recording&&performance.now()-anDrawn>1000){anDrawn=performance.now();drawAnalysis();}else if(tab==='log'&&recording)drawLog();},100);
-setInterval(()=>{if(recording){renderAside(paused?frozen.at(-1):live);refreshSessions();}},1000);
+setInterval(()=>{if(recording){renderAside(paused?frozen.at(-1):live);refreshSessions();}renderProblems();},1000);
 window.addEventListener('keydown',e=>{if(e.key===' '&&e.target===document.body){e.preventDefault();$('pause').click();}});
 
 $('msgAll').onclick=async()=>{unseen=0;renderMsgs();
