@@ -111,7 +111,9 @@ void tap(const Sample& s) {
 
 void setFast(bool on) {
   if (!on) { s_fast = false; return; }
+  begin();   // лише тепер — черга й задача (пам'ять не займається, доки потоком не користуються)
   if (s_q) xQueueReset(s_q);
+  __sync_synchronize();   // s_q видно ядру 1 раніше, ніж s_fast
   s_fast = s_q != nullptr;
 }
 

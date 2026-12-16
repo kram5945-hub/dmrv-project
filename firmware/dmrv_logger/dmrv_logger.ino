@@ -397,9 +397,7 @@ void setup() {
   map16::begin();   // збережена карта /map (NVS, кілька мс) — до старту циклу, що її заповнює
   const bool sampler_ok = sampler::begin(&g_ads);
 
-  Serial.setTxBufferSize(SERIAL_TX_BUFFER);   // до begin(); для швидкого потоку на ПК
   Serial.begin(SERIAL_BAUD);
-  pc::begin();
   delay(300);
   Serial.printf("\n# " PROJECT_NAME " %s\n", fwFull());
   if (dac_ok)
