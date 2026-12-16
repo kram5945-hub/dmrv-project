@@ -194,7 +194,7 @@ void taskFn(void*) {
       // Карта 16×16 для сторінки /map (лише перегляд): медіана вікна й сталий режим — усередині.
       const float ref_v = s.ref_adc * (ADS_FSR_V / 32768.0f) * REF_DIVIDER_RATIO;
       map16::onSample(rpm_now, map_v, ref_v, !(s.flags & (FLAG_MAP_ADC_ERR | FLAG_REF_ADC_ERR)),
-                      static_cast<uint32_t>(t_map / 1000));
+                      static_cast<uint8_t>(engine::state()), static_cast<uint32_t>(t_map / 1000));
     }
 
     // ЦАП не знайшовся при старті — шукаємо знову; знайшовся — відновлюємо збережений байпас.

@@ -27,16 +27,16 @@ const uint16_t VANKO_K10[MAP16_N][MAP16_N] = {
   {200,900,1300,1700,1700,1750,1800,1850,1950,2050,2150,2250,2350,2400,2400,2400},
 };
 
-constexpr uint32_t BLOB_MAGIC = 0x4D313601;   // 'M16' + версія 1
+constexpr uint32_t BLOB_MAGIC = 0x4D313602;   // 'M16' + версія 2 (дві карти)
 struct Blob {
   uint32_t magic;
-  Cell cells[MAP16_N][MAP16_N];
+  Cell cells[MAP16_MAPS][MAP16_N][MAP16_N];
 };
 
 portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
-float s_mean[MAP16_N][MAP16_N];        // точне середнє в RAM
-Cell s_cells[MAP16_N][MAP16_N];        // те, що бачить веб і що зберігається
-volatile int8_t s_cur_r = -1, s_cur_c = -1;
+float s_mean[MAP16_MAPS][MAP16_N][MAP16_N];   // точне середнє в RAM
+Cell s_cells[MAP16_MAPS][MAP16_N][MAP16_N];   // те, що бачить веб і що зберігається
+volatile int8_t s_cur_r = -1, s_cur_c = -1, s_cur_m = -1;
 volatile bool s_dirty = false;
 uint32_t s_last_save_ms = 0;
 uint32_t s_saves = 0;
@@ -87,6 +87,7 @@ void restartWindow() {
   s_h_fill = 0;
   s_cur_r = -1;
   s_cur_c = -1;
+  s_cur_m = -1;
 }
 
 }  // namespace
@@ -109,11 +110,12 @@ void begin() {
       memcpy(s_cells, s_blob.cells, sizeof(s_cells));
     p.end();
   }
-  for (uint8_t r = 0; r < MAP16_N; r++)
-    for (uint8_t c = 0; c < MAP16_N; c++) s_mean[r][c] = s_cells[r][c].mean_mv;
+  for (uint8_t m = 0; m < MAP16_MAPS; m++)
+    for (uint8_t r = 0; r < MAP16_N; r++)
+      for (uint8_t c = 0; c < MAP16_N; c++) s_mean[m][r][c] = s_cells[m][r][c].mean_mv;
 }
 
-void onSample(float rpm, float map_v, float ref_v, bool ok, uint32_t now_ms) {
+void onSample(float rpm, float map_v, float ref_v, bool ok, uint8_t engine_state, uint32_t now_ms) {
   if (s_raw_fill && now_ms - s_last_ms > MAP16_GAP_MS) restartWindow();
   s_last_ms = now_ms;
   if (!ok || rpm < MAP16_MIN_RPM) { restartWindow(); return; }
@@ -129,8 +131,10 @@ void onSample(float rpm, float map_v, float ref_v, bool ok, uint32_t now_ms) {
   const float m_map = median(s_raw_map);
   const float m_ref = median(s_raw_ref);
   const float m_rpm = median(s_raw_rpm);
+  const int8_t m = engine_state == 2 ? WARM_MAP : (engine_state == 1 ? COLD_MAP : -1);
   s_cur_r = nearestRow(m_map);
   s_cur_c = nearestCol(m_rpm);
+  s_cur_m = m;
 
   s_h_map[s_h_head] = m_map;
   s_h_ref[s_h_head] = m_ref;
@@ -144,34 +148,38 @@ void onSample(float rpm, float map_v, float ref_v, bool ok, uint32_t now_ms) {
   const uint8_t oldest = s_h_head;                       // найстаріший елемент історії
   const uint8_t mid = (newest + W - MAP16_HALF_WIN) % W;
   if (fabsf(s_h_map[newest] - s_h_map[oldest]) >= MAP16_STABLE_V) return;
+  if (m < 0) return;   // стан двигуна ще невідомий — не змішуємо холодні й прогріті дані
 
   const int8_t r = nearestRow(s_h_map[mid]);
   const int8_t c = nearestCol(s_h_rpm[mid]);
   const float mv = s_h_ref[mid] * 1000.0f;
   portENTER_CRITICAL(&s_mux);
-  Cell& cell = s_cells[r][c];
+  Cell& cell = s_cells[m][r][c];
+  float& mean = s_mean[m][r][c];
   if (cell.n == 0) {
-    s_mean[r][c] = mv;
+    mean = mv;
     cell.min_mv = toMv(s_h_ref[mid]);
     cell.max_mv = cell.min_mv;
   } else {
     const uint16_t w = cell.n < MAP16_AVG_CAP ? cell.n + 1 : MAP16_AVG_CAP;
-    s_mean[r][c] += (mv - s_mean[r][c]) / w;
+    mean += (mv - mean) / w;
     const uint16_t x = toMv(s_h_ref[mid]);
     if (x < cell.min_mv) cell.min_mv = x;
     if (x > cell.max_mv) cell.max_mv = x;
   }
   if (cell.n < 65535) cell.n++;
-  cell.mean_mv = toMv(s_mean[r][c] / 1000.0f);
+  cell.mean_mv = toMv(mean / 1000.0f);
   s_dirty = true;
   portEXIT_CRITICAL(&s_mux);
 }
 
-void snapshot(Cell out[MAP16_N][MAP16_N], int8_t& cur_r, int8_t& cur_c) {
+void snapshot(uint8_t m, Cell out[MAP16_N][MAP16_N], int8_t& cur_r, int8_t& cur_c, int8_t& cur_map) {
+  if (m >= MAP16_MAPS) m = WARM_MAP;
   portENTER_CRITICAL(&s_mux);
-  memcpy(out, s_cells, sizeof(s_cells));
+  memcpy(out, s_cells[m], sizeof(s_cells[m]));
   cur_r = s_cur_r;
   cur_c = s_cur_c;
+  cur_map = s_cur_m;
   portEXIT_CRITICAL(&s_mux);
 }
 
@@ -201,10 +209,11 @@ void service(uint32_t now_ms, bool allow_save) {
   save();
 }
 
-void reset() {
+void reset(uint8_t m) {
+  if (m >= MAP16_MAPS) return;
   portENTER_CRITICAL(&s_mux);
-  memset(s_cells, 0, sizeof(s_cells));
-  memset(s_mean, 0, sizeof(s_mean));
+  memset(s_cells[m], 0, sizeof(s_cells[m]));
+  memset(s_mean[m], 0, sizeof(s_mean[m]));
   portEXIT_CRITICAL(&s_mux);
   save();
   s_last_save_ms = millis();

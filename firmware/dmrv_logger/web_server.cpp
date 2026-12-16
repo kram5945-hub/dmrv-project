@@ -365,11 +365,12 @@ void handleRoot() {
   if (settings::lambdaOn())
     out.printf("<details class=sp id=sp-lambda><summary>Лямбда-зонд · останні %lu с</summary>"
                "<div class=card><canvas id=tc2 style='width:100%%;height:160px;display:block'></canvas>"
-               "<p class=muted style='margin:8px 0 0'>Шкала 0–1 В, згладжено (медіана 0,5 с). Пунктир — поріг багата/бідна. "
+               "<p class=muted style='margin:8px 0 0'>Шкала 0–1,2 В, згладжено (медіана 0,5 с). Пунктир — поріг багата/бідна. "
+               "Червоним — понад 1,1 В: це вже не сигнал зонда (вхід не підключений або проблема з масою). "
                "Прогрітий зонд на ХХ перемикається приблизно раз на секунду; холодний — майже стоїть.</p>"
                "</div></details>",
                static_cast<unsigned long>(TREND_LEN * TREND_STEP_MS / 1000));
-  out.printf("<script>const LAMBDA_TH=%.3f;</script>", LAMBDA_RICH_V);
+  out.printf("<script>const LAMBDA_TH=%.3f,LAMBDA_MAX=%.3f;</script>", LAMBDA_RICH_V, LAMBDA_VALID_MAX_V);
   out.print(R"JS(<script>(()=>{
 const C=document.getElementById('tc'),X=C.getContext('2d'),L=document.getElementById('tl');
 // Згладжування лише для показу (рішення власника 15.12.2026): ковзна медіана по SM точках
@@ -418,20 +419,23 @@ X2.setTransform(dpr,0,0,dpr,0,0);X2.clearRect(0,0,w,h);
 const cs=getComputedStyle(document.documentElement);
 const mu=cs.getPropertyValue('--muted').trim()||'#888',ln=cs.getPropertyValue('--line').trim()||'#333';
 const l=34,r=44,t=8,b=20,pw=w-l-r,ph=h-t-b;if(pw<10)return;
-const now=P.length?P[P.length-1][0]:0,Y=v=>t+ph-Math.min(Math.max(v,0),1)*ph;
+const YM=1.2,now=P.length?P[P.length-1][0]:0,Y=v=>t+ph-Math.min(Math.max(v,0),YM)/YM*ph;
 X2.font='11px system-ui,sans-serif';X2.lineWidth=1;X2.setLineDash([]);
-for(let v=0;v<=1.001;v+=0.25){const y=Y(v);X2.strokeStyle=ln;X2.beginPath();X2.moveTo(l,y);X2.lineTo(l+pw,y);X2.stroke();
-X2.fillStyle=mu;X2.textAlign='right';X2.fillText(v.toFixed(2),l-4,y+4);}
+for(let v=0;v<=YM+0.001;v+=0.2){const y=Y(v);X2.strokeStyle=ln;X2.beginPath();X2.moveTo(l,y);X2.lineTo(l+pw,y);X2.stroke();
+X2.fillStyle=mu;X2.textAlign='right';X2.fillText(v.toFixed(1),l-4,y+4);}
 X2.textAlign='center';const ws=W/1000;
 for(let s=0;s<=ws;s+=ws/6){const x=l+pw-s/ws*pw;X2.fillText(s?'−'+Math.round(s)+' с':'0',x,h-4);}
 X2.strokeStyle=mu;X2.setLineDash([4,4]);X2.beginPath();X2.moveTo(l,Y(TH));X2.lineTo(l+pw,Y(TH));X2.stroke();
 X2.setLineDash([]);X2.fillStyle=mu;X2.textAlign='left';X2.fillText('багата',l+pw+4,Y(TH)-4);X2.fillText('бідна',l+pw+4,Y(TH)+12);
-X2.strokeStyle='#14b8a6';X2.lineWidth=1.6;X2.beginPath();let pen=false,pt=0;const L=smooth(5);
+const L=smooth(5),bad=cs.getPropertyValue('--bad').trim()||'#ef4444';
+// Два проходи: уся лінія бірюзова, поверх — червоним ділянки понад LAMBDA_MAX (поза діапазоном зонда).
+[[ '#14b8a6',v=>true],[bad,v=>v/1000>LAMBDA_MAX]].forEach(([col,ok])=>{
+X2.strokeStyle=col;X2.lineWidth=1.6;X2.beginPath();let pen=false,pt=0;
 P.forEach((p,i)=>{const v=L[i],x=l+pw-(now-p[0])/W*pw;
-if(v===null||v===undefined||x<l){pen=false;return;}
+if(v===null||v===undefined||x<l||!ok(v)){pen=false;return;}
 if(pen&&p[0]-pt>3*step)pen=false;
 const y=Y(v/1000);if(pen)X2.lineTo(x,y);else X2.moveTo(x,y);pen=true;pt=p[0];});
-X2.stroke();}
+X2.stroke();});}
 // Один запит за раз: інакше два одночасні запити з тим самим since додавали ті самі точки двічі
 // (лінія «поверталась назад у часі»). Додатково відкидаємо точки, не новіші за останню.
 let busy=false;
@@ -853,21 +857,25 @@ void handleMap() {
       "<header><h1>Карта 16×16<small>v%s</small></h1></header>",
       PAGE_CSS, FW_VERSION);
   printNav(out, 1);
-  out.print("<div class=vb><button class='btn sec sm on' data-v=0>ДМРВ</button>"
+  out.print("<div class=vb id=mb><button class='btn sec sm on' data-m=0>Прогрітий</button>"
+            "<button class='btn sec sm' data-m=1>Холодний</button>"
+            "<span class=muted id=me style='align-self:center;margin-left:4px'></span></div>"
+            "<div class=vb id=vb><button class='btn sec sm on' data-v=0>ДМРВ</button>"
             "<button class='btn sec sm' data-v=1>VanKo</button><button class='btn sec sm' data-v=2>Різниця</button>"
             "<button class='btn sec sm' data-v=3>Кадри</button></div>"
             "<div class=card style='padding:8px;overflow-x:auto'><table id=mt></table></div>"
             "<div class=card id=mi style='margin-top:10px;font-size:14px'>Торкніться комірки — покажу подробиці.</div>"
             "<p class=muted>Рядки — тиск ДАД (сітка VanKo, кПа за орієнтовною шкалою), стовпці — оберти. "
             "Комірки заповнює сама плата: напруга штатного ДМРВ у сталих режимах (медіана 0,2 с, ДАД не змінюється), "
-            "у програмному байпасі не заповнюються. Жовта рамка — де двигун зараз. «VanKo» — базова карта VanKo Flow 3.6 "
+            "у програмному байпасі не заповнюються. Дві карти: для прогрітого і холодного двигуна; поки стан двигуна "
+            "невідомий (перші хвилини після пуску), не пишеться в жодну. Жовта рамка — де двигун зараз. «VanKo» — базова карта VanKo Flow 3.6 "
             "(ABK/2E), «Різниця» — ДМРВ мінус VanKo. Карта зберігається в пам'яті плати раз на хвилину. "
             "Лише перегляд: на вихід G19 не впливає.</p>"
             "<div style='display:flex;gap:10px;flex-wrap:wrap;margin-top:10px'>"
             "<a class='btn sec' href=/map.csv>Завантажити CSV</a>"
             "<form method=post action=/map/reset style='margin:0' "
-            "onsubmit=\"return confirm('Скинути зібрану карту? Усі комірки буде очищено.')\">"
-            "<button class='btn ghost'>Скинути карту</button></form></div>");
+            "onsubmit=\"return confirm('Скинути карту «'+(MP?'холодний':'прогрітий')+'»? Її комірки буде очищено.')\">"
+            "<input type=hidden name=m id=rm value=0><button class='btn ghost'>Скинути цю карту</button></form></div>");
   if (map16::saveFailed()) out.print("<p><span class='pill bad'>Карта не зберігається в пам'ять плати</span></p>");
   out.print("<script>const K=[");
   for (uint8_t r = 0; r < MAP16_N; r++) out.printf("%s%.0f", r ? "," : "", map16::rowKpa(r));
@@ -879,11 +887,14 @@ void handleMap() {
   for (uint8_t r = 0; r < MAP16_N; r++)
     for (uint8_t c = 0; c < MAP16_N; c++) out.printf("%s%u", (r || c) ? "," : "", map16::vankoMv(r, c));
   out.print("];\n"
-R"JS(const N=16,T=document.getElementById('mt'),I=document.getElementById('mi');let V=0,D=null,busy=0,sel=-1;
+R"JS(const N=16,T=document.getElementById('mt'),I=document.getElementById('mi');let V=0,MP=0,D=null,busy=0,sel=-1;
 const td=[];{let h='<tr><td class=h>кПа</td>'+C.map(x=>'<td class=h>'+x+'</td>').join('')+'</tr>';
 for(let r=N-1;r>=0;r--){h+='<tr><td class=h>'+K[r]+'</td>';for(let c=0;c<N;c++)h+='<td data-i='+(r*N+c)+'></td>';h+='</tr>';}
 T.innerHTML=h;T.querySelectorAll('td[data-i]').forEach(e=>{td[+e.dataset.i]=e;e.onclick=()=>{sel=+e.dataset.i;draw();};});}
-document.querySelectorAll('.vb .btn').forEach(b=>b.onclick=()=>{V=+b.dataset.v;document.querySelectorAll('.vb .btn').forEach(x=>x.classList.toggle('on',x===b));draw();});
+document.querySelectorAll('#vb .btn').forEach(b=>b.onclick=()=>{V=+b.dataset.v;document.querySelectorAll('#vb .btn').forEach(x=>x.classList.toggle('on',x===b));draw();});
+document.querySelectorAll('#mb .btn').forEach(b=>b.onclick=()=>{MP=+b.dataset.m;document.getElementById('rm').value=MP;
+document.querySelectorAll('#mb .btn').forEach(x=>x.classList.toggle('on',x===b));D=null;draw();poll(1);});
+const EN=['невідомо — у карту не пишеться','холодний','прогрітий'];
 const f2=v=>(v/1000).toFixed(2);
 function cell(i){const c=D?D.c[i]:[0,0,0,0];return{mv:c[0],n:c[1],mn:c[2],mx:c[3],vk:VK[i]};}
 function draw(){for(let i=0;i<N*N;i++){const e=td[i],x=cell(i);let t='',bg='',cls='';
@@ -892,11 +903,12 @@ if(V===0&&x.n){t=f2(x.mv);bg='rgba(59,130,246,'+(0.12+0.68*x.mv/5000).toFixed(2)
 if(V===2){if(x.n){const d=(x.mv-x.vk)/1000,a=Math.min(Math.abs(d)/0.6,1);t=(d>0?'+':'')+d.toFixed(2);
 bg=Math.abs(d)<0.08?'var(--line)':(d>0?'rgba(239,68,68,':'rgba(59,130,246,')+(0.15+0.6*a).toFixed(2)+')';}else{t='·';cls='e';}}
 if(V===3){if(x.n){t=x.n>9999?Math.round(x.n/1000)+'k':x.n;bg='rgba(34,197,94,'+(0.1+0.7*Math.min(Math.log10(x.n+1)/4,1)).toFixed(2)+')';}else{t='·';cls='e';}}
-e.textContent=t;e.style.background=bg;e.className=cls+(D&&D.cur&&D.cur[0]*N+D.cur[1]===i?' cur':'')+(sel===i?' sel':'');}
+e.textContent=t;e.style.background=bg;e.className=cls+(D&&D.cur&&D.cm===MP&&D.cur[0]*N+D.cur[1]===i?' cur':'')+(sel===i?' sel':'');}
+document.getElementById('me').textContent=D?('двигун зараз: '+(D.run?EN[D.eng]||'—':'не працює')):'';
 if(sel>=0){const x=cell(sel),r=Math.floor(sel/N),c=sel%N;I.textContent='≈'+K[r]+' кПа (ДАД ≈'+KV[r].toFixed(2)+' В) · '+C[c]+' об/хв: '+
 (x.n?'ДМРВ '+f2(x.mv)+' В (мін '+f2(x.mn)+', макс '+f2(x.mx)+', кадрів '+x.n+') · ':'даних ще немає · ')+'VanKo '+f2(x.vk)+' В'+
 (x.n?' · різниця '+((x.mv-x.vk)>0?'+':'')+((x.mv-x.vk)/1000).toFixed(2)+' В':'');}}
-async function poll(){if(busy)return;busy=1;try{const r=await fetch('/map.json');if(r.ok){D=await r.json();draw();}}catch(e){}busy=0;}
+async function poll(f){if(busy&&!f)return;busy=1;const m=MP;try{const r=await fetch('/map.json?m='+m);if(r.ok){const d=await r.json();if(m===MP){D=d;draw();}}}catch(e){}busy=0;}
 draw();poll();setInterval(poll,1000);
 )JS" "</script></body></html>");
   out.finish();
@@ -904,12 +916,15 @@ draw();poll();setInterval(poll,1000);
 
 void handleMapJson() {
   static map16::Cell cells[MAP16_N][MAP16_N];   // svc — єдина задача вебу; не на стеку
-  int8_t cr = -1, cc = -1;
-  map16::snapshot(cells, cr, cc);
+  int8_t cr = -1, cc = -1, cm = -1;
+  const uint8_t m = static_cast<uint8_t>(server.arg("m").toInt());
+  map16::snapshot(m, cells, cr, cc, cm);
   ChunkedPrint out(server);
   beginChunked("application/json");
-  if (cr >= 0) out.printf("{\"cur\":[%d,%d],\"c\":[", cr, cc);
-  else out.print("{\"cur\":null,\"c\":[");
+  out.printf("{\"eng\":%u,\"run\":%s,\"cm\":%d,", static_cast<unsigned>(engine::state()),
+             sampler::engineRunning() ? "true" : "false", cm);
+  if (cr >= 0) out.printf("\"cur\":[%d,%d],\"c\":[", cr, cc);
+  else out.print("\"cur\":null,\"c\":[");
   for (uint8_t r = 0; r < MAP16_N; r++)
     for (uint8_t c = 0; c < MAP16_N; c++) {
       const map16::Cell& x = cells[r][c];
@@ -921,26 +936,29 @@ void handleMapJson() {
 
 void handleMapCsv() {
   static map16::Cell cells[MAP16_N][MAP16_N];
-  int8_t cr, cc;
-  map16::snapshot(cells, cr, cc);
+  int8_t cr, cc, cm;
   server.sendHeader("Content-Disposition", "attachment; filename=dmrv_map16.csv");
   ChunkedPrint out(server);
   beginChunked("text/csv; charset=utf-8");
-  out.print("row,col,kpa_est,map_v_est,rpm,maf_v_mean,maf_v_min,maf_v_max,frames,vanko_v,delta_v\n");
+  out.print("engine,row,col,kpa_est,map_v_est,rpm,maf_v_mean,maf_v_min,maf_v_max,frames,vanko_v,delta_v\n");
+  for (uint8_t m = 0; m < MAP16_MAPS; m++) {
+  map16::snapshot(m, cells, cr, cc, cm);
   for (uint8_t r = 0; r < MAP16_N; r++)
     for (uint8_t c = 0; c < MAP16_N; c++) {
       const map16::Cell& x = cells[r][c];
       const float vk = map16::vankoMv(r, c) / 1000.0f;
-      out.printf("%u,%u,%.1f,%.3f,%u,", r, c, map16::rowKpa(r), map16::rowMapV(r), MAP16_RPM[c]);
+      out.printf("%s,%u,%u,%.1f,%.3f,%u,", m == map16::WARM_MAP ? "warm" : "cold", r, c, map16::rowKpa(r),
+                 map16::rowMapV(r), MAP16_RPM[c]);
       if (x.n) out.printf("%.3f,%.3f,%.3f,%u,%.3f,%.3f\n", x.mean_mv / 1000.0f, x.min_mv / 1000.0f,
                           x.max_mv / 1000.0f, x.n, vk, x.mean_mv / 1000.0f - vk);
       else out.printf(",,,0,%.3f,\n", vk);
     }
+  }
   out.finish();
 }
 
 void handleMapReset() {
-  map16::reset();
+  map16::reset(static_cast<uint8_t>(server.arg("m").toInt()));
   server.sendHeader("Location", "/map");
   server.send(303);
 }
@@ -1026,7 +1044,7 @@ void handleLive() {
     } else {
       const float v = lam_raw * (ADS_FSR_LAMBDA_V / 32768.0f);
       snprintf(lam_txt, sizeof(lam_txt), "%.3f В", v);
-      lam_s = v > LAMBDA_RICH_V ? "багата" : "бідна";
+      lam_s = v > LAMBDA_VALID_MAX_V ? "поза діапазоном" : (v > LAMBDA_RICH_V ? "багата" : "бідна");
     }
   }
   if (!flags_txt[0]) strlcpy(flags_txt, "OK", sizeof(flags_txt));

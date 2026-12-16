@@ -17,16 +17,21 @@ struct Cell {
 
 void begin();   // читає збережену карту з NVS
 
+// Карти: 0 — прогрітий двигун, 1 — холодний. Поки стан «невідомо» — у жодну не пишемо.
+constexpr uint8_t WARM_MAP = 0, COLD_MAP = 1;
+
 // Ядро 1, кожен запис циклу двигуна. ok=false — канал ДАД або ДМРВ не прочитався.
-void onSample(float rpm, float map_v, float ref_v, bool ok, uint32_t now_ms);
+// engine_state — engine::State (0 невідомо, 1 холодний, 2 прогрітий).
+void onSample(float rpm, float map_v, float ref_v, bool ok, uint8_t engine_state, uint32_t now_ms);
 
 // Ядро 0 (svc): зберегти в NVS, якщо були зміни і минуло MAP16_SAVE_MS. allow_save=false — не писати.
 void service(uint32_t now_ms, bool allow_save);
 
-// Копія карти для вебу. cur_r/cur_c — комірка, в якій двигун зараз (-1 — немає).
-void snapshot(Cell out[MAP16_N][MAP16_N], int8_t& cur_r, int8_t& cur_c);
+// Копія карти m для вебу. cur_r/cur_c — комірка, в якій двигун зараз (-1 — немає);
+// cur_map — у яку карту зараз пишеться (-1 — у жодну: двигун стоїть або стан невідомий).
+void snapshot(uint8_t m, Cell out[MAP16_N][MAP16_N], int8_t& cur_r, int8_t& cur_c, int8_t& cur_map);
 
-void reset();   // очистити й одразу зберегти (лише дія власника)
+void reset(uint8_t m);   // очистити карту m й одразу зберегти (лише дія власника)
 
 uint16_t vankoMv(uint8_t r, uint8_t c);   // базова карта VanKo, мВ на виході
 float rowKpa(uint8_t r);                  // тиск рядка (шкала VanKo)
