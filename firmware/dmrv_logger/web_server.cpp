@@ -522,11 +522,12 @@ setInterval(()=>{if(on())poll();},1000);window.addEventListener('resize',draw);
                       : (st.overruns || st.ads_errors) ? "<span class=tag>є помилки</span>"
                                                          : "";
     out.printf(
-        "<div class=file><div><b>#%u</b>%s<div class=muted>%lu записів · %.0f с</div></div>"
+        "<div class=file><div><b>#%u</b>%s%s<div class=muted>%lu записів · %.0f с</div></div>"
         "<div class=acts><a class='btn sm' href='/dl?i=%u'>CSV</a>"
         "<a class='btn ghost' href='/del?i=%u' onclick=\"return confirm('Видалити файл %u?')\">✕</a></div>"
         "</div>",
-        i, tag, static_cast<unsigned long>(st.count), seconds, i, i, i);
+        i, flash::isStartup(i) ? "<span class=tag>запуск</span>" : "", tag, static_cast<unsigned long>(st.count),
+        seconds, i, i, i);
   }
   if (!any) out.print("<p class=muted style='margin:10px 0'>Немає закритих файлів</p>");
   out.print("</div>");
@@ -1035,7 +1036,7 @@ void handleDownload() {
   if (!r.open(idx)) { server.send(404, "text/plain", "file not found"); return; }
 
   char hdr[48];
-  snprintf(hdr, sizeof(hdr), "attachment; filename=dmrv_%03u.csv", idx);
+  snprintf(hdr, sizeof(hdr), "attachment; filename=dmrv_%03u%s.csv", idx, flash::isStartup(idx) ? "_start" : "");
   server.sendHeader("Content-Disposition", hdr);
   char src[16];
   snprintf(src, sizeof(src), "flash:%u", idx);

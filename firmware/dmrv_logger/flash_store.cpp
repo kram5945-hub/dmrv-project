@@ -83,10 +83,16 @@ void timePathFor(uint16_t index, char* buf, size_t len) {
   snprintf(buf, len, "/cap_%03u.t", static_cast<unsigned>(index));
 }
 
-// Видаляє лог і його файл часу.
+void startupPathFor(uint16_t index, char* buf, size_t len) {
+  snprintf(buf, len, "/cap_%03u.s", static_cast<unsigned>(index));
+}
+
+// Видаляє лог, його файл часу й позначку логу запуску.
 bool removeFiles(uint16_t index) {
   char path[24];
   timePathFor(index, path, sizeof(path));
+  if (FSX().exists(path)) FSX().remove(path);
+  startupPathFor(index, path, sizeof(path));
   if (FSX().exists(path)) FSX().remove(path);
   pathFor(index, path, sizeof(path));
   return FSX().remove(path);
@@ -389,6 +395,23 @@ bool startEpochMs(uint16_t index, int64_t& epoch_ms) {
   return ok && epoch_ms > 0;
 }
 
+bool setStartupMark(uint16_t index) {
+  if (!s_ok || index == 0) return false;
+  char path[24];
+  startupPathFor(index, path, sizeof(path));
+  File f = FSX().open(path, FILE_WRITE);
+  if (!f) return false;
+  f.close();
+  return true;
+}
+
+bool isStartup(uint16_t index) {
+  if (!s_ok || index == 0) return false;
+  char path[24];
+  startupPathFor(index, path, sizeof(path));
+  return FSX().exists(path);
+}
+
 bool removeAll() {
   if (!s_ok) return false;
   bool ok = true;
@@ -462,6 +485,8 @@ uint16_t openNewCapture(const CaptureFixedMeta& meta) {
   // home_net при першій синхронізації. Старий файл часу з тим самим номером прибираємо.
   char tpath[24];
   timePathFor(index, tpath, sizeof(tpath));
+  if (FSX().exists(tpath)) FSX().remove(tpath);
+  startupPathFor(index, tpath, sizeof(tpath));
   if (FSX().exists(tpath)) FSX().remove(tpath);
   const int64_t now_ms = nowEpochMs();
   if (now_ms) setStartEpochMs(index, now_ms);

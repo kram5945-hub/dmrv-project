@@ -32,6 +32,11 @@ uint32_t g_ads_errors = 0;
 volatile uint32_t g_max_cycle_us = 0;
 uint32_t g_last_flush_ms = 0;
 
+// Лог запуску (п. 10): перший файл після старту плати.
+volatile bool g_startup = false;        // поточний файл — лог запуску (без проріджування)
+uint32_t g_startup_open_ms = 0;
+uint32_t g_startup_run_ms = 0;          // з якого моменту двигун працює безперервно (0 — не працює)
+
 // Лише для задачі збору.
 bool g_drop_pending = false;
 uint32_t g_last_idle_ms = 0;
@@ -110,11 +115,28 @@ void writerTask(void*) {
     if (got && g_active) appendLocked(it);
     if (got) drainLocked();
     const uint32_t now = millis();
+    // Лог запуску: стежимо, чи двигун працює (за останнім записом), і закриваємо файл, коли
+    // двигун пропрацював STARTUP_LOG_RUN_MS поспіль або не запустився за STARTUP_LOG_WAIT_MS.
+    if (g_startup && g_active) {
+      const bool running = got && !(it.s.flags & FLAG_RPM_NO_SIGNAL);
+      if (got) {
+        if (running && !g_startup_run_ms) g_startup_run_ms = now ? now : 1;
+        if (!running) g_startup_run_ms = 0;
+      }
+      const bool done = (g_startup_run_ms && now - g_startup_run_ms >= STARTUP_LOG_RUN_MS) ||
+                        (!g_startup_run_ms && now - g_startup_open_ms >= STARTUP_LOG_WAIT_MS);
+      if (done) {
+        g_startup = false;
+        closeFileLocked();
+        openNewFileLocked();   // далі — звичайні файли
+      }
+    }
     // Картка microSD зникла посеред файлу — запис зупинено (файл закрито в flash_store).
     if (g_active && !flash::mounted()) {
       batch::clear();
       g_file_index = 0;
       g_active = false;
+      g_startup = false;
     }
     // Картки немає — раз на SD_RETRY_MS шукаємо знову (і на паузі, щоб веб показував картку);
     // з'явилась — новий файл, якщо запис не на паузі.
@@ -148,15 +170,21 @@ bool begin(bool ads_ok, bool open_file) {
     return false;
   }
   openNewFileLocked();
+  if (STARTUP_LOG_ENABLED && g_active) {   // перший файл після подачі живлення — лог запуску
+    flash::setStartupMark(g_file_index);
+    g_startup = true;
+    g_startup_open_ms = millis();
+    g_startup_run_ms = 0;
+  }
   return g_active;
 }
 
 void onSample(const Sample& sample, uint32_t measure_us) {
   if (!g_active || !g_queue) return;
 
-  // Двигун не працює (немає імпульсів RPM) — пишемо рідше.
+  // Двигун не працює (немає імпульсів RPM) — пишемо рідше. У лозі запуску — кожен запис.
   const uint32_t now = millis();
-  if (sample.flags & FLAG_RPM_NO_SIGNAL) {
+  if ((sample.flags & FLAG_RPM_NO_SIGNAL) && !g_startup) {
     if (now - g_last_idle_ms < IDLE_LOG_INTERVAL_MS) return;
     g_last_idle_ms = now;
   } else {
@@ -201,6 +229,7 @@ void stop(Print* out) {
   if (!g_lock) return;
   Lock l;
   g_user_paused = true;
+  g_startup = false;   // пауза завершує лог запуску
   if (!g_active) {
     if (out) out->println("# логування вже на паузі");
     return;

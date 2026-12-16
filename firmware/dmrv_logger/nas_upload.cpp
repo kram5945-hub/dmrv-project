@@ -354,17 +354,18 @@ bool uploadOne(uint16_t idx, const settings::Net& n, char* out_name, size_t name
   int64_t start_ms = 0;
   char start_local[24] = "";
   char name[48];
+  const bool startup = flash::isStartup(idx);   // лог запуску (п. 10) — «_start» у кінці імені
   if (flash::startEpochMs(idx, start_ms) &&
       home_net::formatLocal(start_ms, "%Y-%m-%d %H:%M:%S", start_local, sizeof(start_local))) {
     char stamp[24];
     home_net::formatLocal(start_ms, "%Y-%m-%d_%H-%M-%S", stamp, sizeof(stamp));
-    snprintf(name, sizeof(name), "dmrv_%s.csv", stamp);
+    snprintf(name, sizeof(name), "dmrv_%s%s.csv", stamp, startup ? "_start" : "");
   } else {
     char up[24] = "";
     if (home_net::formatLocal(nowEpochMs(), "%Y-%m-%d_%H-%M", up, sizeof(up)))
-      snprintf(name, sizeof(name), "dmrv_notime_%03u_up%s.csv", idx, up);
+      snprintf(name, sizeof(name), "dmrv_notime_%03u_up%s%s.csv", idx, up, startup ? "_start" : "");
     else
-      snprintf(name, sizeof(name), "dmrv_notime_%03u.csv", idx);
+      snprintf(name, sizeof(name), "dmrv_notime_%03u%s.csv", idx, startup ? "_start" : "");
   }
   char tmp[56];
   snprintf(tmp, sizeof(tmp), ".%s.part", name);

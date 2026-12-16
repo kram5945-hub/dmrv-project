@@ -59,6 +59,10 @@ void setBusy(uint16_t index);  // файл відправляється на NAS
 bool setStartEpochMs(uint16_t index, int64_t epoch_ms);
 bool startEpochMs(uint16_t index, int64_t& epoch_ms);
 
+// Лог запуску (п. 10): позначка — порожній файл «/cap_NNN.s» поруч із логом.
+bool setStartupMark(uint16_t index);
+bool isStartup(uint16_t index);
+
 // --- Безперервний запис ---
 // Перед створенням нового файлу звільняє місце, видаляючи найстаріші закриті
 // файли, доки вільно не стане щонайменше FLASH_RESERVE_BYTES. Повертає номер
