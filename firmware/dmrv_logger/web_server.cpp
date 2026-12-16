@@ -1298,6 +1298,9 @@ void apOnlyOff() {
 void begin() {
   if (!WEB_ENABLED) return;
   startAp();
+  // Точка доступу, вимкнена кнопкою BOOT, лишається вимкненою після перезапуску — але лише з домашньою
+  // мережею (без неї до плати інакше не достукатись).
+  if (!settings::get().ap_on && settings::staConfigured()) apOnlyOff();
 }
 
 bool setWifi(bool on) {
@@ -1306,6 +1309,12 @@ bool setWifi(bool on) {
   else if (!on && g_ap_on) {
     if (settings::staConfigured()) apOnlyOff();   // домашня мережа лишається
     else stopAp(false);
+  }
+  // Запам'ятати стан точки доступу (рідкісна дія власника — запис у NVS лише при зміні).
+  settings::Net n = settings::get();
+  if (n.ap_on != g_ap_on) {
+    n.ap_on = g_ap_on;
+    settings::set(n);
   }
   return g_ap_on;
 }

@@ -32,6 +32,7 @@ void begin() {
   n.ntp_on = true;
   n.g19_start_mv = G19_SAFE_MV;
   n.log_on = true;
+  n.ap_on = true;
   Preferences p;
   if (p.begin("dmrv", true)) {   // лише читання; простір ще може не існувати
     readStr(p, "sta_ssid", n.sta_ssid, sizeof(n.sta_ssid));
@@ -54,6 +55,7 @@ void begin() {
     n.g19_start_mv = p.getUShort("g19_start", G19_SAFE_MV);
     n.bypass_on = p.getBool("bypass_on", false);
     n.log_on = p.getBool("log_on", true);
+    n.ap_on = p.getBool("ap_on", true);
     p.end();
   }
   if (n.g19_start_mv < G19_START_MIN_MV || n.g19_start_mv > G19_START_MAX_MV) n.g19_start_mv = G19_SAFE_MV;
@@ -93,6 +95,7 @@ void set(const Net& n) {
     p.putUShort("g19_start", n.g19_start_mv);
     p.putBool("bypass_on", n.bypass_on);
     p.putBool("log_on", n.log_on);
+    p.putBool("ap_on", n.ap_on);
     p.end();
   }
   lock();
