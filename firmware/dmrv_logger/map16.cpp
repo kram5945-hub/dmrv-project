@@ -50,6 +50,7 @@ float s_raw_map[W], s_raw_ref[W], s_raw_rpm[W];
 float s_h_map[W], s_h_ref[W], s_h_rpm[W];
 uint8_t s_raw_head = 0, s_raw_fill = 0, s_h_head = 0, s_h_fill = 0;
 uint32_t s_last_ms = 0;
+uint32_t s_next_ms = 0;   // коли брати наступний кадр (проріджування до ≈50 Гц)
 
 float median(const float* v) {
   float a[W];
@@ -118,7 +119,10 @@ void begin() {
 void onSample(float rpm, float map_v, float ref_v, bool ok, uint8_t engine_state, uint32_t now_ms) {
   if (!ok) return;   // збій читання — пропускаємо кадр; вікно скидається, лише якщо збої тривали довше MAP16_GAP_MS
   if (s_raw_fill && now_ms - s_last_ms > MAP16_GAP_MS) restartWindow();
-  else if (s_raw_fill && now_ms - s_last_ms < MAP16_FRAME_MS) return;   // 200 Гц: беремо ≈ кожен 4-й кадр
+  // Проріджування за розкладом: один кадр на MAP16_FRAME_MS (на 200 Гц — кожен 4-й); пачки записів після
+  // затримки циклу не губляться, бо розклад «наздоганяє».
+  if (s_raw_fill && static_cast<int32_t>(now_ms - s_next_ms) < 0) return;
+  s_next_ms = (s_raw_fill && now_ms - s_next_ms < MAP16_GAP_MS) ? s_next_ms + MAP16_FRAME_MS : now_ms + MAP16_FRAME_MS;
   s_last_ms = now_ms;
   if (rpm < MAP16_MIN_RPM) { restartWindow(); return; }
 
