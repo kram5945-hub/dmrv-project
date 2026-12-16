@@ -57,7 +57,7 @@ void forEachProblem(F item) {
     snprintf(buf, sizeof(buf), "У поточному файлі %lu запізнень циклу (найдовше вимірювання %lu мкс).",
              static_cast<unsigned long>(capture::currentFileOverruns()),
              static_cast<unsigned long>(capture::currentFileMaxCycleUs()));
-    item("bad", buf);
+    item("warn", buf);   // жовтим, світлодіод не блимає (прохання власника 16.12.2026): поодинокі запізнення — не збій
   }
   if (capture::active() && capture::currentFileAdsErrors()) {
     snprintf(buf, sizeof(buf), "У поточному файлі %lu помилок читання ADS1115.",
