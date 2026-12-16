@@ -14,6 +14,7 @@
 #include "map16.h"
 #include "screen_awake_js.h"
 #include "fw_version.h"
+#include "net_diag.h"
 
 #include <WiFi.h>
 #include <WebServer.h>
@@ -53,6 +54,13 @@ void forEachProblem(F item) {
     snprintf(buf, sizeof(buf), "Відкинуто %lu записів: черга запису переповнилась (пам'ять не встигає).",
              static_cast<unsigned long>(capture::droppedTotal()));
     item("bad", buf);
+  }
+  if (netdiag::nearLimit()) {
+    const netdiag::Info c = netdiag::current();
+    snprintf(buf, sizeof(buf), "Майже вичерпано мережеві з'єднання: TCP %u з %u (закриваються %u), сокети %u з %u — "
+             "веб і NAS можуть перестати відповідати. Подробиці — Налаштування → Стан.",
+             c.tcp_active, netdiag::tcpMax(), c.tcp_closing, c.sockets, netdiag::socketsMax());
+    item("warn", buf);
   }
   if (capture::active() && capture::currentFileOverruns()) {
     snprintf(buf, sizeof(buf), "У поточному файлі %lu запізнень циклу (найдовше вимірювання %lu мкс).",
@@ -622,6 +630,28 @@ void handleSettings() {
     else
       out.printf("<div class=row><span>Час</span><span class=muted>%s</span></div>",
                  n.ntp_on ? "ще не синхронізовано" : "вимкнено");
+    // Лічильники (17.12.2026): що закінчується, коли веб перестає відповідати при живому пінгу.
+    {
+      const netdiag::Info c = netdiag::current(), pk = netdiag::peak();
+      const uint32_t up = millis() / 60000UL;
+      out.printf("<div class=row><span>Без перезапуску</span><span>%lu год %lu хв</span></div>"
+                 "<div class=row><span>Причина перезапуску</span><span>%s</span></div>",
+                 static_cast<unsigned long>(up / 60), static_cast<unsigned long>(up % 60), netdiag::resetReason());
+      if (home_net::connected()) {
+        const int rssi = WiFi.RSSI();
+        out.printf("<div class=row><span>Сигнал Wi-Fi</span><span%s>%d dBm · %s</span></div>",
+                   rssi < -75 ? " class=bad" : "", rssi, rssi >= -60 ? "добрий" : rssi >= -70 ? "середній" : "слабкий");
+      }
+      const bool tcp_near = c.tcp_active + NETDIAG_WARN_LEFT >= netdiag::tcpMax();
+      const bool so_near = c.sockets + NETDIAG_WARN_LEFT >= netdiag::socketsMax();
+      out.printf("<div class=row><span>З'єднання TCP</span><span%s>зараз %u з %u (закриваються %u) · найбільше %u</span></div>"
+                 "<div class=row><span>Сокети</span><span%s>зараз %u з %u · найбільше %u</span></div>"
+                 "<div class=row><span>Пам'ять</span><span>вільно %lu КБ · мінімум %lu КБ · шматок %lu КБ</span></div>",
+                 tcp_near ? " class=bad" : "", c.tcp_active, netdiag::tcpMax(), c.tcp_closing, pk.tcp_active,
+                 so_near ? " class=bad" : "", c.sockets, netdiag::socketsMax(), pk.sockets,
+                 static_cast<unsigned long>(c.heap / 1024), static_cast<unsigned long>(c.heap_min / 1024),
+                 static_cast<unsigned long>(c.heap_big / 1024));
+    }
     out.printf("<div class=row><span>NAS</span><span>%s</span></div>", n.upload_on ? ns.state : "вимкнено");
     if (ns.sent_count) {
       char when[24] = "";

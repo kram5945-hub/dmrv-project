@@ -186,6 +186,10 @@ constexpr uint16_t MAX_PERIOD_MS     = 1000;
 constexpr uint32_t SERIAL_BAUD      = 921600;
 constexpr uint16_t LIVE_INTERVAL_MS = 200;
 constexpr uint16_t PC_INTERVAL_MS   = 100;
+
+// Лічильники мережі й пам'яті (net_diag.h) — на сторінці налаштувань.
+constexpr uint32_t NETDIAG_PERIOD_MS = 2000;   // як часто перераховувати
+constexpr uint8_t  NETDIAG_WARN_LEFT = 3;      // попередження, коли вільних з'єднань/сокетів ≤ 3 (ПРОПОЗИЦІЯ)
 // "pc fast on": КОЖЕН запис циклу (200 за секунду) рядком @S — для програми на ПК кабелем (рішення власника
 // 16.12.2026: при підключенні ПК дані якнайшвидше). Рядок ~50 байт → ~10 КБ/с із ~90 КБ/с, що дає 921600.
 constexpr size_t   SERIAL_TX_BUFFER = 4096;   // буфер передачі Serial: запис рядка не чекає на UART

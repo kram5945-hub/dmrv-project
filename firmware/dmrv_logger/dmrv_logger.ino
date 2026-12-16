@@ -31,6 +31,7 @@
 #include "map16.h"
 #include "fw_version.h"
 #include "pc_link.h"
+#include "net_diag.h"
 
 namespace {
 
@@ -358,6 +359,7 @@ void svcTask(void*) {
     if (millis() - led_check_ms >= STATUS_LED_CHECK_MS) { led_check_ms = millis(); led_err = web::hasProblems(); }
     status_led::update(web::running(), led_err, g19::bypassActive());
     map16::service(millis(), !g19::bypassActive());   // у байпасі у flash не пишемо
+    netdiag::tick(millis());
 
     if (g_live && millis() - g_last_live >= LIVE_INTERVAL_MS) {
       g_last_live = millis();
