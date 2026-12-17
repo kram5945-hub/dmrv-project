@@ -360,7 +360,9 @@ void svcTask(void*) {
     static uint32_t led_check_ms = 0;
     static bool led_err = false;
     if (millis() - led_check_ms >= STATUS_LED_CHECK_MS) { led_check_ms = millis(); led_err = web::hasProblems(); }
-    status_led::update(web::running(), led_err, g19::bypassActive());
+    // Синій світлодіод — стан ТОЧКИ ДОСТУПУ DigiMAP (баг 17.12.2026: після #73 BOOT вимикає лише точку
+    // доступу, плата лишається в домашній мережі, а світлодіод слідкував за Wi-Fi загалом і далі горів).
+    status_led::update(web::running() && web::apOn(), led_err, g19::bypassActive());
     map16::service(millis(), !g19::bypassActive());   // у байпасі у flash не пишемо
     netdiag::tick(millis());
     boot_info::tick(millis());
