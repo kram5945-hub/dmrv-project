@@ -77,6 +77,7 @@ struct FastItem {
 QueueHandle_t s_q = nullptr;
 volatile bool s_fast = false;
 uint32_t s_seq = 0;   // лише з циклу (ядро 1)
+TaskHandle_t s_task = nullptr;
 
 void fastTask(void*) {
   FastItem it;
@@ -100,7 +101,10 @@ void fastTask(void*) {
 void begin() {
   if (s_q) return;
   s_q = xQueueCreate(PC_FAST_QUEUE, sizeof(FastItem));
-  if (s_q) xTaskCreatePinnedToCore(fastTask, "pcfast", 3072, nullptr, 2, nullptr, 0);   // ядро 0
+  if (s_q && xTaskCreatePinnedToCore(fastTask, "pcfast", 3072, nullptr, 2, &s_task, 0) != pdPASS) {   // ядро 0
+    vQueueDelete(s_q);
+    s_q = nullptr;
+  }
 }
 
 void tap(const Sample& s) {
@@ -118,6 +122,19 @@ void setFast(bool on) {
 }
 
 bool fast() { return s_fast; }
+
+bool allocated() { return s_q != nullptr; }
+
+void release() {
+  s_fast = false;
+  if (!s_q) return;
+  vTaskDelay(pdMS_TO_TICKS(20));   // цикл (ядро 1) міг саме класти запис: даємо йому завершитися (~мкс)
+  if (s_task) vTaskDelete(s_task);   // задача чекає на черзі — видаляємо до черги
+  s_task = nullptr;
+  QueueHandle_t q = s_q;
+  s_q = nullptr;
+  vQueueDelete(q);
+}
 
 void printFastHeader(Print& out) {
   const CaptureFixedMeta m = currentFixedMeta();

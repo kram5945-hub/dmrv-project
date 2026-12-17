@@ -201,6 +201,8 @@ void handleCommand(char* line) {
     g_live = arg ? strcmp(arg, "off") != 0 : !g_live;
     if (g_live) pc::setFast(false);
     Serial.printf("# live %s\n", g_live ? "on" : "off");
+  } else if (!strcmp(cmd, "pc") && !settings::pcUsbOn()) {
+    Serial.println("# pc link is off: turn on 'PC program - cable' on the board settings page");
   } else if (!strcmp(cmd, "pc")) {
     // Програма на ПК (tools/pc/). Лише читання.
     if (arg && !strcmp(arg, "info")) {
@@ -360,6 +362,11 @@ void svcTask(void*) {
     status_led::update(web::running(), led_err, g19::bypassActive());
     map16::service(millis(), !g19::bypassActive());   // у байпасі у flash не пишемо
     netdiag::tick(millis());
+    if (!settings::pcUsbOn() && (g_pc || pc::fast() || pc::allocated())) {   // перемикач кабелю вимкнули
+      g_pc = false;
+      pc::release();
+      Serial.println("# pc link off (web settings)");
+    }
 
     if (g_live && millis() - g_last_live >= LIVE_INTERVAL_MS) {
       g_last_live = millis();

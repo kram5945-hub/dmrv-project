@@ -15,6 +15,7 @@
 #include "screen_awake_js.h"
 #include "fw_version.h"
 #include "net_diag.h"
+#include "pc_link.h"
 
 #include <WiFi.h>
 #include <WebServer.h>
@@ -607,6 +608,26 @@ void handleSettings() {
     out.printf("<div class=card style='margin-bottom:10px'><span class='pill bad'>Не збережено: %s</span></div>",
                server.arg("err") == "2" ? "стартове значення G19 поза межами" : "перевірте IP-адресу, шлюз і маску");
 
+  // --- Програма на ПК: перемикачі (рішення власника 17.12.2026) ---
+  {
+    const bool usb = n.pc_usb, wifi = n.pc_wifi;
+    out.print("<h2 id=pc>Програма на ПК</h2><div class=card>");
+    out.printf("<div class=row style='border:0;padding:0 0 8px'><span>Кабель (USB)</span><span class='pill %s'>%s</span></div>"
+               "<form method=post action=/pclink style='margin:0 0 12px'><input type=hidden name=usb value=%d>"
+               "<input class='btn %s full' type=submit value='%s'></form>",
+               usb ? "ok" : "warn", usb ? "увімкнено" : "вимкнено", usb ? 0 : 1, usb ? "sec" : "",
+               usb ? "Вимкнути зв'язок по кабелю" : "Увімкнути зв'язок по кабелю");
+    out.printf("<div class=row style='border:0;padding:0 0 8px'><span>Wi-Fi</span><span class='pill %s'>%s</span></div>"
+               "<form method=post action=/pclink style='margin:0'><input type=hidden name=wifi value=%d>"
+               "<input class='btn %s full' type=submit value='%s'></form>",
+               wifi ? "ok" : "warn", wifi ? "увімкнено" : "вимкнено", wifi ? 0 : 1, wifi ? "sec" : "",
+               wifi ? "Вимкнути зв'язок по Wi-Fi" : "Увімкнути зв'язок по Wi-Fi");
+    out.print("<p class=muted style='margin:8px 0 0'>Запам'ятовується. Вимкнено — плата програмі не відповідає, "
+              "пам'яті й часу на це не витрачає. По Wi-Fi програма опитує плату ~10 разів за секунду: "
+              "веб і NAS тоді повільніші — вмикайте лише на час роботи з програмою. "
+              "Якщо веб чи NAS почали збоїти — вимкніть обидва й подивіться, чи минуло.</p></div>");
+  }
+
   // --- Стан мережі й NAS ---
   {
     const nas::Status ns = nas::status();
@@ -998,8 +1019,8 @@ void handleSettingsExport() {
   printJsonStr(out, n.ftp_dir);
   out.printf(", \"upload\": %s},\n", b(n.upload_on));
   out.printf("  \"lambda_connected\": %s,\n  \"g19_start_mv\": %u,\n  \"bypass\": %s,\n"
-             "  \"logging\": %s,\n  \"access_point\": %s,\n",
-             b(n.lambda_on), n.g19_start_mv, b(n.bypass_on), b(n.log_on), b(n.ap_on));
+             "  \"logging\": %s,\n  \"access_point\": %s,\n  \"pc_link\": {\"usb\": %s, \"wifi\": %s},\n",
+             b(n.lambda_on), n.g19_start_mv, b(n.bypass_on), b(n.log_on), b(n.ap_on), b(n.pc_usb), b(n.pc_wifi));
   // Довідково — сталі прошивки, від яких залежать значення (змінюються лише новою прошивкою).
   out.printf("  \"firmware_constants\": {\"mcp4725_vref_mv\": %u, \"g19_load_comp\": %.3f, "
              "\"map_kpa_est\": [%.2f, %.2f], \"period_ms\": %u, \"lambda_poll_ms\": %u, \"nas_keep_files\": %u}\n}\n",
@@ -1012,6 +1033,49 @@ void handleSettingsExport() {
 void handleScreenAwakeJs() {
   server.sendHeader("Cache-Control", "max-age=604800");
   server.send_P(200, "application/javascript", SCREEN_AWAKE_JS, sizeof(SCREEN_AWAKE_JS) - 1);
+}
+
+// Програма на ПК по Wi-Fi — лише коли ввімкнено перемикач (рішення власника 17.12.2026); інакше коротка відмова.
+bool pcWifiAllowed() {
+  if (settings::pcWifiOn()) return true;
+  server.send(403, "text/plain", "PC link over Wi-Fi is off in board settings");
+  return false;
+}
+
+void handlePcLive() {
+  if (!pcWifiAllowed()) return;
+  char json[400];
+  pc::liveJson(json, sizeof(json));
+  server.sendHeader("Cache-Control", "no-store");
+  server.send(200, "application/json", json);
+}
+
+void handlePcInfo() {
+  if (!pcWifiAllowed()) return;
+  ChunkedPrint out(server);
+  server.sendHeader("Cache-Control", "no-store");
+  beginChunked("application/json");
+  pc::printInfo(out);
+  out.finish();
+}
+
+void handlePcProblems() {
+  if (!pcWifiAllowed()) return;
+  ChunkedPrint out(server);
+  server.sendHeader("Cache-Control", "no-store");
+  beginChunked("application/json");
+  web::printProblemsJson(out);
+  out.finish();
+}
+
+// Перемикачі «Програма на ПК»: usb=0/1 або wifi=0/1. Запам'ятовуються.
+void handlePcSwitch() {
+  settings::Net n = settings::get();
+  if (server.hasArg("usb")) n.pc_usb = server.arg("usb") == "1";
+  if (server.hasArg("wifi")) n.pc_wifi = server.arg("wifi") == "1";
+  settings::set(n);   // кабель вимкнено — svc звільнить чергу й задачу потоку (див. dmrv_logger.ino)
+  server.sendHeader("Location", "/settings#pc");
+  server.send(303);
 }
 
 void handleLogSwitch() {
@@ -1494,6 +1558,10 @@ void startAp() {
     server.on("/g19/eeprom", HTTP_POST, handleG19Eeprom);
     server.on("/bypass", HTTP_POST, handleBypass);
     server.on("/log", HTTP_POST, handleLogSwitch);
+    server.on("/pclink", HTTP_POST, handlePcSwitch);
+    server.on("/pc/live", HTTP_GET, handlePcLive);
+    server.on("/pc/info", HTTP_GET, handlePcInfo);
+    server.on("/pc/problems", HTTP_GET, handlePcProblems);
     server.on("/ns.js", HTTP_GET, handleScreenAwakeJs);
     server.on("/settings/export", HTTP_GET, handleSettingsExport);
     server.on("/map", HTTP_GET, handleMap);

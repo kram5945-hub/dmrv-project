@@ -9,6 +9,8 @@ namespace {
 
 Net g_net{};
 volatile bool g_lambda_on = false;
+volatile bool g_pc_usb = false;
+volatile bool g_pc_wifi = false;
 SemaphoreHandle_t g_mtx = nullptr;
 
 void lock() { if (g_mtx) xSemaphoreTake(g_mtx, portMAX_DELAY); }
@@ -56,6 +58,8 @@ void begin() {
     n.bypass_on = p.getBool("bypass_on", false);
     n.log_on = p.getBool("log_on", true);
     n.ap_on = p.getBool("ap_on", true);
+    n.pc_usb = p.getBool("pc_usb", false);
+    n.pc_wifi = p.getBool("pc_wifi", false);
     p.end();
   }
   if (n.g19_start_mv < G19_START_MIN_MV || n.g19_start_mv > G19_START_MAX_MV) n.g19_start_mv = G19_SAFE_MV;
@@ -63,6 +67,8 @@ void begin() {
   g_net = n;
   unlock();
   g_lambda_on = n.lambda_on;
+  g_pc_usb = n.pc_usb;
+  g_pc_wifi = n.pc_wifi;
 }
 
 Net get() {
@@ -96,15 +102,21 @@ void set(const Net& n) {
     p.putBool("bypass_on", n.bypass_on);
     p.putBool("log_on", n.log_on);
     p.putBool("ap_on", n.ap_on);
+    p.putBool("pc_usb", n.pc_usb);
+    p.putBool("pc_wifi", n.pc_wifi);
     p.end();
   }
   lock();
   g_net = n;
   unlock();
   g_lambda_on = n.lambda_on;
+  g_pc_usb = n.pc_usb;
+  g_pc_wifi = n.pc_wifi;
 }
 
 bool lambdaOn() { return g_lambda_on; }
+bool pcUsbOn() { return g_pc_usb; }
+bool pcWifiOn() { return g_pc_wifi; }
 
 bool staConfigured() {
   lock();
