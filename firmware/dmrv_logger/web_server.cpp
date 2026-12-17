@@ -622,7 +622,8 @@ void handleSettings() {
                "<input class='btn %s full' type=submit value='%s'></form>",
                wifi ? "ok" : "warn", wifi ? "увімкнено" : "вимкнено", wifi ? 0 : 1, wifi ? "sec" : "",
                wifi ? "Вимкнути зв'язок по Wi-Fi" : "Увімкнути зв'язок по Wi-Fi");
-    out.print("<p class=muted style='margin:8px 0 0'>Запам'ятовується. Вимкнено — плата програмі не відповідає, "
+    out.print("<p class=muted style='margin:8px 0 0'>Працює лише один канал: увімкнення одного вимикає інший. "
+              "Запам'ятовується. Вимкнено — плата програмі не відповідає, "
               "пам'яті й часу на це не витрачає. По Wi-Fi програма опитує плату ~10 разів за секунду: "
               "веб і NAS тоді повільніші — вмикайте лише на час роботи з програмою. "
               "Якщо веб чи NAS почали збоїти — вимкніть обидва й подивіться, чи минуло.</p></div>");
@@ -1071,8 +1072,15 @@ void handlePcProblems() {
 // Перемикачі «Програма на ПК»: usb=0/1 або wifi=0/1. Запам'ятовуються.
 void handlePcSwitch() {
   settings::Net n = settings::get();
-  if (server.hasArg("usb")) n.pc_usb = server.arg("usb") == "1";
-  if (server.hasArg("wifi")) n.pc_wifi = server.arg("wifi") == "1";
+  // Одночасно лише один канал (рішення власника 17.12.2026): увімкнення одного вимикає інший.
+  if (server.hasArg("usb")) {
+    n.pc_usb = server.arg("usb") == "1";
+    if (n.pc_usb) n.pc_wifi = false;
+  }
+  if (server.hasArg("wifi")) {
+    n.pc_wifi = server.arg("wifi") == "1";
+    if (n.pc_wifi) n.pc_usb = false;
+  }
   settings::set(n);   // кабель вимкнено — svc звільнить чергу й задачу потоку (див. dmrv_logger.ino)
   server.sendHeader("Location", "/settings#pc");
   server.send(303);

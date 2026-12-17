@@ -60,6 +60,7 @@ void begin() {
     n.ap_on = p.getBool("ap_on", true);
     n.pc_usb = p.getBool("pc_usb", false);
     n.pc_wifi = p.getBool("pc_wifi", false);
+    if (n.pc_usb && n.pc_wifi) n.pc_wifi = false;   // лише один канал; кабель — легший
     p.end();
   }
   if (n.g19_start_mv < G19_START_MIN_MV || n.g19_start_mv > G19_START_MAX_MV) n.g19_start_mv = G19_SAFE_MV;
@@ -78,7 +79,9 @@ Net get() {
   return n;
 }
 
-void set(const Net& n) {
+void set(const Net& in) {
+  Net n = in;
+  if (n.pc_usb && n.pc_wifi) n.pc_wifi = false;   // лише один канал програми на ПК (власник 17.12.2026)
   Preferences p;
   if (p.begin("dmrv", false)) {
     p.putString("sta_ssid", n.sta_ssid);
