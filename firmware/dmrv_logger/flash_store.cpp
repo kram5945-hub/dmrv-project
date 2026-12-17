@@ -7,6 +7,7 @@
 #include "esp_partition.h"
 #include <sys/time.h>
 #include "esp_timer.h"
+#include <dirent.h>
 
 namespace flash {
 namespace {
@@ -123,16 +124,31 @@ uint16_t indexOf(const char* name) {
   return static_cast<uint16_t>(idx);
 }
 
+// Обхід файлів логів у корені — через readdir (лише імена). Раніше File::openNextFile() відкривав КОЖЕН
+// файл (fopen → пошук у каталозі з початку): на картці з сотнями записів каталогу це O(n²) читань по SPI
+// без жодної паузи, ядро 0 зайняте секундами → сторожовий таймер (лог Serial 17.12.2026: writer у countClosed /
+// lastIndex, nas в oldestClosedIndex). Тепер O(n) і пауза в 1 тік кожні SCAN_YIELD_EVERY записів.
+constexpr uint16_t SCAN_YIELD_EVERY = 32;
+template <typename Fn>
+void forEachIndex(Fn fn) {
+  DIR* d = opendir(LOG_STORAGE_SD ? "/sd" : "/littlefs");
+  if (!d) return;
+  uint16_t k = 0;
+  for (dirent* e = readdir(d); e; e = readdir(d)) {
+    const uint16_t i = indexOf(e->d_name);
+    if (i) fn(i);
+    if (++k % SCAN_YIELD_EVERY == 0) vTaskDelay(1);
+  }
+  closedir(d);
+}
+
 // Найменший номер серед закритих файлів (кандидат на видалення при ротації).
 uint16_t oldestClosedIndex() {
   if (!s_ok) return 0;
   uint16_t best = 0;
-  File root = FSX().open("/");
-  if (!root) return 0;
-  for (File f = root.openNextFile(); f; f = root.openNextFile()) {
-    const uint16_t i = indexOf(f.name());
+  forEachIndex([&](uint16_t i) {
     if (i && i != s_open_index && i != s_busy_index && (best == 0 || i < best)) best = i;
-  }
+  });
   return best;
 }
 
@@ -192,12 +208,9 @@ bool mountSd() {
 uint16_t countClosed() {
   if (!s_ok) return 0;
   uint16_t n = 0;
-  File root = FSX().open("/");
-  if (!root) return 0;
-  for (File f = root.openNextFile(); f; f = root.openNextFile()) {
-    const uint16_t i = indexOf(f.name());
+  forEachIndex([&](uint16_t i) {
     if (i && i != s_open_index) n++;
-  }
+  });
   return n;
 }
 
@@ -289,40 +302,31 @@ uint16_t fileCount() { return countClosed(); }
 uint16_t closedIndices(uint16_t* out, uint16_t max) {
   if (!s_ok || !out || !max) return 0;
   uint16_t n = 0;   // out тримається відсортованим за спаданням; лишаються max найбільших
-  File root = FSX().open("/");
-  if (!root) return 0;
-  for (File f = root.openNextFile(); f; f = root.openNextFile()) {
-    const uint16_t idx = indexOf(f.name());
-    if (!idx || idx == s_open_index) continue;
-    if (n == max && idx <= out[n - 1]) continue;
+  forEachIndex([&](uint16_t idx) {
+    if (!idx || idx == s_open_index) return;
+    if (n == max && idx <= out[n - 1]) return;
     uint16_t pos = (n < max) ? n++ : static_cast<uint16_t>(max - 1);
     while (pos > 0 && out[pos - 1] < idx) { out[pos] = out[pos - 1]; pos--; }
     out[pos] = idx;
-  }
+  });
   return n;
 }
 
 uint16_t lastIndex() {
   if (!s_ok) return 0;
   uint16_t best = 0;
-  File root = FSX().open("/");
-  if (!root) return 0;
-  for (File f = root.openNextFile(); f; f = root.openNextFile()) {
-    const uint16_t i = indexOf(f.name());
+  forEachIndex([&](uint16_t i) {
     if (i > best) best = i;
-  }
+  });
   return best;
 }
 
 uint16_t lastClosedIndex() {
   if (!s_ok) return 0;
   uint16_t best = 0;
-  File root = FSX().open("/");
-  if (!root) return 0;
-  for (File f = root.openNextFile(); f; f = root.openNextFile()) {
-    const uint16_t i = indexOf(f.name());
+  forEachIndex([&](uint16_t i) {
     if (i && i != s_open_index && i > best) best = i;
-  }
+  });
   return best;
 }
 
