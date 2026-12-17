@@ -9,15 +9,19 @@
 // Канали ADS1115 читаються послідовно, тому моменти вимірювання MAP і ДМРВ різні:
 // t_us — початок перетворення MAP, t_us + ref_dt_us — початок перетворення ДМРВ.
 struct __attribute__((packed)) Sample {
-  uint32_t t_us;           // мкс від старту плати, початок перетворення MAP (обрізано до 32 біт)
+  uint32_t t_us;           // мкс від старту плати, молодші 32 біти (повний час — Reader::timeUs())
   uint32_t rpm_period_us;  // середній період імпульсів RPM, мкс; 0 = сигналу немає
   int16_t  map_adc;        // сире значення ADS1115, канал MAP
   int16_t  ref_adc;        // сире значення ADS1115, канал навчального ДМРВ
   uint16_t ref_dt_us;      // зсув початку перетворення ДМРВ відносно MAP, мкс (65535 = більше)
   uint8_t  flags;          // FLAG_* з config.h
   uint8_t  mode;           // мітка режиму, задана оператором
+  int16_t  lambda_adc;     // лямбда (A2, PGA ±2,048 В), лише в рядку, де було опитування; інакше LAMBDA_NONE
 };
-static_assert(sizeof(Sample) == 16, "Sample має бути 16 байт");
+static_assert(sizeof(Sample) == 18, "Sample має бути 18 байт");
+constexpr size_t  SAMPLE_SIZE_V3 = 16;        // запис форматів 3–4 (без лямбди)
+constexpr int16_t LAMBDA_NONE = INT16_MIN;    // у цьому рядку лямбду не вимірювали
+constexpr int16_t MAP_NONE = INT16_MIN;       // ДАД не вимірювали: запис зроблено в програмному байпасі
 
 // Поля, що не змінюються впродовж одного файлу логу — пишуться в заголовок один раз.
 struct CaptureFixedMeta {
@@ -26,6 +30,20 @@ struct CaptureFixedMeta {
   float    ref_divider_ratio = 1.0f;
   float    ads_fsr_v = 0.0f;
   float    rpm_pulses_per_rev = 0.0f;
+  // Лямбда: 0 — у файлі не записувалась (вимкнено в налаштуваннях або старий формат).
+  float    lambda_fsr_v = 0.0f;
+  uint16_t lambda_poll_ms = 0;
+  float    lambda_rich_v = 0.0f;
+  // CRC-32 робочої карти на момент відкриття файлу (map16::workCrc); 0 — порожня або старий файл.
+  uint32_t work_crc = 0;
+  bool     work_crc_known = false;   // false — файл старішої прошивки, поля в ньому немає
+  // Запуск плати, під час якого писався файл (boot_info.h; 17.12.2026): причина перезапуску перед ним.
+  bool     boot_known = false;       // false — файл старішої прошивки
+  uint8_t  boot_reason = 0;          // esp_reset_reason_t
+  bool     boot_prev_known = false;  // false — перед цим зникало живлення (або перший запуск)
+  uint32_t boot_count = 0;           // номер запуску від увімкнення живлення
+  uint32_t boot_prev_s = 0;          // скільки працювала до перезапуску, с
+  char     boot_wdt[32] = "";        // задачі на ядрах при спрацюванні сторожового таймера
 };
 
 // Підсумкові лічильники файлу. Достовірні (stats_known=true), лише якщо файл

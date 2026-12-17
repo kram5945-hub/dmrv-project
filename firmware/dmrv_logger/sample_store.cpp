@@ -1,5 +1,8 @@
 #include "sample_store.h"
 #include "sampler.h"
+#include "settings.h"
+#include "map16.h"
+#include "boot_info.h"
 
 CaptureFixedMeta currentFixedMeta() {
   CaptureFixedMeta m{};
@@ -8,6 +11,19 @@ CaptureFixedMeta currentFixedMeta() {
   m.ref_divider_ratio = REF_DIVIDER_RATIO;
   m.ads_fsr_v = ADS_FSR_V;
   m.rpm_pulses_per_rev = RPM_PULSES_PER_REV;
+  if (settings::lambdaOn()) {
+    m.lambda_fsr_v = ADS_FSR_LAMBDA_V;
+    m.lambda_poll_ms = LAMBDA_POLL_MS;
+    m.lambda_rich_v = LAMBDA_RICH_V;
+  }
+  m.work_crc = map16::workCrc();
+  m.work_crc_known = true;
+  m.boot_known = true;
+  m.boot_reason = boot_info::reason();
+  m.boot_prev_known = boot_info::prevKnown();
+  m.boot_count = boot_info::bootCount();
+  m.boot_prev_s = boot_info::prevUptimeS();
+  strlcpy(m.boot_wdt, boot_info::wdtTasks(), sizeof(m.boot_wdt));
   return m;
 }
 

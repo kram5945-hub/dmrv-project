@@ -1,6 +1,7 @@
 #include "capture_control.h"
 #include "config.h"
 #include "flash_store.h"
+#include "pc_link.h"
 
 // Дві задачі:
 //  - задача збору (sampler, ядро 1) викликає onSample(): лише кладе запис у чергу,
@@ -31,6 +32,11 @@ uint32_t g_overruns = 0;
 uint32_t g_ads_errors = 0;
 volatile uint32_t g_max_cycle_us = 0;
 uint32_t g_last_flush_ms = 0;
+
+// Лог запуску (п. 10): перший файл після старту плати.
+volatile bool g_startup = false;        // поточний файл — лог запуску (без проріджування)
+uint32_t g_startup_open_ms = 0;
+uint32_t g_startup_run_ms = 0;          // з якого моменту двигун працює безперервно (0 — не працює)
 
 // Лише для задачі збору.
 bool g_drop_pending = false;
@@ -109,9 +115,40 @@ void writerTask(void*) {
     Lock l;
     if (got && g_active) appendLocked(it);
     if (got) drainLocked();
+    const uint32_t now = millis();
+    // Лог запуску: стежимо, чи двигун працює (за останнім записом), і закриваємо файл, коли
+    // двигун пропрацював STARTUP_LOG_RUN_MS поспіль або не запустився за STARTUP_LOG_WAIT_MS.
+    if (g_startup && g_active) {
+      const bool running = got && !(it.s.flags & FLAG_RPM_NO_SIGNAL);
+      if (got) {
+        if (running && !g_startup_run_ms) g_startup_run_ms = now ? now : 1;
+        if (!running) g_startup_run_ms = 0;
+      }
+      const bool done = (g_startup_run_ms && now - g_startup_run_ms >= STARTUP_LOG_RUN_MS) ||
+                        (!g_startup_run_ms && now - g_startup_open_ms >= STARTUP_LOG_WAIT_MS);
+      if (done) {
+        g_startup = false;
+        closeFileLocked();
+        openNewFileLocked();   // далі — звичайні файли
+        continue;              // now — з часу до відкриття: інакше «5 хв минуло» і одразу ще один (порожній) файл
+      }
+    }
+    // Картка microSD зникла посеред файлу — запис зупинено (файл закрито в flash_store).
+    if (g_active && !flash::mounted()) {
+      batch::clear();
+      g_file_index = 0;
+      g_active = false;
+      g_startup = false;
+    }
+    // Картки немає — раз на SD_RETRY_MS шукаємо знову (і на паузі, щоб веб показував картку);
+    // з'явилась — новий файл, якщо запис не на паузі.
+    const bool remounted = !flash::mounted() && flash::retryMount(now);
+    if (remounted && !g_active && g_allowed && !g_user_paused) {
+      openNewFileLocked();
+      continue;   // те саме: не перевіряти ротацію зі старим now
+    }
     if (!g_active) continue;
 
-    const uint32_t now = millis();
     if (now - g_last_flush_ms >= FORCE_FLUSH_INTERVAL_MS) flushBatchLocked();
     if (now - g_file_open_ms >= CAPTURE_FILE_DURATION_MS) {
       closeFileLocked();
@@ -122,7 +159,7 @@ void writerTask(void*) {
 
 }  // namespace
 
-bool begin(bool ads_ok) {
+bool begin(bool ads_ok, bool open_file) {
   if (!g_lock) g_lock = xSemaphoreCreateMutex();
   g_allowed = ads_ok;
   if (!g_allowed) return false;
@@ -133,16 +170,27 @@ bool begin(bool ads_ok) {
   }
   if (!g_writer) xTaskCreatePinnedToCore(writerTask, "writer", 8192, nullptr, 3, &g_writer, 0);  // ядро 0: ядро 1 — збір
   Lock l;
+  if (!open_file) {
+    g_user_paused = true;
+    return false;
+  }
   openNewFileLocked();
+  if (STARTUP_LOG_ENABLED && g_active) {   // перший файл після подачі живлення — лог запуску
+    flash::setStartupMark(g_file_index);
+    g_startup = true;
+    g_startup_open_ms = millis();
+    g_startup_run_ms = 0;
+  }
   return g_active;
 }
 
 void onSample(const Sample& sample, uint32_t measure_us) {
+  pc::tap(sample);   // швидкий потік на ПК кабелем (якщо ввімкнено) — незалежно від логування
   if (!g_active || !g_queue) return;
 
-  // Двигун не працює (немає імпульсів RPM) — пишемо рідше.
+  // Двигун не працює (немає імпульсів RPM) — пишемо рідше. У лозі запуску — кожен запис.
   const uint32_t now = millis();
-  if (sample.flags & FLAG_RPM_NO_SIGNAL) {
+  if ((sample.flags & FLAG_RPM_NO_SIGNAL) && !g_startup) {
     if (now - g_last_idle_ms < IDLE_LOG_INTERVAL_MS) return;
     g_last_idle_ms = now;
   } else {
@@ -165,20 +213,20 @@ bool active() { return g_active; }
 bool start(Print* out) {
   if (!g_lock) return false;
   if (!g_allowed) {
-    if (out) out->println("# запис заблоковано: ADS1115 не ініціалізувався при старті");
+    if (out) out->println("# logging blocked: ADS1115 did not initialise at boot");
     return false;
   }
   Lock l;
   if (g_active) {
-    if (out) out->println("# логування вже йде");
+    if (out) out->println("# logging already running");
     return false;
   }
   xQueueReset(g_queue);   // прибрати записи, що могли потрапити в чергу під час паузи
   g_user_paused = false;
   openNewFileLocked();
   if (out) {
-    if (g_active) out->printf("# логування продовжено, файл %u\n", g_file_index);
-    else out->println("# не вдалося відкрити файл (flash?)");
+    if (g_active) out->printf("# logging resumed, file %u\n", g_file_index);
+    else out->println("# failed to open a file (storage?)");
   }
   return g_active;
 }
@@ -187,15 +235,16 @@ void stop(Print* out) {
   if (!g_lock) return;
   Lock l;
   g_user_paused = true;
+  g_startup = false;   // пауза завершує лог запуску
   if (!g_active) {
-    if (out) out->println("# логування вже на паузі");
+    if (out) out->println("# logging already paused");
     return;
   }
   drainLocked();   // дописати все, що вже в черзі, у поточний файл
   const uint16_t idx = g_file_index;
   const uint32_t n = g_file_records;
   closeFileLocked();
-  if (out) out->printf("# пауза: файл %u закрито, %lu записів\n", idx, static_cast<unsigned long>(n));
+  if (out) out->printf("# paused: file %u closed, %lu rows\n", idx, static_cast<unsigned long>(n));
 }
 
 uint16_t currentFileIndex() { return g_file_index; }

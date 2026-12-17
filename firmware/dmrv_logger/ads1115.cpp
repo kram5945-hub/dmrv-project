@@ -41,10 +41,33 @@ bool Ads1115::readReg(uint8_t reg, uint16_t& value) {
 }
 
 bool Ads1115::readSingle(uint8_t channel, int16_t& raw) {
+  return readSingle(channel, raw, ADS_PGA_BITS);
+}
+
+bool Ads1115::startSingle(uint8_t channel, uint16_t pga_bits) {
   if (channel > 3) return false;
   const uint16_t mux = static_cast<uint16_t>(0x4 + channel) << 12;   // AINx vs GND
-  const uint16_t cfg = CFG_OS_START | mux | ADS_PGA_BITS | CFG_MODE_SINGLE | ADS_DR_BITS | CFG_COMP_OFF;
-  if (!writeReg(REG_CONFIG, cfg)) return false;
+  const uint16_t cfg = CFG_OS_START | mux | (pga_bits & 0x0E00) | CFG_MODE_SINGLE | ADS_DR_BITS | CFG_COMP_OFF;
+  return writeReg(REG_CONFIG, cfg);
+}
+
+bool Ads1115::readStarted(int16_t& raw) {
+  const int64_t t0 = esp_timer_get_time();
+  uint16_t status = 0;
+  for (;;) {
+    if (!readReg(REG_CONFIG, status)) return false;
+    if (status & CFG_OS_START) break;                          // перетворення завершене
+    if (esp_timer_get_time() - t0 > ADS_CONV_TIMEOUT_US) return false;
+    delayMicroseconds(50);
+  }
+  uint16_t value;
+  if (!readReg(REG_CONVERSION, value)) return false;
+  raw = static_cast<int16_t>(value);
+  return true;
+}
+
+bool Ads1115::readSingle(uint8_t channel, int16_t& raw, uint16_t pga_bits) {
+  if (!startSingle(channel, pga_bits)) return false;
 
   const int64_t t0 = esp_timer_get_time();
   delayMicroseconds(ADS_FIRST_POLL_US);
@@ -56,6 +79,29 @@ bool Ads1115::readSingle(uint8_t channel, int16_t& raw) {
     delayMicroseconds(50);
   }
 
+  uint16_t value;
+  if (!readReg(REG_CONVERSION, value)) return false;
+  raw = static_cast<int16_t>(value);
+  return true;
+}
+
+bool Ads1115::startContinuous(uint8_t channel) {
+  if (channel > 3) return false;
+  const uint16_t mux = static_cast<uint16_t>(0x4 + channel) << 12;   // AINx vs GND
+  // Біт MODE = 0 — безперервний режим (CFG_MODE_SINGLE не ставимо).
+  return writeReg(REG_CONFIG, mux | ADS_PGA_BITS | ADS_DR_BITS | CFG_COMP_OFF);
+}
+
+bool Ads1115::continuousOk(uint8_t channel) {
+  if (channel > 3) return false;
+  uint16_t v = 0;
+  if (!readReg(REG_CONFIG, v)) return false;
+  const uint16_t mux = static_cast<uint16_t>(0x4 + channel) << 12;
+  const uint16_t want = mux | ADS_PGA_BITS | ADS_DR_BITS | CFG_COMP_OFF;
+  return (v & 0x7FFF) == (want & 0x7FFF);   // біт 15 (OS) при читанні — стан перетворення, не порівнюємо
+}
+
+bool Ads1115::readLast(int16_t& raw) {
   uint16_t value;
   if (!readReg(REG_CONVERSION, value)) return false;
   raw = static_cast<int16_t>(value);
