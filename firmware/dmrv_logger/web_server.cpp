@@ -1229,7 +1229,7 @@ void handleMapJson() {
 }
 
 void handleMapCsv() {
-  static map16::Cell cells[MAP16_N][MAP16_N];
+  map16::CellGrid& cells = map16::scratch();
   int8_t cr, cc, cm;
   server.sendHeader("Content-Disposition", "attachment; filename=dmrv_map16.csv");
   ChunkedPrint out(server);
@@ -1262,7 +1262,7 @@ void handleMapReset() {
 // Робоча карта — таблиця 16×16 для правок: перший рядок — оберти, перший стовпець — тиск (кПа, орієнтовно),
 // значення — вольти на вході ЕБУ (3 знаки), порожньо — не задано. Лише ASCII.
 void handleMapWorkCsv() {
-  static uint16_t w[MAP16_N][MAP16_N];
+  map16::MvGrid& w = map16::scratchMv();   // svc
   map16::workSnapshot(w);
   server.sendHeader("Content-Disposition", "attachment; filename=dmrv_map_work.csv");
   ChunkedPrint out(server);
@@ -1284,7 +1284,7 @@ void handleMapWorkCsv() {
 // Імпорт робочої карти: тіло — рядки «рядок,стовпець,мВ» (браузер перетворює таблицю 16×16 сам).
 // Замінює всю робочу карту; комірок, яких немає в тілі, — не задано.
 void handleMapWorkImport() {
-  static uint16_t w[MAP16_N][MAP16_N];
+  map16::MvGrid& w = map16::scratchMv();   // svc
   for (uint8_t r = 0; r < MAP16_N; r++)
     for (uint8_t c = 0; c < MAP16_N; c++) w[r][c] = map16::WORK_EMPTY;
   const String body = server.arg("plain");
@@ -1659,11 +1659,11 @@ void printProblemsJson(Print& out) {
 }
 
 void printMapJson(Print& out, uint8_t m) {
-  static map16::Cell cells[MAP16_N][MAP16_N];   // svc — єдина задача вебу; не на стеку
+  map16::CellGrid& cells = map16::scratch();   // svc — єдина задача вебу; спільний буфер, не на стеку
   int8_t cr = -1, cc = -1, cm = -1;
   map16::snapshot(m == 2 ? map16::WARM_MAP : m, cells, cr, cc, cm);   // для робочої — лише поточна комірка
   if (m == 2) {   // робоча карта: [мВ, 1, мВ, мВ] або нулі для незаданої комірки
-    static uint16_t w[MAP16_N][MAP16_N];
+    map16::MvGrid& w = map16::scratchMv();   // svc
     map16::workSnapshot(w);
     for (uint8_t r = 0; r < MAP16_N; r++)
       for (uint8_t c = 0; c < MAP16_N; c++) {

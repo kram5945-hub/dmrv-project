@@ -31,6 +31,14 @@ void service(uint32_t now_ms, bool allow_save);
 // cur_map — у яку карту зараз пишеться (-1 — у жодну: двигун стоїть або стан невідомий).
 void snapshot(uint8_t m, Cell out[MAP16_N][MAP16_N], int8_t& cur_r, int8_t& cur_c, int8_t& cur_map);
 
+// Спільний робочий буфер 16×16 (2 КБ) для копій карти — ЛИШЕ із задачі сервісів (svc: веб, команди Serial).
+// Раніше в кожного місця був свій статичний буфер (три по 2 КБ); оптимізація RAM 17.12.2026.
+using CellGrid = Cell[MAP16_N][MAP16_N];
+CellGrid& scratch();
+// Те саме для мВ робочої карти (512 Б), лише svc.
+using MvGrid = uint16_t[MAP16_N][MAP16_N];
+MvGrid& scratchMv();
+
 void reset(uint8_t m);   // очистити карту m й одразу зберегти (лише дія власника)
 
 uint16_t vankoMv(uint8_t r, uint8_t c);   // базова карта VanKo, мВ на виході

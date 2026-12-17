@@ -272,8 +272,18 @@ bool workSet(const uint16_t in[MAP16_N][MAP16_N]) {
   return saveWork();
 }
 
+CellGrid& scratch() {
+  static CellGrid g;
+  return g;
+}
+
+MvGrid& scratchMv() {
+  static MvGrid g;
+  return g;
+}
+
 bool workSeedFromWarm(uint16_t min_frames) {
-  static Cell warm[MAP16_N][MAP16_N];
+  CellGrid& warm = scratch();   // svc
   int8_t r0, c0, m0;
   snapshot(WARM_MAP, warm, r0, c0, m0);
   for (uint8_t r = 0; r < MAP16_N; r++)
