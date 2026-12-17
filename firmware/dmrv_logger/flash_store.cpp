@@ -67,6 +67,16 @@ struct __attribute__((packed)) FileHeaderV5Ext2 {
   uint32_t work_crc;   // CRC-32 робочої карти на момент відкриття файлу; 0 — порожня
 };
 
+// Ще одне розширення формату 5 (17.12.2026) — після FileHeaderV5Ext2: запуск плати (boot_info.h).
+struct __attribute__((packed)) FileHeaderV5Ext3 {
+  uint8_t reason;          // esp_reset_reason_t
+  uint8_t prev_known;      // 1 — відомо, скільки працювала до перезапуску
+  uint16_t reserved;
+  uint32_t boot_count;
+  uint32_t prev_uptime_s;
+  char wdt_tasks[32];      // "core0=… core1=…" після сторожового таймера задач, інакше порожньо
+};
+
 struct __attribute__((packed)) FileFooter {
   uint32_t magic;
   uint32_t record_count;
@@ -576,7 +586,8 @@ uint16_t openNewCapture(const CaptureFixedMeta& meta) {
   FileHeader h{};
   h.magic = HEADER_MAGIC;
   h.version = FORMAT_VERSION;
-  h.header_size = sizeof(FileHeader) + sizeof(FileHeaderV4Ext) + sizeof(FileHeaderV5Ext) + sizeof(FileHeaderV5Ext2);
+  h.header_size = sizeof(FileHeader) + sizeof(FileHeaderV4Ext) + sizeof(FileHeaderV5Ext) + sizeof(FileHeaderV5Ext2) +
+                  sizeof(FileHeaderV5Ext3);
   h.sample_size = sizeof(Sample);
   h.period_ms = meta.period_ms;
   h.map_divider_ratio = meta.map_divider_ratio;
@@ -592,10 +603,17 @@ uint16_t openNewCapture(const CaptureFixedMeta& meta) {
   ext5.lambda_rich_v = meta.lambda_rich_v;
   FileHeaderV5Ext2 ext52{};
   ext52.work_crc = meta.work_crc;
+  FileHeaderV5Ext3 ext53{};
+  ext53.reason = meta.boot_reason;
+  ext53.prev_known = meta.boot_prev_known ? 1 : 0;
+  ext53.boot_count = meta.boot_count;
+  ext53.prev_uptime_s = meta.boot_prev_s;
+  strlcpy(ext53.wdt_tasks, meta.boot_wdt, sizeof(ext53.wdt_tasks));
   if (s_open_file.write(reinterpret_cast<const uint8_t*>(&h), sizeof(h)) != sizeof(h) ||
       s_open_file.write(reinterpret_cast<const uint8_t*>(&ext), sizeof(ext)) != sizeof(ext) ||
       s_open_file.write(reinterpret_cast<const uint8_t*>(&ext5), sizeof(ext5)) != sizeof(ext5) ||
-      s_open_file.write(reinterpret_cast<const uint8_t*>(&ext52), sizeof(ext52)) != sizeof(ext52)) {
+      s_open_file.write(reinterpret_cast<const uint8_t*>(&ext52), sizeof(ext52)) != sizeof(ext52) ||
+      s_open_file.write(reinterpret_cast<const uint8_t*>(&ext53), sizeof(ext53)) != sizeof(ext53)) {
     s_open_file.close();
     FSX().remove(path);
     if (LOG_STORAGE_SD) sdLost();
@@ -679,7 +697,8 @@ bool Reader::open(uint16_t index) {
   FileHeaderV4Ext ext{};
   FileHeaderV5Ext ext5{};
   FileHeaderV5Ext2 ext52{};
-  bool has_crc = false;
+  FileHeaderV5Ext3 ext53{};
+  bool has_crc = false, has_boot = false;
   bool hdr_ok = f->read(reinterpret_cast<uint8_t*>(&h), sizeof(h)) == sizeof(h) && h.magic == HEADER_MAGIC;
   if (hdr_ok && h.version == FORMAT_VERSION) {
     hdr_ok = h.sample_size == sizeof(Sample) && h.header_size >= sizeof(h) + sizeof(ext) + sizeof(ext5) &&
@@ -687,6 +706,8 @@ bool Reader::open(uint16_t index) {
              f->read(reinterpret_cast<uint8_t*>(&ext5), sizeof(ext5)) == sizeof(ext5);
     if (hdr_ok && h.header_size >= sizeof(h) + sizeof(ext) + sizeof(ext5) + sizeof(ext52))
       has_crc = f->read(reinterpret_cast<uint8_t*>(&ext52), sizeof(ext52)) == sizeof(ext52);
+    if (has_crc && h.header_size >= sizeof(h) + sizeof(ext) + sizeof(ext5) + sizeof(ext52) + sizeof(ext53))
+      has_boot = f->read(reinterpret_cast<uint8_t*>(&ext53), sizeof(ext53)) == sizeof(ext53);
   } else if (hdr_ok && h.version == FORMAT_V4) {
     hdr_ok = h.sample_size == SAMPLE_SIZE_V3 && h.header_size >= sizeof(h) + sizeof(ext) &&
              f->read(reinterpret_cast<uint8_t*>(&ext), sizeof(ext)) == sizeof(ext);
@@ -711,6 +732,15 @@ bool Reader::open(uint16_t index) {
   fixed_.lambda_rich_v = ext5.lambda_rich_v;
   fixed_.work_crc = has_crc ? ext52.work_crc : 0;
   fixed_.work_crc_known = has_crc;
+  fixed_.boot_known = has_boot;
+  if (has_boot) {
+    fixed_.boot_reason = ext53.reason;
+    fixed_.boot_prev_known = ext53.prev_known != 0;
+    fixed_.boot_count = ext53.boot_count;
+    fixed_.boot_prev_s = ext53.prev_uptime_s;
+    ext53.wdt_tasks[sizeof(ext53.wdt_tasks) - 1] = 0;
+    strlcpy(fixed_.boot_wdt, ext53.wdt_tasks, sizeof(fixed_.boot_wdt));
+  }
   rec_size_ = h.sample_size;
 
   const size_t file_size = f->size();

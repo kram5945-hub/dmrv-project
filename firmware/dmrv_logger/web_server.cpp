@@ -15,6 +15,7 @@
 #include "screen_awake_js.h"
 #include "fw_version.h"
 #include "net_diag.h"
+#include "boot_info.h"
 #include "pc_link.h"
 
 #include <WiFi.h>
@@ -661,8 +662,14 @@ void handleSettings() {
       const netdiag::Info c = netdiag::current(), pk = netdiag::peak();
       const uint32_t up = millis() / 60000UL;
       out.printf("<div class=row><span>Без перезапуску</span><span>%lu год %lu хв</span></div>"
-                 "<div class=row><span>Причина перезапуску</span><span>%s</span></div>",
+                 "<div class=row><span>Причина перезапуску</span><span>%s",
                  static_cast<unsigned long>(up / 60), static_cast<unsigned long>(up % 60), netdiag::resetReason());
+      if (boot_info::wdtTasks()[0]) out.printf(" (%s)", boot_info::wdtTasks());
+      if (boot_info::prevKnown())
+        out.printf(" · до того працювала %lu хв · запуск №%lu від увімкнення",
+                   static_cast<unsigned long>(boot_info::prevUptimeS() / 60),
+                   static_cast<unsigned long>(boot_info::bootCount()));
+      out.print("</span></div>");
       if (home_net::connected()) {
         const int rssi = WiFi.RSSI();
         out.printf("<div class=row><span>Сигнал Wi-Fi</span><span%s>%d dBm · %s</span></div>",

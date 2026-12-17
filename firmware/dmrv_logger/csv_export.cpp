@@ -1,4 +1,5 @@
 #include "csv_export.h"
+#include "boot_info.h"
 #include "config.h"
 #include "fw_version.h"
 #include "rpm_counter.h"
@@ -27,6 +28,15 @@ void printBegin(Print& out, const CaptureFixedMeta& m, const CaptureStats& st, c
   } else {
     out.printf("# period_ms=%u rows=%lu (file truncated: power lost, counters unavailable)\n",
                m.period_ms, static_cast<unsigned long>(st.count));
+  }
+  // Запуск плати (17.12.2026): причина перезапуску перед ним — лише рядок-коментар, дані не змінюються.
+  if (m.boot_known) {
+    out.printf("# boot: #%lu since power-on, reset reason=%s", static_cast<unsigned long>(m.boot_count),
+               boot_info::reasonEnFor(m.boot_reason));
+    if (m.boot_wdt[0]) out.printf(" (running: %s)", m.boot_wdt);
+    if (m.boot_prev_known) out.printf(", previous run lasted %lu s", static_cast<unsigned long>(m.boot_prev_s));
+    else out.print(", previous run unknown (supply was off)");
+    out.println();
   }
   if (m.work_crc_known && m.work_crc)
     out.printf("# work_map_crc32=%08lX (work map in board memory when this file was opened)\n",

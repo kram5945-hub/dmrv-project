@@ -2,6 +2,7 @@
 #include "sampler.h"
 #include "settings.h"
 #include "map16.h"
+#include "boot_info.h"
 
 CaptureFixedMeta currentFixedMeta() {
   CaptureFixedMeta m{};
@@ -17,6 +18,12 @@ CaptureFixedMeta currentFixedMeta() {
   }
   m.work_crc = map16::workCrc();
   m.work_crc_known = true;
+  m.boot_known = true;
+  m.boot_reason = boot_info::reason();
+  m.boot_prev_known = boot_info::prevKnown();
+  m.boot_count = boot_info::bootCount();
+  m.boot_prev_s = boot_info::prevUptimeS();
+  strlcpy(m.boot_wdt, boot_info::wdtTasks(), sizeof(m.boot_wdt));
   return m;
 }
 

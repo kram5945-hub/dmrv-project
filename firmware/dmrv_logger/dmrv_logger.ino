@@ -32,6 +32,7 @@
 #include "fw_version.h"
 #include "pc_link.h"
 #include "net_diag.h"
+#include "boot_info.h"
 
 namespace {
 
@@ -362,6 +363,7 @@ void svcTask(void*) {
     status_led::update(web::running(), led_err, g19::bypassActive());
     map16::service(millis(), !g19::bypassActive());   // у байпасі у flash не пишемо
     netdiag::tick(millis());
+    boot_info::tick(millis());
     if (!settings::pcUsbOn() && (g_pc || pc::fast() || pc::allocated())) {   // перемикач кабелю вимкнули
       g_pc = false;
       pc::release();
@@ -386,6 +388,7 @@ void svcTask(void*) {
 }
 
 void setup() {
+  boot_info::begin();   // першим: причина перезапуску й дані попереднього запуску з пам'яті RTC
   status_led::begin();
   if (BOOT_BUTTON_ENABLED) pinMode(PIN_BOOT_BUTTON, INPUT_PULLUP);
   // Пріоритет — робота з двигуном. Тому спершу лише те, що потрібно циклу G19:
@@ -407,6 +410,11 @@ void setup() {
   Serial.begin(SERIAL_BAUD);
   delay(300);
   Serial.printf("\n# " PROJECT_NAME " %s\n", fwFull());
+  Serial.printf("# boot #%lu since power-on, reset reason: %s", static_cast<unsigned long>(boot_info::bootCount()),
+                boot_info::reasonEn());
+  if (boot_info::wdtTasks()[0]) Serial.printf(" (running: %s)", boot_info::wdtTasks());
+  if (boot_info::prevKnown()) Serial.printf(", previous run lasted %lu s", static_cast<unsigned long>(boot_info::prevUptimeS()));
+  Serial.println();
   if (dac_ok)
     Serial.printf("# MCP4725 (G19 output) found: 0x%02X, start %u mV; DAC EEPROM %u mV%s\n",
                   g19::address(), g19::startMillivolts(), g19::eepromMillivolts(),
