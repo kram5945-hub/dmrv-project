@@ -345,6 +345,7 @@ dialog .dfoot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;bo
     <span>Робоча карта</span><b id="kCrc">—</b>
     <span>Кадрів / помилок</span><b id="kFrames">—</b>
     <span>Втрачено записів</span><b id="kLost">—</b>
+    <span>Обриви зв’язку</span><b id="kDrops">—</b>
    </div>
   </div>
   <div class="card">
@@ -453,6 +454,7 @@ function renderProblems(){
  const add=(k,t)=>{const d=document.createElement('div');d.className='flag '+k;d.innerHTML='<i></i><span></span>';d.lastChild.textContent=t;box.append(d);};
  const on=link.status==='online'&&!demo;
  if(demo)add('off','У демо перелік не формується.');
+ else if(link.status==='waiting'||link.status==='reconnecting')add('off','Чекаю зв’язку з платою…');
  else if(!on)add('off','Плата не під’єднана.');
  else if(!boardProblems)add('off','Чекаю перелік з плати…');
  else if(!boardProblems.supported)add('warn','Прошивка не віддає перелік помилок. Потрібна прошивка з PR #85 (/pc/problems).');
@@ -481,12 +483,16 @@ function openStream(){
  es.addEventListener('map',e=>{if(demo)return;const d=JSON.parse(e.data);if(Array.isArray(d.c)&&d.c.length===256){boardMaps[d.m]=d;if(tab==='map')drawMap();}});
  es.onerror=()=>{if(link.status==='online'){link={status:'offline',error:'Програма втратила зв’язок зі своїм сервером. Перезапустіть її.'};onLinkState();}};
 }
-let lastLinkStatus='offline';
+let lastLinkStatus='offline',downAt=0;
 function onLinkState(){
  if(link.status!=='online'){boardProblems=null;prevProblemTexts=new Set();}
  if(link.status!==lastLinkStatus||link.stream){
-  if(link.status==='connecting')addMsg('info','Під’єднання: '+(link.link==='serial'?'кабель ':'Wi-Fi ')+(link.target||''));
-  else if(link.status==='online'&&lastLinkStatus!=='online')addMsg('info','На зв’язку: '+(link.link==='serial'?'кабель ':'Wi-Fi ')+(link.target||''));
+  const via=(link.link==='serial'?'кабель ':'Wi-Fi ')+(link.target||'');
+  if(link.status==='connecting')addMsg('info','Під’єднання: '+via);
+  else if(link.status==='waiting'&&lastLinkStatus!=='waiting')addMsg('info','Чекаю плату ('+via+'): '+(link.error||'')+'. Програма пробуватиме, доки не натиснете «Від’єднати».');
+  else if(link.status==='reconnecting'&&lastLinkStatus!=='reconnecting'){addMsg('warn','Зв’язок обірвався ('+via+'): '+(link.error||'')+'. Відновлюю…');downAt=performance.now();}
+  else if(link.status==='online'&&lastLinkStatus==='reconnecting')addMsg('info','Зв’язок відновлено'+(downAt?' за '+fmt((performance.now()-downAt)/1000,1)+' с':'')+(link.reconnects?' · обривів за сеанс: '+link.reconnects:''));
+  else if(link.status==='online'&&lastLinkStatus!=='online')addMsg('info','На зв’язку: '+via);
   else if(link.status==='online'&&link.stream)addMsg('info',link.stream==='fast'?'Швидкий потік: кожен запис циклу'+(link.period_ms?' ('+link.period_ms+' мс)':''):'Звичайний потік 10 за секунду (прошивка без «pc fast»)');
   else if(link.status==='offline'&&lastLinkStatus!=='offline'&&!link.error)addMsg('info','Від’єднано');
  }
@@ -575,7 +581,7 @@ function drawLive(){
  const tip=$('tip');
  if(hit&&hoverX!=null){tip.hidden=false;tip.textContent=(fmt(hit.pick.at/1000,1)+' с\n')+frameText(hit.pick.f);tip.style.left=clamp(hit.x+(hit.x>hit.w/2?-tip.offsetWidth-14:14),2,hit.w-tip.offsetWidth-2)+'px';}else tip.hidden=true;
  $('waiting').hidden=!!buf.length;
- txt('waitText',link.status==='online'?'Очікуємо перший кадр із плати.':link.status==='connecting'?'Під’єднання…':'Під’єднайте плату або ввімкніть деморежим.');
+ txt('waitText',link.status==='online'?'Очікуємо перший кадр із плати.':link.status==='waiting'?'Чекаю, поки плата увімкнеться (запалення) і відповість. Спроба '+(link.attempt||1)+'.':link.status==='reconnecting'?'Зв’язок обірвався — відновлюю.':link.status==='connecting'?'Під’єднання…':'Під’єднайте плату або ввімкніть деморежим.');
 }
 function bar(id,v,max){$(id).style.width=v==null?'0%':clamp(v/max*100,0,100)+'%';}
 function renderLive(){
@@ -623,17 +629,20 @@ function renderAside(f){
  // Попередження зверху — лише коли є проблеми
  const warn=[],soft=[];
  if(f){const fl=f.fl|0;if(fl&1)warn.push('ДАД не читається (АЦП).');if(fl&2)warn.push('ДМРВ не читається (АЦП).');if(f.lamon&&fl&32)warn.push('Лямбда не читається (АЦП).');if(f.g19m===0)warn.push('MCP4725 не знайдено — вихід G19 не формується.');if(fl&16)soft.push('Частину записів на платі відкинуто.');}
- if(on&&!demo&&lastLiveAt&&performance.now()-lastLiveAt>1500)soft.push('Кадри з плати затримуються.');
+ if(on&&!demo&&lastLiveAt&&performance.now()-lastLiveAt>1500)soft.push('Кадри з плати затримуються'+(link.link==='wifi'?' (Wi-Fi)':'')+'.');
+ if(!demo&&link.status==='reconnecting')soft.push('Зв’язок обірвався — відновлюю'+(link.down_s?' ('+fmt(link.down_s,0)+' с)':'')+'. Запис у журнал продовжиться сам.');
+ if(!demo&&link.status==='waiting')soft.push('Чекаю плату: '+(link.error||'немає відповіді')+'. Увімкніть запалення.');
  if(on&&!demo&&boardProblems?.supported)for(const x of boardProblems.p)if(x.l==='bad')warn.push('Плата: '+x.t);
  const ntext=[...warn,...soft].join('  ');if(ntext&&ntext!==lastNotice)for(const w of warn)if(!w.startsWith('Плата: '))addMsg('warn',w);lastNotice=ntext;
  const n=$('notice');n.hidden=!warn.length&&!soft.length;n.className=warn.length?'':'warn';n.textContent=[...warn,...soft].join('  ');
  txt('kFrames',demo||link.status!=='online'?'—':(statFrames|0).toLocaleString('uk-UA')+' / '+(statErrors|0));
+ txt('kDrops',demo||link.status==='offline'?'—':statReconn?statReconn+' · без зв’язку '+fmt(statDown,0)+' с':'немає');
  txt('kLost',link.stream!=='fast'||link.status!=='online'||demo?'—':String(statLost));
  txt('kRec',fint(recSession?recSession.frames.length:0));txt('kSess',recSession?'#'+recSession.id:'—');
  txt('kCells',recSession?String(cellCount(recSession)):'—');
 }
-let statFrames=0,statErrors=0,statLost=0,lastNotice='',lastLostMsg=0;
-setInterval(async()=>{if(link.status!=='online'||demo)return;try{const r=await fetch('/api/stats');const j=await r.json();statFrames=j.frames;statErrors=j.errors;statLost=j.lost||0;if(statLost>lastLostMsg){addMsg('warn','Втрачено записів швидкого потоку: '+statLost+' (черга на платі переповнилась)');lastLostMsg=statLost;}}catch{}},2000);
+let statReconn=0,statDown=0,statFrames=0,statErrors=0,statLost=0,lastNotice='',lastLostMsg=0;
+setInterval(async()=>{if(link.status==='offline'||demo)return;try{const r=await fetch('/api/stats');const j=await r.json();statFrames=j.frames;statErrors=j.errors;statLost=j.lost||0;statReconn=j.reconnects||0;statDown=j.down_s||0;if(statLost>lastLostMsg){addMsg('warn','Втрачено записів швидкого потоку: '+statLost+' (черга на платі переповнилась)');lastLostMsg=statLost;}}catch{}},2000);
 
 $('plotBox').addEventListener('pointermove',e=>{const b=$('chart').getBoundingClientRect();hoverX=clamp((e.clientX-b.left-46)/(b.width-58),0,1);drawLive();});
 $('plotBox').addEventListener('pointerleave',()=>{hoverX=null;drawLive();});
@@ -1189,7 +1198,7 @@ $('refresh').onclick=loadPorts;
 $('host').value=store.get('host','192.168.4.1');
 $('connect').onclick=async()=>{
  if(demo)return;
- if(link.status==='online'||link.status==='connecting'){
+ if(link.status!=='offline'){
   if(recording&&!await ask('Від’єднати плату?','Запис у журнал програми буде зупинено. Записане залишиться.','Від’єднати'))return;
   recording=false;recSession=null;await fetch('/api/disconnect',{method:'POST'});return;}
  const target=linkKind==='serial'?$('port').value:$('host').value.trim();
@@ -1218,15 +1227,16 @@ function showTab(which){
 qa('nav button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
 $('pause').onclick=()=>{paused=!paused;frozen=paused?history.slice():[];refreshAll();};
 function refreshAll(){
- const on=link.status==='online',busy=link.status==='connecting';
+ const on=link.status==='online',busy=link.status==='connecting'||link.status==='waiting'||link.status==='reconnecting';
+ const busyText=link.status==='waiting'?'Чекаю плату…':link.status==='reconnecting'?'Відновлюю…':'Під’єднання…';
  $('demoToggle').setAttribute('aria-checked',String(demo));
- const m=$('mode');m.className=demo?'demo':on?'online':busy?'busy':'';m.textContent=demo?'Симуляція':on?(link.link==='serial'?'Кабель':'Wi-Fi'):busy?'Під’єднання…':'Офлайн';
- $('connect').textContent=busy?'Скасувати':on?'Від’єднати':'Під’єднати';$('connect').classList.toggle('primary',!on&&!busy);$('connect').disabled=demo;
+ const m=$('mode');m.className=demo?'demo':on?'online':busy?'busy':'';m.textContent=demo?'Симуляція':on?(link.link==='serial'?'Кабель':'Wi-Fi'):busy?busyText:'Офлайн';
+ $('connect').textContent=link.status==='connecting'?'Скасувати':on||busy?'Від’єднати':'Під’єднати';$('connect').classList.toggle('primary',!on&&!busy);$('connect').disabled=demo;
  for(const id of ['port','host','refresh'])$(id).disabled=demo||on||busy;qa('#linkKind button').forEach(b=>b.disabled=demo||on||busy);
  $('record').textContent=recording?'■ Зупинити':'● Запис';$('record').classList.toggle('danger',recording);$('record').disabled=!demo&&!on&&!recording;
  $('recDot').hidden=!recording;$('pause').textContent=paused?'▶ Далі':'❚❚ Пауза';
  const ll=$('liveLine');ll.classList.toggle('on',on||demo);
- ll.textContent=demo?'Демо · змодельовані сигнали · запис на плату неможливий':on?(link.link==='serial'?'Кабель ':'Wi-Fi ')+link.target+' · '+(info._default?'':info.name+' '+info.fw+' · ')+'лише читання':busy?'Під’єднання до '+link.target+'…':'Плата від’єднана · дані не надходять';
+ ll.textContent=demo?'Демо · змодельовані сигнали · запис на плату неможливий':on?(link.link==='serial'?'Кабель ':'Wi-Fi ')+link.target+' · '+(info._default?'':info.name+' '+info.fw+' · ')+'лише читання':link.status==='waiting'?'Чекаю плату · '+link.target+' · спроба '+(link.attempt||1)+(link.error?' · '+link.error:''):link.status==='reconnecting'?'Зв’язок обірвався · відновлюю '+link.target+' · '+(link.error||''):busy?'Під’єднання до '+link.target+'…':'Плата від’єднана · дані не надходять';
  renderLive();drawMap();drawLog();drawAnalysis();drawVe();
 }
 setInterval(()=>{if(tab==='monitor')renderLive();else if(tab==='map')drawMap();else if(tab==='ve'&&document.activeElement!==$('veInput'))drawVe();else if(tab==='analysis'&&recording&&performance.now()-anDrawn>1000){anDrawn=performance.now();drawAnalysis();}else if(tab==='log'&&recording)drawLog();},100);

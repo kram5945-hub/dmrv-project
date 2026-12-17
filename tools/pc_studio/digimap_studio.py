@@ -36,12 +36,14 @@ except ImportError:  # програма працює і без pyserial: лиш�
     serial = None
 
 APP_NAME = "Digifant MAP Studio"
-APP_VERSION = "0.5.0"
+APP_VERSION = "0.6.0"
 BAUD = 921600              # SERIAL_BAUD у firmware/dmrv_logger/config.h
 WIFI_POLL_S = 0.1          # як PC_INTERVAL_MS у прошивці
 MAP_POLL_S = 2.0           # карта з плати — не частіше
 PROBLEMS_POLL_S = 2.0      # перелік «Помилки й попередження» плати (PR #85: /pc/problems, pc problems → @P)
-SILENCE_S = 3.0            # як у VanKo: понад 3 с без даних — зв'язок втрачено
+SILENCE_S = 3.0            # кабель: понад 3 с без даних — зв'язок втрачено, відновлюємо
+WIFI_SILENCE_S = 5.0       # Wi-Fi: короткі провали радіо — норма, тож чекаємо довше перед відновленням
+RETRY_MAX_S = 3.0          # між спробами під'єднатися — не довше (плата живиться від запалення і стартує не одразу)
 DOCS_DIR = os.path.join(os.path.expanduser("~"), "Documents", "Digifant MAP")
 UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
 
@@ -94,7 +96,14 @@ def state(status: str, **kw):
 # ---------------------------------------------------------------------------
 # Зв'язок з платою
 # ---------------------------------------------------------------------------
+class FatalLink(RuntimeError):
+    """Помилка, яку повторні спроби не виправлять (немає pyserial, стара прошивка)."""
+
+
 class Link(threading.Thread):
+    """Зв'язок, що не здається: плата живиться від запалення, тож її може ще не бути або вона
+    зникає й повертається. Поки користувач не натисне «Від'єднати», пробуємо знову й знову.
+    Стани: connecting → waiting (ще жодного разу не було зв'язку) / online / reconnecting → offline."""
     kind = "?"
 
     def __init__(self, target: str):
@@ -104,17 +113,60 @@ class Link(threading.Thread):
         self.maps_wanted: set[int] = set()
         self.frames = 0
         self.errors = 0
+        self.ever_online = False
+        self.reconnects = 0
+        self.last_error = ""
+        self.down_since: float | None = None
+        self.down_total = 0.0
 
     def stop(self):
         self.stop_ev.set()
 
+    def human_error(self, e: Exception) -> str:
+        t = str(e) or e.__class__.__name__
+        if self.kind == "serial":
+            if "could not open port" in t or "No such file" in t or "FileNotFoundError" in t:
+                return "порт недоступний — плата вимкнена (запалення) або кабель від'єднано"
+            if "readiness to read" in t or "device disconnected" in t or "Input/output error" in t:
+                return "кабель від'єднано або плата вимкнулась"
+            if "Resource busy" in t or "Access is denied" in t or "PermissionError" in t:
+                return "порт зайнятий іншою програмою (Arduino IDE / Serial Monitor?)"
+        return t
+
+    def went_online(self, **kw):
+        if self.down_since is not None:
+            self.down_total += time.monotonic() - self.down_since
+            self.down_since = None
+            if self.ever_online:
+                self.reconnects += 1
+            else:
+                self.down_total = 0.0      # очікування першого запуску плати — не обрив
+        self.ever_online = True
+        self.attempt = 0
+        state("online", link=self.kind, target=self.target, reconnects=self.reconnects, **kw)
+
     def run(self):
         state("connecting", link=self.kind, target=self.target)
-        try:
-            self.loop()
-            state("offline", link=self.kind, target=self.target)
-        except Exception as e:  # noqa: BLE001
-            state("offline", link=self.kind, target=self.target, error=str(e))
+        self.attempt = 0
+        while not self.stop_ev.is_set():
+            try:
+                self.loop()       # повертається лише після «Від'єднати»
+                break
+            except FatalLink as e:
+                state("offline", link=self.kind, target=self.target, error=str(e))
+                return
+            except Exception as e:  # noqa: BLE001
+                if self.stop_ev.is_set():
+                    break
+                self.last_error = self.human_error(e)
+                if self.down_since is None:
+                    self.down_since = time.monotonic()
+                self.attempt += 1
+                state("reconnecting" if self.ever_online else "waiting", link=self.kind, target=self.target,
+                      error=self.last_error, attempt=self.attempt, reconnects=self.reconnects,
+                      down_s=round(time.monotonic() - self.down_since, 1))
+            self.stop_ev.wait(min(RETRY_MAX_S, 0.5 * self.attempt))
+        state("offline", link=self.kind, target=self.target)
 
     def loop(self):
         raise NotImplementedError
@@ -150,7 +202,9 @@ class SerialLink(Link):
 
     def loop(self):
         if serial is None:
-            raise RuntimeError("не встановлено pyserial — кабель недоступний (pip3 install pyserial)")
+            raise FatalLink("не встановлено pyserial — кабель недоступний (pip3 install pyserial)")
+        # Нова сесія: плата могла перезапуститись — лічильники записів і часу з нуля.
+        self.stream, self.h, self.seq_prev, self.t_prev, self.batch = "", None, None, None, []
         s = serial.Serial()
         s.port = self.target
         s.baudrate = BAUD
@@ -235,13 +289,12 @@ class SerialLink(Link):
             if tag == "@L":
                 if self.stream != "live":
                     self.stream = "live"
-                    state("online", link=self.kind, target=self.target, stream="live")
+                    self.went_online(stream="live")
                 self.got_live(json.loads(body))
             elif tag == "@H":
                 self.h = json.loads(body)
                 self.stream = "fast"
-                state("online", link=self.kind, target=self.target, stream="fast",
-                      period_ms=self.h.get("period_ms"))
+                self.went_online(stream="fast", period_ms=self.h.get("period_ms"))
             elif tag == "@M":
                 BUS.emit("map", json.loads(body))
             elif tag == "@P":
@@ -251,7 +304,8 @@ class SerialLink(Link):
                 BUS.emit("problems", {"supported": True, "p": d.get("p", [])})
             elif tag == "@I":
                 BUS.emit("info", json.loads(body))
-                state("online", link=self.kind, target=self.target)
+                if not self.stream:
+                    self.went_online()
                 return True
             elif line.startswith("#"):
                 BUS.emit("console", line)
@@ -331,12 +385,12 @@ class WifiLink(Link):
             info = self.get("/pc/info", timeout=4)
         except urllib.error.HTTPError as e:
             if e.code == 404:
-                raise RuntimeError("плата відповіла 404 — потрібна прошивка з pc_link") from e
+                raise FatalLink("плата відповіла 404 — потрібна прошивка з pc_link") from e
             raise
         except Exception as e:  # noqa: BLE001
-            raise RuntimeError(f"немає зв'язку з {self.base()} ({e})") from e
+            raise RuntimeError(f"плата не відповідає за адресою {self.base()}") from e
         BUS.emit("info", info)
-        state("online", link=self.kind, target=self.target)
+        self.went_online()
         last_ok = time.monotonic()
         next_map = 0.0
         next_prob = 0.0
@@ -365,8 +419,8 @@ class WifiLink(Link):
                     BUS.emit("map", self.get(f"/map.json?m={m}", timeout=3))
             except Exception:  # noqa: BLE001
                 self.errors += 1
-                if time.monotonic() - last_ok > SILENCE_S:
-                    raise RuntimeError("понад 3 с без даних по Wi-Fi")
+                if time.monotonic() - last_ok > WIFI_SILENCE_S:
+                    raise RuntimeError(f"понад {WIFI_SILENCE_S:.0f} с без даних по Wi-Fi")
             dt = WIFI_POLL_S - (time.monotonic() - t0)
             if dt > 0:
                 self.stop_ev.wait(dt)
@@ -563,6 +617,9 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/stats":
             link = LINK
             return self.send_json({"frames": link.frames if link else 0, "errors": link.errors if link else 0,
+                                   "reconnects": link.reconnects if link else 0,
+                                   "down_s": round(link.down_total + ((time.monotonic() - link.down_since)
+                                                   if link and link.down_since else 0), 1) if link else 0,
                                    "lost": getattr(link, "lost", 0) if link else 0,
                                    "stream": getattr(link, "stream", "wifi") if link else ""})
         if u.path == "/api/stream":
