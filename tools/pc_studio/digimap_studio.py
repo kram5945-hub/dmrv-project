@@ -36,7 +36,7 @@ except ImportError:  # програма працює і без pyserial: лиш�
     serial = None
 
 APP_NAME = "Digifant MAP Studio"
-APP_VERSION = "0.4.0"
+APP_VERSION = "0.5.0"
 BAUD = 921600              # SERIAL_BAUD у firmware/dmrv_logger/config.h
 WIFI_POLL_S = 0.1          # як PC_INTERVAL_MS у прошивці
 MAP_POLL_S = 2.0           # карта з плати — не частіше

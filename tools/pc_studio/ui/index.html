@@ -142,6 +142,7 @@ dialog .dfoot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;bo
  <nav>
   <button data-tab="monitor" class="on">Монітор</button>
   <button data-tab="map">Карта</button>
+  <button data-tab="ve" title="Наповнення циліндрів">VE</button>
   <button data-tab="analysis">Аналіз</button>
   <button data-tab="log">Журнал <span id="recDot" hidden></span></button>
  </nav>
@@ -223,6 +224,35 @@ dialog .dfoot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;bo
    </article>
   </section>
 
+  <!-- ===================== VE ===================== -->
+  <section class="page" id="ve" hidden>
+   <article class="content">
+    <div class="row between">
+     <h2>VE, % <small>наповнення циліндрів</small> <button class="info" id="veHelp">i</button></h2>
+     <div class="row">
+      <label class="subtle">Повітря, °C <input id="veT" type="number" min="-40" max="110" step="1" style="width:74px"></label>
+      <label class="subtle">Об’єм, л <input id="veDisp" type="number" min="0.5" max="5" step="0.001" style="width:84px"></label>
+     </div>
+    </div>
+    <div class="row between">
+     <div class="seg" id="veSrc"><button data-s="0" title="Прогріта карта з плати">Прогріта</button><button data-s="1" title="Холодна карта з плати">Холодна</button><button data-s="2" title="Робоча карта з плати">Робоча</button><button data-s="d" class="sel" title="Чернетка на ПК — тут VE можна редагувати">Чернетка ПК</button><button data-s="a" title="Сеанс журналу з вкладки «Аналіз»">Аналіз</button></div>
+     <div class="row"><span class="subtle">Рядки</span><div class="seg" id="veAxis"><button data-a="kpa" class="sel">кПа ≈</button><button data-a="v">ДАД, В</button></div></div>
+    </div>
+    <div class="grid"><table class="map" id="veGrid"></table></div>
+    <div class="row between"><span class="cellInfo" id="veInfo"></span><span class="legendNote" id="veNote"></span></div>
+    <div id="veTools" class="content">
+     <div class="editLine">
+      <b id="veSelCell">Комірка</b>
+      <button id="veMinus" title="−1 відсотковий пункт">−</button><input id="veInput" type="number" step="1" min="1" max="200"><button id="vePlus" title="+1 відсотковий пункт">+</button><span class="subtle">%</span>
+      <span style="flex:1"></span>
+      <button id="veUndo" title="Скасувати останню зміну чернетки">↶ Скасувати</button>
+      <button id="veFill" title="Порожні комірки чернетки — за VE сусідніх комірок рядка (або стовпця)">Заповнити порожні через VE</button>
+     </div>
+     <div class="readonly">Редагуються відсотки VE, а в чернетку записується напруга G19, яка їм відповідає при заданій температурі. Чернетка та сама, що на вкладці «Карта»; на плату програма нічого не пише.</div>
+    </div>
+   </article>
+  </section>
+
   <!-- ===================== АНАЛІЗ ===================== -->
   <section class="page" id="analysis" hidden>
    <article class="content">
@@ -233,7 +263,7 @@ dialog .dfoot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;bo
     <div id="anEmpty" class="empty"><h3>Немає даних для аналізу</h3><span>Натисніть «Запис» на моніторі або відкрийте лог плати на вкладці «Журнал».</span><div class="row"><button id="anToMon">До монітора</button><button id="anImport">Відкрити лог</button></div></div>
     <div id="anArea" class="content" hidden>
      <div class="row between">
-      <div class="seg" id="anMetric"><button data-x="mean" class="sel">ДМРВ, В</button><button data-x="dv" title="ДМРВ мінус базова карта VanKo">− VanKo</button><button data-x="dd" title="ДМРВ мінус чернетка ПК">− Чернетка</button><button data-x="n">Кадри</button><button data-x="rich" title="Частка кадрів «багата» за лямбдою">Лямбда %</button></div>
+      <div class="seg" id="anMetric"><button data-x="mean" class="sel">ДМРВ, В</button><button data-x="dv" title="ДМРВ мінус базова карта VanKo">− VanKo</button><button data-x="dd" title="ДМРВ мінус чернетка ПК">− Чернетка</button><button data-x="n">Кадри</button><button data-x="rich" title="Частка кадрів «багата» за лямбдою">Лямбда %</button><button data-x="ve" title="Середнє VE за кадрами (температура — з вкладки VE)">VE %</button></div>
       <div class="row">
        <span class="subtle">Двигун</span><div class="seg" id="anEng"><button data-e="all" class="sel">Усі</button><button data-e="2">Прогрітий</button><button data-e="1">Холодний</button></div>
        <button id="anStable" class="sel" title="Брати лише сталі режими: ДАД за ±0,5 с змінився менше ніж на 0,15 В">Лише сталі</button>
@@ -752,6 +782,21 @@ function parseGridCsv(text){
   return f.slice(1).map((x,c)=>{x=x.trim().replace(',','.');if(x==='')return null;const v=Number(x);if(!Number.isFinite(v)||v<0||v>5)throw Error('Рядок '+(r+2)+', стовпець '+(c+2)+': «'+x+'» — потрібно 0–5 В.');return Math.round(v*1000);});});
 }
 
+/* ---------- VE: наповнення циліндрів ----------
+   Витрата повітря за 100 % VE — з тиску, обертів і об’єму (ідеальний газ, 4-тактний двигун).
+   Характеристика «напруга G19 → кг/год»: з VanKo Flow 3.4.2 (автор поділився напрацюваннями) —
+   крива Bosch 0 280 218 116 і таблиця скетчу 2E_vaz116_sm (k = 0), лише монотонна частина.
+   Для ABK автор її не перевіряв: це орієнтир, доки не знято власних точок. */
+const G19_FLOW=[[293.0,0.5],[390.6,1.12],[585.9,1.75],[781.2,2.38],[839.8,6.12],[859.4,6.75],[937.5,9.65],[957.0,11.91],[996.1,15.5],[1054.7,16.18],[1113.3,17.08],[1171.9,17.98],[1230.5,18.88],[1269.5,19.77],[1308.6,20.67],[1367.2,21.57],[1425.8,22.47],[1464.8,23.37],[1503.9,24.27],[1543.0,25.16],[1582.0,26.06],[1621.1,26.96],[1660.2,28.31],[1699.2,29.66],[1718.8,30.55],[1757.8,31.45],[1777.3,32.35],[1796.9,33.25],[1816.4,34.15],[1835.9,35.05],[1855.5,35.95],[1875.0,36.84],[1914.1,37.74],[1953.1,38.64],[1992.2,39.84],[2011.7,41.25],[2031.2,42.66],[2050.8,44.06],[2089.8,45.47],[2148.4,46.88],[2187.5,48.28],[2207.0,49.69],[2226.6,51.09],[2246.1,52.5],[2285.2,53.91],[2324.2,55.31],[2343.8,56.72],[2363.3,58.12],[2382.8,59.53],[2402.3,60.94],[2421.9,62.34],[2441.4,63.75],[2460.9,65.16],[2480.5,66.56],[2500.0,67.97],[2519.5,69.38],[2539.1,70.78],[2578.1,72.19],[2597.7,73.59],[2636.7,75.0],[2656.2,77.23],[2695.3,79.45],[2734.4,81.68],[2773.4,83.91],[2793.0,86.13],[2832.0,88.36],[2871.1,90.59],[2890.6,92.81],[2910.2,95.04],[2929.7,97.27],[2949.2,99.49],[2968.8,101.72],[2988.3,103.95],[3027.3,106.17],[3046.9,108.4],[3066.4,110.62],[3105.5,112.85],[3144.5,115.08],[3164.1,117.3],[3203.1,119.53],[3242.2,121.76],[3261.7,123.98],[3281.2,126.21],[3339.8,128.44],[3398.4,133.57],[3457.0,140.06],[3476.6,143.42],[3496.1,146.78],[3515.6,155.18],[3535.2,163.58],[3554.7,166.94],[3574.2,170.3],[3593.8,173.66],[3632.8,178.7],[3671.9,183.73],[3691.4,187.09],[3710.9,192.13],[3730.5,197.17],[3750.0,200.53],[3769.5,203.89],[3789.1,207.25],[3808.6,210.61],[3847.7,213.97],[3867.2,228.76],[3906.2,243.04],[3925.8,247.66],[3945.3,252.36],[3964.8,257.15],[4003.9,266.94],[4062.5,279.73],[4082.0,295.58],[4140.6,308.79],[4199.2,324.64],[4257.8,335.21],[4277.3,340.49],[4296.9,345.77],[4316.4,351.52],[4335.9,359.14],[4355.5,389.61],[4414.1,420.08],[4433.6,427.7],[4453.1,435.31],[4472.7,442.93],[4492.2,450.55],[4511.7,458.16],[4531.2,469.59],[4550.8,481.02],[4609.4,496.25],[4648.4,511.48],[4668.0,519.1],[4687.5,526.72],[4707.0,534.34],[4726.6,541.95]];
+function interpPts(pts,x,xi,yi){if(x==null||x<pts[0][xi]||x>pts.at(-1)[xi])return null;let j=1;while(pts[j][xi]<x)j++;const a=pts[j-1],b=pts[j];return a[yi]+(b[yi]-a[yi])*(x-a[xi])/(b[xi]-a[xi]);}
+const flowOf=mv=>interpPts(G19_FLOW,mv,0,1);            // мВ G19 → кг/год
+const mvOfFlow=q=>interpPts(G19_FLOW,q,1,0);            // кг/год → мВ G19
+let veT=store.get('veT',20),veDisp=store.get('veDisp',1.984);
+const q100=(rpm,kpa)=>veDisp*kpa*rpm*30/(287.05*(273.15+veT));   // кг/год за 100 % VE
+function veOf(mv,rpm,kpa){if(mv==null||!(rpm>=300)||!(kpa>=15))return null;const q=flowOf(mv),t=q100(rpm,kpa);return q==null||!t?null:100*q/t;}
+function mvOfVe(ve,rpm,kpa){if(!(rpm>=300)||!(kpa>=15))return null;const m=mvOfFlow(ve/100*q100(rpm,kpa));return m==null?null:Math.round(m);}
+const veNodeOk=(r,c)=>info.rpm[c]>=300&&info.rpm[c]<7000&&info.kpa[r]>=15;
+
 /* ---------- Журнал: запис і сесії ---------- */
 const MAX_FRAMES=600000;   // ≈50 хв при 200 кадрах/с
 function newSession(label,src,file=''){const s={id:++sessionId,label,src,file,frames:[],crc:info.work_crc,cache:null};sessions.push(s);return s;}
@@ -934,7 +979,7 @@ $('logToAn').onclick=()=>{$('anSession').value=$('logSession').value;showTab('an
 let anDrawn=0,anMetric='mean',anEng='all',anStable=true,anLamOk=false,anSel=null;
 const curAnSession=()=>sessions.find(s=>String(s.id)===$('anSession').value);
 function analyse(s){
- const key=[anEng,anStable,anLamOk,s.frames.length,info.map_v.join()].join('|');
+ const key=[anEng,anStable,anLamOk,s.frames.length,info.map_v.join(),veT,veDisp].join('|');
  if(s.cache&&s.cache.key===key)return s.cache;
  const cells=new Map(),a=s.frames;let used=0;
  // «Сталий режим»: ДАД у вікні ±0,5 с змінився менше ніж на 0,15 В (як MAP16_STABLE_V у прошивці).
@@ -946,8 +991,9 @@ function analyse(s){
   if(anLamOk&&(f.lam==null||f.lam<0.1||f.lam>0.9))continue;
   if(anStable&&!stable[i])continue;
   const r=nearest(info.map_v,f.map),c=nearest(info.rpm,f.rpm),k=r*16+c;
-  let p=cells.get(k);if(!p){p={r,c,n:0,sum:0,min:Infinity,max:-Infinity,rich:0,lamN:0};cells.set(k,p);}
+  let p=cells.get(k);if(!p){p={r,c,n:0,sum:0,min:Infinity,max:-Infinity,rich:0,lamN:0,veSum:0,veN:0};cells.set(k,p);}
   const mv=f.maf*1000;p.n++;p.sum+=mv;p.min=Math.min(p.min,mv);p.max=Math.max(p.max,mv);
+  const ve=veOf(mv,f.rpm,f.kpa??kpaOf(f.map));if(ve!=null){p.veSum+=ve;p.veN++;}
   if(f.lam!=null){p.lamN++;if(f.lam>=info.lam_rich)p.rich++;}
   used++;
  }
@@ -984,6 +1030,7 @@ function drawAnalysis(){
    else if(anMetric==='dv'){text=sgn(mean-vk);bg=diffHeat(mean-vk,600);}
    else if(anMetric==='dd'){if(dr==null){text='?';bg='';}else{text=sgn(mean-dr);bg=diffHeat(mean-dr,300);}}
    else if(anMetric==='n'){text=String(p.n);bg=heat(Math.sqrt(p.n/maxN),140);}
+   else if(anMetric==='ve'){if(p.veN){const v=p.veSum/p.veN;text=Math.round(v)+'';bg=heat(v/120);}else text='—';}
    else if(anMetric==='rich'){if(p.lamN){const pc=p.rich*100/p.lamN;text=Math.round(pc)+'';bg='hsl(48 '+(25+40*pc/100)+'% '+(16+18*pc/100)+'%)';}else text='—';}
   }
   if(td.textContent!==text)td.textContent=text;td.style.setProperty('--heat',bg);td.classList.toggle('none',empty);
@@ -1007,10 +1054,85 @@ $('anAllDraft').onclick=async e=>{if(e.target.tagName==='INPUT')return;const s=c
  remember();for(const p of cells)draft[p.r][p.c]=Math.round(p.sum/p.n);saveDraft();toast('Перенесено комірок: '+cells.length);};
 $('anMinN').onclick=e=>e.stopPropagation();
 $('anCsv').onclick=()=>{const s=curAnSession();if(!s)return;const A=analyse(s);
- const lines=['row,col,rpm,kpa_est,map_v_est,n,maf_v_mean,maf_v_min,maf_v_max,vanko_v,delta_vanko_v,draft_v,delta_draft_v,lambda_n,lambda_rich_pct'];
+ const lines=['row,col,rpm,kpa_est,map_v_est,n,maf_v_mean,maf_v_min,maf_v_max,vanko_v,delta_vanko_v,draft_v,delta_draft_v,lambda_n,lambda_rich_pct,ve_pct'];
  for(const p of [...A.cells.values()].sort((x,y)=>x.r*16+x.c-(y.r*16+y.c))){const m=p.sum/p.n/1000,vk=vankoMv(p.r,p.c)/1000,d=draft[p.r][p.c];
-  lines.push([p.r,p.c,info.rpm[p.c],info.kpa[p.r],info.map_v[p.r],p.n,m.toFixed(3),(p.min/1000).toFixed(3),(p.max/1000).toFixed(3),vk.toFixed(3),(m-vk).toFixed(3),d==null?'':(d/1000).toFixed(3),d==null?'':(m-d/1000).toFixed(3),p.lamN,p.lamN?(p.rich*100/p.lamN).toFixed(1):''].join(','));}
- saveFile('digimap_cells_'+stamp()+'.csv','# filter: engine='+anEng+' stable='+(anStable?1:0)+' lambda_0.1-0.9='+(anLamOk?1:0)+'\n'+lines.join('\n')+'\n');};
+  lines.push([p.r,p.c,info.rpm[p.c],info.kpa[p.r],info.map_v[p.r],p.n,m.toFixed(3),(p.min/1000).toFixed(3),(p.max/1000).toFixed(3),vk.toFixed(3),(m-vk).toFixed(3),d==null?'':(d/1000).toFixed(3),d==null?'':(m-d/1000).toFixed(3),p.lamN,p.lamN?(p.rich*100/p.lamN).toFixed(1):'',p.veN?(p.veSum/p.veN).toFixed(1):''].join(','));}
+ saveFile('digimap_cells_'+stamp()+'.csv','# ve: intake_C='+veT+' displacement_l='+veDisp+' g19_flow=VanKo_Flow_3.4.2_2E_vaz116\n# filter: engine='+anEng+' stable='+(anStable?1:0)+' lambda_0.1-0.9='+(anLamOk?1:0)+'\n'+lines.join('\n')+'\n');};
+
+/* ---------- Вкладка VE ---------- */
+let veSrc=store.get('veSrc','d'),veSel=[8,6];
+function veSourceCell(r,c){
+ if(veSrc==='d'){const v=draft[r][c];return v==null?null:{mv:v,n:1};}
+ if(veSrc==='a'){const s=curAnSession();const p=s?analyse(s).cells.get(r*16+c):null;return p&&p.veN?{ve:p.veSum/p.veN,mv:p.sum/p.n,n:p.n}:null;}
+ const m=mapSource(+veSrc);const x=m?.c?.[r*16+c];return x&&x[1]?{mv:x[0],n:x[1]}:null;
+}
+function drawVe(){
+ if(tab!=='ve')return;
+ if(document.activeElement!==$('veT'))$('veT').value=veT;if(document.activeElement!==$('veDisp'))$('veDisp').value=veDisp;
+ const t=$('veGrid');if(!t.rows.length)buildGrid(t,'v');
+ txt('vCorner',rowAxis==='kpa'?'кПа ≈':'ДАД, В');
+ for(let r=0;r<16;r++)t.tBodies[0].rows[r].cells[0].textContent=rowLabel(r);
+ qa('#veSrc button').forEach(b=>b.classList.toggle('sel',b.dataset.s===veSrc));
+ qa('#veAxis button').forEach(b=>b.classList.toggle('sel',b.dataset.a===rowAxis));
+ $('veTools').hidden=veSrc!=='d';
+ const f=live;let hot=[];if(f&&f.map!=null){hot=[[nearest(info.map_v,f.map),nearest(info.rpm,f.rpm)]];}
+ let filled=0,sum=0;
+ for(let r=0;r<16;r++)for(let c=0;c<16;c++){
+  const td=t.tBodies[0].rows[r].cells[c+1],x=veSourceCell(r,c),ok=veNodeOk(r,c);
+  const ve=!x||!ok?null:x.ve??veOf(x.mv,info.rpm[c],info.kpa[r]);
+  let text=!ok?'':x?'?':'·',bg='';
+  if(ve!=null){text=Math.round(ve)+'';bg=heat(clamp(ve/120,0,1));filled++;sum+=ve;}
+  if(td.textContent!==text)td.textContent=text;td.style.setProperty('--heat',bg);td.classList.toggle('none',ve==null);
+  td.classList.toggle('hot',hot.some(([a,b])=>a===r&&b===c));td.classList.toggle('sel',veSel[0]===r&&veSel[1]===c);
+  td.title=!ok?'Поза моделлю VE (0 і 7000 об/хв, тиск нижче 15 кПа) — лише в кодах на вкладці «Карта»':x&&ve==null?'Напруга поза характеристикою G19 → кг/год':'';
+ }
+ txt('veNote',{0:'Прогріта (плата)',1:'Холодна (плата)',2:'Робоча (плата)',d:'Чернетка ПК',a:'Аналіз: сеанс '+(curAnSession()?'#'+curAnSession().id:'—')}[veSrc]+' · '+filled+' комірок'+(filled?' · середнє '+Math.round(sum/filled)+' %':'')+' · T = '+veT+' °C');
+ const [r,c]=veSel,x=veSourceCell(r,c),ok=veNodeOk(r,c),rpm=info.rpm[c],kp=info.kpa[r];
+ let s=rpm+' об/хв · '+fmt(kp,1)+' кПа ≈';
+ if(ok){s+=' · за 100 % — '+fmt(q100(rpm,kp),1)+' кг/год';if(x){const ve=x.ve??veOf(x.mv,rpm,kp);s+=' · G19 '+fmt(x.mv/1000)+' В ≈ '+fmt(flowOf(x.mv),1)+' кг/год · VE '+(ve==null?'—':fmt(ve,1)+' %')+(veSrc!=='d'&&x.n?' · '+x.n+' кадрів':'');}else s+=' · немає значення';}
+ else s+=' · поза моделлю VE';
+ txt('veInfo',s);txt('veSelCell',rpm+' об/хв · '+fmt(kp,0)+' кПа');
+ if(veSrc==='d'&&document.activeElement!==$('veInput')){const ve=x&&ok?veOf(x.mv,rpm,kp):null;$('veInput').value=ve==null?'':Math.round(ve);}
+ $('veInput').disabled=!ok;$('veMinus').disabled=$('vePlus').disabled=!ok;$('veUndo').disabled=!undos.length;
+}
+function setVe(ve){
+ const [r,c]=veSel;if(!veNodeOk(r,c))return;
+ if(!Number.isFinite(ve)||ve<1||ve>200){toast('VE — від 1 до 200 %.',true);drawVe();return;}
+ const mv=mvOfVe(ve,info.rpm[c],info.kpa[r]);
+ if(mv==null){toast('Для '+Math.round(ve)+' % потрібна витрата поза характеристикою G19 → кг/год.',true);drawVe();return;}
+ if(draft[r][c]===mv)return;remember();draft[r][c]=mv;saveDraft();drawVe();
+}
+$('veGrid').addEventListener('click',e=>{const td=e.target.closest('td[data-r]');if(!td)return;veSel=[+td.dataset.r,+td.dataset.c];drawVe();if(veSrc==='d'&&veNodeOk(...veSel)){$('veInput').focus();$('veInput').select();}});
+qa('#veSrc button').forEach(b=>b.onclick=()=>{veSrc=b.dataset.s;store.set('veSrc',veSrc);if(veSrc==='a')refreshSessions();wantMaps();drawVe();});
+qa('#veAxis button').forEach(b=>b.onclick=()=>{rowAxis=b.dataset.a;qa('#rowAxis button').forEach(x=>x.classList.toggle('sel',x.dataset.a===rowAxis));drawVe();});
+$('veT').onchange=e=>{const v=Math.round(+e.target.value);if(!Number.isFinite(v)||v<-40||v>110){toast('Температура −40…110 °C.',true);drawVe();return;}veT=v;store.set('veT',v);drawVe();};
+$('veDisp').onchange=e=>{const v=+String(e.target.value).replace(',','.');if(!Number.isFinite(v)||v<0.5||v>5){toast('Об’єм 0,5–5 л.',true);drawVe();return;}veDisp=v;store.set('veDisp',v);drawVe();};
+$('veInput').onkeydown=e=>{
+ let [r,c]=veSel;
+ if(e.key==='Escape'){e.preventDefault();e.target.blur();drawVe();return;}
+ if(e.key==='Enter'||e.key.startsWith('Arrow')){e.preventDefault();const v=e.target.value.trim().replace(',','.');if(v!=='')setVe(Number(v));
+  if(e.key==='ArrowLeft')c--;if(e.key==='ArrowRight'||e.key==='Enter')c++;if(e.key==='ArrowUp')r--;if(e.key==='ArrowDown')r++;
+  veSel=[clamp(r,0,15),clamp(c,0,15)];e.target.blur();drawVe();if(veNodeOk(...veSel)){e.target.focus();e.target.select();}}
+};
+$('vePlus').onclick=()=>{const [r,c]=veSel,x=draft[r][c];const ve=x==null?null:veOf(x,info.rpm[c],info.kpa[r]);if(ve!=null)setVe(Math.round(ve)+1);};
+$('veMinus').onclick=()=>{const [r,c]=veSel,x=draft[r][c];const ve=x==null?null:veOf(x,info.rpm[c],info.kpa[r]);if(ve!=null)setVe(Math.round(ve)-1);};
+$('veUndo').onclick=()=>{if(!undos.length)return;draft=JSON.parse(undos.pop());saveDraft();drawVe();};
+$('veFill').onclick=async()=>{
+ // VE змінюється по сітці плавно: порожні комірки — лінійно між найближчими заповненими в рядку, інакше в стовпці.
+ const veAt=(r,c)=>{const v=draft[r][c];return v==null||!veNodeOk(r,c)?null:veOf(v,info.rpm[c],info.kpa[r]);};
+ const plan=[];
+ for(let r=0;r<16;r++)for(let c=0;c<16;c++){
+  if(draft[r][c]!=null||!veNodeOk(r,c))continue;
+  const along=(get,n,i)=>{let lo=i-1,hi=i+1;while(lo>=0&&get(lo)==null)lo--;while(hi<n&&get(hi)==null)hi++;
+   if(lo>=0&&hi<n)return get(lo)+(get(hi)-get(lo))*(i-lo)/(hi-lo);return null;};
+  let ve=along(j=>veAt(r,j),16,c);if(ve==null)ve=along(i=>veAt(i,c),16,r);
+  if(ve==null)continue;const mv=mvOfVe(ve,info.rpm[c],info.kpa[r]);if(mv!=null)plan.push([r,c,mv]);
+ }
+ if(!plan.length){toast('Немає порожніх комірок між заповненими — нема з чого рахувати.',true);return;}
+ if(!await ask('Заповнити через VE?',plan.length+' порожніх комірок чернетки отримають напругу G19 за VE, інтерпольованим між сусідніми заповненими комірками (рядок, інакше стовпець), при '+veT+' °C. Скасувати можна кнопкою «Скасувати».','Заповнити'))return;
+ remember();for(const [r,c,mv] of plan)draft[r][c]=mv;saveDraft();drawVe();toast('Заповнено комірок: '+plan.length);
+};
+$('veHelp').onclick=()=>ask('VE — наповнення циліндрів','VE показує, яку частку теоретично можливого повітря двигун набирає в цьому режимі.\n\nЗа 100 % VE витрата = об’єм × тиск × оберти / 2 / (R × T), де R = 287 Дж/(кг·К), T — температура повітря. Тиск — орієнтовна шкала ДАД, оберти — вузол сітки.\n\nСправжня витрата — з напруги G19 (рідного ДМРВ або чернетки) за характеристикою «G19 → кг/год». Її взято з VanKo Flow 3.4.2 (автор поділився напрацюваннями): крива Bosch 0 280 218 116 і таблиця скетчу 2E_vaz116_sm. Для ABK автор її не перевіряв — це орієнтир, доки не зняті власні точки.\n\nНавіщо: VE по сітці змінюється плавно, а напруга — ні. Тож у VE видно хибні комірки (наприклад, 20 % чи 150 %), порожні комірки можна заповнити правдоподібно, а температура повітря враховується явно.\n\nЧернетку можна редагувати у відсотках: введіть VE, Enter або стрілки — перехід до сусідньої комірки, − / + — на 1 %. У чернетку записується відповідна напруга G19. Межі 0 і 7000 об/хв та тиск нижче 15 кПа — поза моделлю, їх редагують на вкладці «Карта».\n\nДжерело «Аналіз» — середнє VE з кадрів вибраного сеансу (фільтри — на вкладці «Аналіз»).');
 
 /* ---------- Демо: змодельована плата ---------- */
 let sim={t:0,start:null,cells:Array.from({length:3},()=>Array.from({length:256},()=>[0,0,0,0]))};
@@ -1082,7 +1204,7 @@ $('connect').onclick=async()=>{
 };
 function wantMaps(){
  if(demo||link.status==='offline')return;
- const maps=tab==='map'?(mapM==='d'?[0,2]:[+mapM]):[];
+ const maps=tab==='map'?(mapM==='d'?[0,2]:[+mapM]):tab==='ve'&&/^[012]$/.test(veSrc)?[+veSrc]:[];
  fetch('/api/maps',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({maps})}).catch(()=>{});
 }
 
@@ -1105,9 +1227,9 @@ function refreshAll(){
  $('recDot').hidden=!recording;$('pause').textContent=paused?'▶ Далі':'❚❚ Пауза';
  const ll=$('liveLine');ll.classList.toggle('on',on||demo);
  ll.textContent=demo?'Демо · змодельовані сигнали · запис на плату неможливий':on?(link.link==='serial'?'Кабель ':'Wi-Fi ')+link.target+' · '+(info._default?'':info.name+' '+info.fw+' · ')+'лише читання':busy?'Під’єднання до '+link.target+'…':'Плата від’єднана · дані не надходять';
- renderLive();drawMap();drawLog();drawAnalysis();
+ renderLive();drawMap();drawLog();drawAnalysis();drawVe();
 }
-setInterval(()=>{if(tab==='monitor')renderLive();else if(tab==='map')drawMap();else if(tab==='analysis'&&recording&&performance.now()-anDrawn>1000){anDrawn=performance.now();drawAnalysis();}else if(tab==='log'&&recording)drawLog();},100);
+setInterval(()=>{if(tab==='monitor')renderLive();else if(tab==='map')drawMap();else if(tab==='ve'&&document.activeElement!==$('veInput'))drawVe();else if(tab==='analysis'&&recording&&performance.now()-anDrawn>1000){anDrawn=performance.now();drawAnalysis();}else if(tab==='log'&&recording)drawLog();},100);
 setInterval(()=>{if(recording){renderAside(paused?frozen.at(-1):live);refreshSessions();}renderProblems();},1000);
 window.addEventListener('keydown',e=>{if(e.key===' '&&e.target===document.body){e.preventDefault();$('pause').click();}});
 
