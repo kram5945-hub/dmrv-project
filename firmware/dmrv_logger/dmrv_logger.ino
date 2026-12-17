@@ -202,7 +202,7 @@ void handleCommand(char* line) {
     if (g_live) pc::setFast(false);
     Serial.printf("# live %s\n", g_live ? "on" : "off");
   } else if (!strcmp(cmd, "pc") && !settings::pcUsbOn()) {
-    Serial.println("# pc link is off: turn on 'PC program - cable' on the board settings page");
+    Serial.println("# pc link is off: on the board settings page tick 'PC program' and choose Cable");
   } else if (!strcmp(cmd, "pc")) {
     // Програма на ПК (tools/pc/). Лише читання.
     if (arg && !strcmp(arg, "info")) {
