@@ -145,6 +145,8 @@ public:
 
   bool remove(const char* name) { return cmd("DELE %s", name) == 250; }
 
+  bool alive() { return ctrl_.connected(); }
+
   void close() {
     if (ctrl_.connected()) { send("QUIT"); reply(); }
     ctrl_.stop();
@@ -391,7 +393,8 @@ void clearAll(const settings::Net& n, char* res, size_t len) {
 
 // Відправляє один закритий файл. true — NAS підтвердив отримання.
 // err — для вебу (українською), err_en — для Serial (ASCII).
-bool uploadOne(uint16_t idx, const settings::Net& n, char* out_name, size_t name_len, char* err, size_t err_len,
+// Передає один файл через уже відкрите з'єднання ftp (вхід і папку робить taskFn один раз на чергу).
+bool uploadOne(Ftp& ftp, uint16_t idx, char* out_name, size_t name_len, char* err, size_t err_len,
                char* err_en, size_t err_en_len) {
   flash::Reader r;
   if (!r.open(idx)) {
@@ -419,9 +422,8 @@ bool uploadOne(uint16_t idx, const settings::Net& n, char* out_name, size_t name
   char tmp[72];
   snprintf(tmp, sizeof(tmp), ".%s.part", name);
 
-  Ftp ftp;
-  bool ok = ftp.open(n);
-  if (ok) {
+  bool ok = true;
+  {
     char src[16];
     snprintf(src, sizeof(src), "flash:%u", idx);
     ok = ftp.store(tmp, name, [&](Print& out) {
@@ -442,17 +444,36 @@ bool uploadOne(uint16_t idx, const settings::Net& n, char* out_name, size_t name
     strlcpy(err, ftp.err, err_len);
     strlcpy(err_en, ftp.err_en, err_en_len);
   }
-  if (ok) pruneOld(ftp);
-  ftp.close();
   r.close();
   if (ok) strlcpy(out_name, name, name_len);
   return ok;
 }
 
+// Одне з'єднання FTP на всю чергу файлів (оптимізація 17.12.2026): вхід і папка — один раз, далі файл за
+// файлом; закривається, коли черга порожня (тоді ж — очищення старих файлів на NAS), після помилки, на час
+// оновлення прошивки або коли змінились налаштування NAS. Менше з'єднань — швидше й менше завислих сеансів.
+Ftp s_ftp;
+bool s_ftp_open = false;
+bool s_sent_since_prune = false;
+char s_ftp_key[200] = "";   // адреса/порт/користувач/папка, з якими відкрито з'єднання
+
+void ftpKey(const settings::Net& n, char* out, size_t len) {
+  snprintf(out, len, "%s|%u|%s|%s", n.ftp_host, n.ftp_port, n.ftp_user, n.ftp_dir);
+}
+
+// Закрити з'єднання; якщо щось відправлено — спершу прибрати старі файли на NAS (один раз на чергу).
+void sessionEnd(bool prune) {
+  if (!s_ftp_open) return;
+  if (prune && s_sent_since_prune && s_ftp.alive()) pruneOld(s_ftp);
+  s_sent_since_prune = false;
+  s_ftp.close();
+  s_ftp_open = false;
+}
+
 void taskFn(void*) {
   for (;;) {
-    vTaskDelay(pdMS_TO_TICKS(2000));
-    if (g_pause) { setState("пауза: оновлення прошивки"); continue; }
+    vTaskDelay(pdMS_TO_TICKS(s_ftp_open ? 50 : 2000));   // у черзі — наступний файл одразу
+    if (g_pause) { sessionEnd(false); setState("пауза: оновлення прошивки"); continue; }
     const settings::Net n = settings::get();
     // Очищення NAS на запит власника — незалежно від того, чи ввімкнена відправка.
     if (g_clear_req) {
@@ -466,9 +487,9 @@ void taskFn(void*) {
       g_clear_req = false;
       continue;
     }
-    if (!n.upload_on) { setState("вимкнено в налаштуваннях"); continue; }
-    if (!settings::ftpConfigured()) { setState("NAS не налаштовано"); continue; }
-    if (!home_net::connected()) { setState("немає домашньої мережі"); continue; }
+    if (!n.upload_on) { sessionEnd(true); setState("вимкнено в налаштуваннях"); continue; }
+    if (!settings::ftpConfigured()) { sessionEnd(false); setState("NAS не налаштовано"); continue; }
+    if (!home_net::connected()) { sessionEnd(false); setState("немає домашньої мережі"); continue; }
     if (g_retry_wait && static_cast<int32_t>(millis() - g_next_try_ms) < 0) {
       setState("пауза після помилки");
       continue;
@@ -476,7 +497,23 @@ void taskFn(void*) {
     g_retry_wait = false;
 
     const uint16_t idx = flash::oldestClosed();
-    if (!idx) { setState("усе відправлено"); continue; }
+    if (!idx) { sessionEnd(true); setState("усе відправлено"); continue; }
+
+    char key[sizeof(s_ftp_key)];
+    ftpKey(n, key, sizeof(key));
+    if (s_ftp_open && (!s_ftp.alive() || strcmp(key, s_ftp_key) != 0)) sessionEnd(false);
+    if (!s_ftp_open) {
+      if (!s_ftp.open(n)) {
+        setError(s_ftp.err);
+        g_next_try_ms = millis() + NAS_RETRY_MS;
+        g_retry_wait = true;
+        Serial.printf("# NAS: not connected: %s\n", s_ftp.err_en);
+        s_ftp.close();
+        continue;
+      }
+      s_ftp_open = true;
+      strlcpy(s_ftp_key, key, sizeof(s_ftp_key));
+    }
 
     flash::setBusy(idx);
     xSemaphoreTake(g_mtx, portMAX_DELAY);
@@ -487,7 +524,9 @@ void taskFn(void*) {
     char name[64] = "";
     char err[96] = "";
     char err_en[64] = "";
-    const bool ok = uploadOne(idx, n, name, sizeof(name), err, sizeof(err), err_en, sizeof(err_en));
+    const bool ok = uploadOne(s_ftp, idx, name, sizeof(name), err, sizeof(err), err_en, sizeof(err_en));
+    if (ok) s_sent_since_prune = true;
+    else sessionEnd(false);   // після помилки — нове з'єднання на наступній спробі
     flash::setBusy(0);
 
     xSemaphoreTake(g_mtx, portMAX_DELAY);
