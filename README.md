@@ -1,2 +1,10 @@
-# dmrv-project
-ESP32-based automotive MAF sensor logger and diagnostic project
+# dmrv-project — Digifant MAP
+
+Заміна механічного витратоміра (ДМРВ) Audi 80 B4 ABK (Digifant) на датчик тиску (MAP) + оберти: плата на ESP32
+записує сигнали, вчиться карті «ДАД + оберти → ДМРВ» і готує вихід G19 для ЕБУ.
+
+- [firmware/](firmware/README.md) — прошивка ESP32 (як влаштована, збірка, оновлення, логи, NAS, веб, Serial).
+- [tools/](tools/README.md) — збірка й допоміжні скрипти.
+- [releases/](releases/README.md) — архів ранніх збірок.
+
+Специфікації, рішення й журнал робіт — у Notion («Поточний стан і журнал робіт», «Завдання прошивки ДМРВ»).
