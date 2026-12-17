@@ -94,6 +94,9 @@ void startupPathFor(uint16_t index, char* buf, size_t len) {
   snprintf(buf, len, "/cap_%03u.s", static_cast<unsigned>(index));
 }
 
+void idxRemove(uint16_t i);   // індекс файлів у пам'яті — нижче
+void idxReset();
+
 // Видаляє лог, його файл часу й позначку логу запуску.
 bool removeFiles(uint16_t index) {
   char path[24];
@@ -102,7 +105,9 @@ bool removeFiles(uint16_t index) {
   startupPathFor(index, path, sizeof(path));
   if (FSX().exists(path)) FSX().remove(path);
   pathFor(index, path, sizeof(path));
-  return FSX().remove(path);
+  const bool ok = FSX().remove(path);
+  if (ok || !FSX().exists(path)) idxRemove(index);
+  return ok;
 }
 
 // Поточний реальний час у мс, або 0, якщо годинник ще не синхронізовано.
@@ -142,9 +147,79 @@ void forEachIndex(Fn fn) {
   closedir(d);
 }
 
+// Індекс файлів у пам'яті (оптимізація 17.12.2026): відсортовані номери всіх логів на картці, включно з
+// відкритим. Каталог читається лише раз після монтування (або коли індекс скинуто); далі — додавання при
+// створенні й вилучення при видаленні. Під час роботи обходів картки немає зовсім. Понад IDX_CAP файлів
+// (картку наповнили іншою прошивкою) — запасний шлях: обхід каталогу, як раніше.
+constexpr uint16_t IDX_CAP = SD_MAX_FILES + 16;   // 2 байти на файл
+uint16_t s_idx[IDX_CAP];
+uint16_t s_idx_n = 0;
+bool s_idx_valid = false;      // false — перебудувати при першому запиті
+bool s_idx_overflow = false;   // файлів більше IDX_CAP — працюємо обходом
+SemaphoreHandle_t s_idx_mtx = nullptr;
+
+struct IdxLock {
+  IdxLock() {
+    if (!s_idx_mtx) s_idx_mtx = xSemaphoreCreateMutex();
+    xSemaphoreTake(s_idx_mtx, portMAX_DELAY);
+  }
+  ~IdxLock() { xSemaphoreGive(s_idx_mtx); }
+};
+
+void idxInsertLocked(uint16_t i) {
+  if (s_idx_n >= IDX_CAP) { s_idx_overflow = true; return; }
+  uint16_t pos = s_idx_n;
+  while (pos > 0 && s_idx[pos - 1] > i) pos--;
+  if (pos > 0 && s_idx[pos - 1] == i) return;   // уже є
+  memmove(&s_idx[pos + 1], &s_idx[pos], (s_idx_n - pos) * sizeof(uint16_t));
+  s_idx[pos] = i;
+  s_idx_n++;
+}
+
+// Готовий індекс (під замком). false — файлів забагато, викликач робить обхід.
+bool idxReadyLocked() {
+  if (!s_ok) return false;
+  if (!s_idx_valid) {
+    s_idx_n = 0;
+    s_idx_overflow = false;
+    forEachIndex([&](uint16_t i) { idxInsertLocked(i); });
+    s_idx_valid = true;
+  }
+  return !s_idx_overflow;
+}
+
+void idxReset() {
+  IdxLock l;
+  s_idx_valid = false;
+}
+
+void idxAdd(uint16_t i) {
+  IdxLock l;
+  if (s_idx_valid && !s_idx_overflow) idxInsertLocked(i);
+}
+
+void idxRemove(uint16_t i) {
+  IdxLock l;
+  if (!s_idx_valid || s_idx_overflow) return;
+  for (uint16_t k = 0; k < s_idx_n; ++k)
+    if (s_idx[k] == i) {
+      memmove(&s_idx[k], &s_idx[k + 1], (s_idx_n - k - 1) * sizeof(uint16_t));
+      s_idx_n--;
+      return;
+    }
+}
+
 // Найменший номер серед закритих файлів (кандидат на видалення при ротації).
 uint16_t oldestClosedIndex() {
   if (!s_ok) return 0;
+  {
+    IdxLock l;
+    if (idxReadyLocked()) {
+      for (uint16_t k = 0; k < s_idx_n; ++k)
+        if (s_idx[k] != s_open_index && s_idx[k] != s_busy_index) return s_idx[k];
+      return 0;
+    }
+  }
   uint16_t best = 0;
   forEachIndex([&](uint16_t i) {
     if (i && i != s_open_index && i != s_busy_index && (best == 0 || i < best)) best = i;
@@ -176,6 +251,7 @@ void sdLost() {
   s_ok = false;
   s_sd_state = SdState::Lost;
   s_sd_lost++;
+  idxReset();
   SD.end();
 }
 
@@ -199,6 +275,7 @@ bool mountSd() {
     return false;
   }
   s_card_bytes = SD.cardSize();
+  idxReset();   // перебудується з каталогу при першому запиті
   s_ok = true;
   s_sd_state = SdState::Ok;
   refreshSdFree();   // перший раз FAT може рахувати вільне місце довше — це ще до старту запису
@@ -207,6 +284,15 @@ bool mountSd() {
 
 uint16_t countClosed() {
   if (!s_ok) return 0;
+  {
+    IdxLock l;
+    if (idxReadyLocked()) {
+      uint16_t n = s_idx_n;
+      for (uint16_t k = 0; k < s_idx_n; ++k)
+        if (s_idx[k] == s_open_index) { n--; break; }
+      return n;
+    }
+  }
   uint16_t n = 0;
   forEachIndex([&](uint16_t i) {
     if (i && i != s_open_index) n++;
@@ -246,6 +332,7 @@ bool begin() {
   // втратити логи; користувач вирішує сам (кнопка на веб-сторінці або "format YES").
   if (!s_ok && !partitionHasLittleFs()) {
     s_ok = LittleFS.format() && LittleFS.begin(false);
+  idxReset();
     s_auto_formatted = s_ok;
   }
   return s_ok;
@@ -262,6 +349,7 @@ bool format() {
   }
   LittleFS.end();
   s_ok = LittleFS.format() && LittleFS.begin(false);
+  idxReset();
   return s_ok;
 }
 
@@ -301,6 +389,15 @@ uint16_t fileCount() { return countClosed(); }
 
 uint16_t closedIndices(uint16_t* out, uint16_t max) {
   if (!s_ok || !out || !max) return 0;
+  {
+    IdxLock l;
+    if (idxReadyLocked()) {   // max найбільших, за спаданням
+      uint16_t n = 0;
+      for (int k = static_cast<int>(s_idx_n) - 1; k >= 0 && n < max; --k)
+        if (s_idx[k] != s_open_index) out[n++] = s_idx[k];
+      return n;
+    }
+  }
   uint16_t n = 0;   // out тримається відсортованим за спаданням; лишаються max найбільших
   forEachIndex([&](uint16_t idx) {
     if (!idx || idx == s_open_index) return;
@@ -314,6 +411,10 @@ uint16_t closedIndices(uint16_t* out, uint16_t max) {
 
 uint16_t lastIndex() {
   if (!s_ok) return 0;
+  {
+    IdxLock l;
+    if (idxReadyLocked()) return s_idx_n ? s_idx[s_idx_n - 1] : 0;
+  }
   uint16_t best = 0;
   forEachIndex([&](uint16_t i) {
     if (i > best) best = i;
@@ -323,6 +424,14 @@ uint16_t lastIndex() {
 
 uint16_t lastClosedIndex() {
   if (!s_ok) return 0;
+  {
+    IdxLock l;
+    if (idxReadyLocked()) {
+      for (int k = static_cast<int>(s_idx_n) - 1; k >= 0; --k)
+        if (s_idx[k] != s_open_index) return s_idx[k];
+      return 0;
+    }
+  }
   uint16_t best = 0;
   forEachIndex([&](uint16_t i) {
     if (i && i != s_open_index && i > best) best = i;
@@ -494,6 +603,7 @@ uint16_t openNewCapture(const CaptureFixedMeta& meta) {
   }
   s_open_file.flush();
   s_open_index = index;
+  idxAdd(index);
   // Час початку: якщо годинник уже синхронізований — одразу; інакше його допише
   // home_net при першій синхронізації. Старий файл часу з тим самим номером прибираємо.
   char tpath[24];
