@@ -33,6 +33,7 @@ void bypassLoop() {
   g19::setBypassActive(true);
   bool cont_ok = s_ads->startContinuous(ADS_CH_REF);
   int64_t cont_retry_us = 0;
+  int64_t cfg_check_us = 0;
   TickType_t wake = xTaskGetTickCount();
   int64_t start_us = esp_timer_get_time();
   int64_t last_ok_us = start_us;
@@ -53,9 +54,22 @@ void bypassLoop() {
       cont_ok = s_ads->startContinuous(ADS_CH_REF);
       if (cont_ok) start_us = now;
     }
-    // Перший результат безперервного режиму — через одне перетворення (~1,2 мс).
+    // Контроль конфігурації (issue #98, п. 2): раз на BYPASS_CFG_CHECK_US, а також одразу, якщо прийшов
+    // нуль чи від'ємне (після скидання регістр результату = 0; справжній ДМРВ навіть на зупиненому двигуні
+    // дає > 0). Не той режим — у ЦАП не пишемо (вихід завмирає), безперервний режим перезапускаємо.
     int16_t raw = 0;
-    const bool ok = cont_ok && now - start_us >= 2000 && s_ads->readLast(raw);
+    bool ok = cont_ok && now - start_us >= 2000 && s_ads->readLast(raw);
+    if (cont_ok && (now - cfg_check_us >= BYPASS_CFG_CHECK_US || (ok && raw <= 0))) {
+      cfg_check_us = now;
+      if (!s_ads->continuousOk(ADS_CH_REF)) {
+        s_stats.bypass_cfg_lost++;
+        ok = false;
+        cont_ok = s_ads->startContinuous(ADS_CH_REF);
+        cont_retry_us = now;
+        if (cont_ok) start_us = now;   // перший результат — через ~1,2 мс, до того не пишемо
+      }
+    }
+    if (ok && raw <= 0) ok = false;   // нуль у ЦАП не віддаємо
     if (ok) {
       ref_raw = raw;
       have = true;

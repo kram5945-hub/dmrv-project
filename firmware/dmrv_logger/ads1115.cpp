@@ -92,6 +92,15 @@ bool Ads1115::startContinuous(uint8_t channel) {
   return writeReg(REG_CONFIG, mux | ADS_PGA_BITS | ADS_DR_BITS | CFG_COMP_OFF);
 }
 
+bool Ads1115::continuousOk(uint8_t channel) {
+  if (channel > 3) return false;
+  uint16_t v = 0;
+  if (!readReg(REG_CONFIG, v)) return false;
+  const uint16_t mux = static_cast<uint16_t>(0x4 + channel) << 12;
+  const uint16_t want = mux | ADS_PGA_BITS | ADS_DR_BITS | CFG_COMP_OFF;
+  return (v & 0x7FFF) == (want & 0x7FFF);   // біт 15 (OS) при читанні — стан перетворення, не порівнюємо
+}
+
 bool Ads1115::readLast(int16_t& raw) {
   uint16_t value;
   if (!readReg(REG_CONVERSION, value)) return false;

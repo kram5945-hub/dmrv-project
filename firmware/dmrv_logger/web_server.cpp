@@ -1470,6 +1470,9 @@ void handleTrend() {
 String g_update_err;
 bool g_update_resume = false;   // чи відновлювати логування, якщо оновлення не вдалося
 bool g_update_busy = false;     // іде прийом файлу прошивки
+bool g_update_refused = false;  // відмова: двигун працює (#98, п. 3)
+bool g_restart_when_stopped = false;   // прошивку записано при працюючому двигуні — перезапуск після зупинки
+uint32_t g_stopped_since_ms = 0;
 uint32_t g_update_last_ms = 0;  // останній отриманий шматок
 
 // Оновлення не вдалося або обірвалося: стара прошивка лишається — повернути логування й NAS.
@@ -1484,6 +1487,14 @@ void handleUpdateUpload() {
   HTTPUpload& up = server.upload();
   if (up.status == UPLOAD_FILE_START) {
     g_update_err = "";
+    g_update_refused = false;
+    // Issue #98, п. 3: при працюючому двигуні не оновлюємо — запис у flash зупиняє цикл, а наприкінці
+    // плата перезапускається. Без сигналу обертів перевірка не спрацює (видно лише за обертами).
+    if (sampler::engineRunning()) {
+      g_update_refused = true;
+      g_update_err = "двигун працює (є оберти) — заглушіть двигун і повторіть";
+      return;
+    }
     g_update_resume = capture::active();
     g_update_busy = true;
     g_update_last_ms = millis();
@@ -1502,7 +1513,7 @@ void handleUpdateUpload() {
     if (g_update_err.isEmpty() && !Update.end(true)) g_update_err = Update.errorString();
   } else if (up.status == UPLOAD_FILE_ABORTED) {
     // Раніше тут лишалися зупиненими логування (до перезапуску) — тепер прибираємо одразу.
-    g_update_err = "завантаження перервано";
+    if (!g_update_refused) g_update_err = "завантаження перервано";
     updateCleanup();
   }
 }
@@ -1511,8 +1522,19 @@ void handleUpdateDone() {
   if (g_update_err.isEmpty() && !Update.isFinished()) g_update_err = "файл не отримано";
   if (!g_update_err.isEmpty()) {
     updateCleanup();
-    server.send(500, "text/plain; charset=utf-8",
+    server.send(g_update_refused ? 409 : 500, "text/plain; charset=utf-8",
                 "Помилка оновлення: " + g_update_err + ". Стара прошивка працює далі.");
+    return;
+  }
+  // Ще раз перед перезапуском (#98, п. 3): двигун завели під час завантаження — нова прошивка вже записана
+  // й стане при наступному запуску, а сам перезапуск — коли двигун зупиниться (web::loop).
+  if (sampler::engineRunning()) {
+    g_restart_when_stopped = true;
+    if (g_update_resume) capture::start(nullptr);   // до перезапуску лог і NAS працюють далі
+    g_update_busy = false;
+    nas::pauseForUpdate(false);
+    server.send(200, "text/plain; charset=utf-8",
+                "Прошивку записано. Двигун працює — плата перезапуститься сама після його зупинки.");
     return;
   }
   server.send(200, "text/plain; charset=utf-8", "Прошивку оновлено. Плата перезапускається…");
@@ -1724,6 +1746,16 @@ bool apOn() { return g_ap_on; }
 void loop() {
   if (!g_started) return;
   server.handleClient();
+  // Нова прошивка вже записана, а двигун працював: перезапуск, коли обертів немає 3 с поспіль (#98, п. 3).
+  if (g_restart_when_stopped) {
+    if (sampler::engineRunning()) g_stopped_since_ms = 0;
+    else if (!g_stopped_since_ms) g_stopped_since_ms = millis();
+    else if (millis() - g_stopped_since_ms > 3000) {
+      Serial.println("# firmware update: engine stopped - restarting into the new firmware");
+      delay(100);
+      ESP.restart();
+    }
+  }
   // Страховка: прийом прошивки завис (з'єднання зникло без сповіщення) — за 30 с повернути логування й NAS.
   if (g_update_busy && millis() - g_update_last_ms > 30000) {
     Serial.println("# firmware update: no data for 30 s, cancelled - old firmware keeps running");

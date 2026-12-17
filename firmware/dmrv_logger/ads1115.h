@@ -22,6 +22,10 @@ public:
   // будь-який readSingle() (він пише повну конфігурацію з одиночним режимом).
   bool startContinuous(uint8_t channel);
   bool readLast(int16_t& raw);
+  // Чи АЦП досі в безперервному режимі на цьому каналі (issue #98, п. 2): після скидання (просідання
+  // живлення) ADS1115 відповідає по I²C, але вже в одиночному режимі за замовчуванням і нічого не міряє.
+  // false — конфігурація не збігається або регістр не прочитався.
+  bool continuousOk(uint8_t channel);
   static float rawToVolts(int16_t raw);   // напруга на виводі ADS1115
 
 private:

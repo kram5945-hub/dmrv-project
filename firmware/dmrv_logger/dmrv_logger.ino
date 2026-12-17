@@ -33,6 +33,7 @@
 #include "pc_link.h"
 #include "net_diag.h"
 #include "boot_info.h"
+#include <esp_system.h>
 
 namespace {
 
@@ -110,8 +111,9 @@ void printStatus() {
                 static_cast<unsigned long>(cs.late_cycles));
   if (g19::bypassActive())
     Serial.printf("# BYPASS: G19 = MAF input; loops %lu, max gap between DAC writes %lu us, "
-                  "A1 read errors %lu\n", static_cast<unsigned long>(cs.bypass_loops),
-                  static_cast<unsigned long>(cs.bypass_max_gap_us), static_cast<unsigned long>(cs.bypass_read_errors));
+                  "A1 read errors %lu, ADS1115 lost continuous mode %lu\n", static_cast<unsigned long>(cs.bypass_loops),
+                  static_cast<unsigned long>(cs.bypass_max_gap_us), static_cast<unsigned long>(cs.bypass_read_errors),
+                  static_cast<unsigned long>(cs.bypass_cfg_lost));
   Serial.printf("# ADS1115: retries %lu, of them failed %lu\n", static_cast<unsigned long>(cs.ads_retries),
                 static_cast<unsigned long>(cs.ads_retry_failed));
   Serial.printf("# lambda (A2): %s, reads %lu, errors %lu\n", settings::lambdaOn() ? "connected" : "off",
@@ -400,7 +402,11 @@ void setup() {
   settings::begin();   // NVS: стартове значення G19 потрібне вже тут (кілька мс)
   Wire.begin(static_cast<int>(PIN_I2C_SDA), static_cast<int>(PIN_I2C_SCL), I2C_CLOCK_HZ);
   Wire.setTimeOut(5);
-  const bool dac_ok = g19::begin(Wire, settings::get().g19_start_mv);
+  // Issue #98, п. 1: після програмного перезапуску (сторожовий таймер, panic, оновлення) з увімкненим
+  // байпасом ЦАП живлення не втрачав і видає робочу напругу — стартову не пишемо, інакше провал G19.
+  // Після ввімкнення живлення ЦАП і так стартує зі своєї EEPROM — тоді пишемо, як раніше.
+  const bool keep_g19 = settings::get().bypass_on && boot_info::reason() != ESP_RST_POWERON;
+  const bool dac_ok = g19::begin(Wire, settings::get().g19_start_mv, keep_g19);
   // Байпас (заводська схема) зберігається: якщо був увімкнений — цикл одразу стартує в ньому.
   // Якщо ЦАП при старті не відповів, цикл двигуна шукатиме його знову й увімкне байпас, щойно знайде.
   if (g19::present() && settings::get().bypass_on) g19::setBypass(true);

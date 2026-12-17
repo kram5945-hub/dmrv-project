@@ -13,7 +13,8 @@ namespace g19 {
 // Шукає MCP4725 (MCP4725_ADDR_1, потім MCP4725_ADDR_2), читає його EEPROM і встановлює
 // на виході стартове значення start_mv (лише регістр ЦАП; EEPROM не змінюється).
 // Викликати одразу після Wire.begin().
-bool begin(TwoWire& wire, uint16_t start_mv);
+// keep_output — не писати стартове значення (програмний перезапуск у байпасі: ЦАП тримає робочу напругу).
+bool begin(TwoWire& wire, uint16_t start_mv, bool keep_output = false);
 bool present();
 // Якщо при старті ЦАП не відповів (наприклад, після подачі живлення він ще не готовий) —
 // цикл двигуна повторює пошук раз на G19_PROBE_RETRY_MS. true — саме зараз знайшовся

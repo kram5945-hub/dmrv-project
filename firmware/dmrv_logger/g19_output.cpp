@@ -65,13 +65,20 @@ void request(uint16_t mv, bool test) {
   portEXIT_CRITICAL(&s_mux);
 }
 
+uint16_t s_dac_code_read = 0;   // регістр ЦАП, прочитаний разом з EEPROM (що зараз на виході)
+
 bool readEeprom(uint16_t& code, uint8_t& pd) {
   if (s_wire->requestFrom(static_cast<uint16_t>(s_addr), static_cast<size_t>(5), true) != 5) return false;
   uint8_t b[5];
   for (uint8_t& x : b) x = s_wire->read();
+  s_dac_code_read = static_cast<uint16_t>((b[1] << 4) | (b[2] >> 4));
   pd = (b[3] >> 5) & 0x3;
   code = static_cast<uint16_t>(((b[3] & 0x0F) << 8) | b[4]);
   return true;
+}
+
+uint16_t codeToMv(uint16_t code) {
+  return static_cast<uint16_t>(code * static_cast<float>(MCP4725_VREF_MV) / 4095.0f / G19_LOAD_COMP + 0.5f);
 }
 
 bool writeDacAndEeprom(uint16_t code) {
@@ -91,7 +98,7 @@ bool writeDacAndEeprom(uint16_t code) {
 }
 }  // namespace
 
-bool begin(TwoWire& wire, uint16_t start_mv) {
+bool begin(TwoWire& wire, uint16_t start_mv, bool keep_output) {
   s_wire = &wire;
   s_start_mv = start_mv;
   s_addr = probe(MCP4725_ADDR_1) ? MCP4725_ADDR_1 : (probe(MCP4725_ADDR_2) ? MCP4725_ADDR_2 : 0);
@@ -104,6 +111,12 @@ bool begin(TwoWire& wire, uint16_t start_mv) {
     s_ee_code = ee_code;
     s_ee_pd = ee_pd;
     s_ee_read = true;
+  }
+  // Issue #98, п. 1: програмний перезапуск у байпасі — ЦАП не втрачав живлення й тримає робочу напругу;
+  // стартове значення НЕ пишемо (провал G19 на ходу). Перший запис зробить байпас після першого читання A1.
+  if (keep_output && s_ee_read) {
+    s_mv = codeToMv(s_dac_code_read);   // періодичне оновлення регістра писатиме те саме, що вже на виході
+    return true;
   }
   // Тут цикл двигуна ще не запущено — пишемо напряму (лише регістр ЦАП, не EEPROM).
   if (!fastWrite(mvToCode(start_mv))) return false;

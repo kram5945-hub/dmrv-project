@@ -190,6 +190,9 @@ constexpr uint32_t SERIAL_BAUD      = 921600;
 constexpr uint16_t LIVE_INTERVAL_MS = 200;
 constexpr uint16_t PC_INTERVAL_MS   = 100;
 
+// Байпас: як часто перевіряти, що ADS1115 досі в безперервному режимі (issue #98, п. 2), мкс. ПРОПОЗИЦІЯ.
+constexpr int64_t BYPASS_CFG_CHECK_US = 10000;
+
 // Лічильники мережі й пам'яті (net_diag.h) — на сторінці налаштувань.
 constexpr uint32_t NETDIAG_PERIOD_MS = 2000;   // як часто перераховувати
 constexpr uint8_t  NETDIAG_WARN_LEFT = 3;      // попередження, коли вільних з'єднань/сокетів ≤ 3 (ПРОПОЗИЦІЯ)

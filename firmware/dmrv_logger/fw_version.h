@@ -13,7 +13,7 @@ inline const char* fwBuild() {
 #ifdef FW_BUILD
   return FW_BUILD;
 #else
-  static char b[24] = "";
+  static char b[40] = "";   // з запасом (issue #98, п. 8: -Wformat-truncation на 24)
   if (!b[0]) {
     static const char M[] = "JanFebMarAprMayJunJulAugSepOctNovDec";
     const char* d = __DATE__;   // "Dec 16 2026"
