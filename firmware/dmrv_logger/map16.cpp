@@ -1,4 +1,5 @@
 #include "map16.h"
+#include "sampler.h"
 #include <Preferences.h>
 #include <math.h>
 #include <string.h>
@@ -75,6 +76,7 @@ struct WorkSlot {
 uint32_t s_work_ver = 0;
 uint8_t s_slot_last = 1;      // куди писали востаннє (0 — «wa», 1 — «wb»)
 uint32_t s_work_saves = 0;
+uint32_t s_saved_crc = 0;     // CRC карти, що лежить у NVS (для work_map_crc32 у лозі)
 WorkSlot s_slot;              // буфер запису/читання (не на стеку)
 
 uint32_t slotCrc(const WorkSlot& s) {
@@ -93,6 +95,7 @@ bool saveWork() {
   memcpy(s_slot.mv, s_work.mv, sizeof(s_slot.mv));
   s_slot.crc = slotCrc(s_slot);
   const uint8_t slot = s_slot_last ^ 1;   // старіший
+  sampler::NvsMark nvs_mark;   // запис у flash зупиняє кеш обох ядер — рахуємо вплив на цикл G19
   Preferences p;
   bool ok = p.begin("dmrvmap", false);
   if (ok) {
@@ -104,6 +107,7 @@ bool saveWork() {
     s_work_ver = s_slot.ver;
     s_slot_last = slot;
     s_work_saves++;
+    s_saved_crc = workCrc();
   }
   return ok;
 }
@@ -213,6 +217,7 @@ void begin() {
   for (uint8_t m = 0; m < MAP16_MAPS; m++)
     for (uint8_t r = 0; r < MAP16_N; r++)
       for (uint8_t c = 0; c < MAP16_N; c++) s_mean[m][r][c] = s_cells[m][r][c].mean_mv;
+  s_saved_crc = workCrc();
 }
 
 bool resetNotice() { return s_reset_notice; }
@@ -297,6 +302,7 @@ void save() {
   memcpy(s_blob.cells, s_cells, sizeof(s_cells));
   s_dirty = false;
   portEXIT_CRITICAL(&s_mux);
+  sampler::NvsMark nvs_mark;   // запис у flash зупиняє кеш обох ядер — рахуємо вплив на цикл G19
   Preferences p;
   bool ok = p.begin("dmrvmap", false);
   if (ok) {
@@ -309,9 +315,9 @@ void save() {
 }
 }  // namespace
 
-void service(uint32_t now_ms, bool allow_save) {
+void service(uint32_t now_ms, bool allow_save, bool engine_running) {
   if (!s_dirty || !allow_save) return;
-  if (now_ms - s_last_save_ms < MAP16_SAVE_MS) return;
+  if (now_ms - s_last_save_ms < (engine_running ? MAP16_SAVE_RUN_MS : MAP16_SAVE_MS)) return;
   s_last_save_ms = now_ms;
   save();
 }
@@ -366,9 +372,11 @@ bool workLookup(float map_v, float rpm, uint16_t& mv) {
 void workSetCell(uint8_t r, uint8_t c, uint16_t mv) { s_work.mv[r][c] = mv; }   // uint16 — запис атомарний
 bool workSave() { return saveWork(); }
 uint32_t workVersion() { return s_work_ver; }
+uint32_t workSavedCrc() { return s_saved_crc; }
 uint32_t workSaveCount() { return s_work_saves; }
 
 bool workBackup(uint32_t epoch_s) {
+  sampler::NvsMark nvs_mark;   // запис у flash зупиняє кеш обох ядер — рахуємо вплив на цикл G19
   Preferences p;
   if (!p.begin("dmrvmap", false)) return false;
   uint32_t top = 0;
@@ -392,6 +400,7 @@ bool workBackup(uint32_t epoch_s) {
 }
 
 bool workRestorePrevious() {
+  sampler::NvsMark nvs_mark;   // запис у flash зупиняє кеш обох ядер — рахуємо вплив на цикл G19
   Preferences p;
   if (!p.begin("dmrvmap", false)) return false;
   int8_t best = -1;

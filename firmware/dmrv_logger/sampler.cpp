@@ -31,6 +31,12 @@ volatile bool s_reset_stats = false;
 volatile bool s_bypass_stale = false;   // у байпасі A1 давно не читається — вихід завмер
 
 // Програмний байпас: працює, доки g19::bypassRequested(). Див. G19_BYPASS_* у config.h.
+// Позначка запису в NVS (крок «запис рідше», 21.12.2026).
+volatile uint32_t s_nvs_seq = 0;      // росте на кожному початку й кінці запису
+volatile uint8_t s_nvs_depth = 0;     // скільки записів іде зараз
+uint32_t s_nvs_seq_seen = 0;          // лише цикл двигуна
+portMUX_TYPE s_nvs_mux = portMUX_INITIALIZER_UNLOCKED;
+
 // Фаза двигуна з обертів (власник 21.12.2026): лише цикл двигуна (ядро 1).
 uint8_t s_phase = PHASE_STOP;
 uint32_t s_phase_since = 0;
@@ -162,6 +168,7 @@ void taskFn(void*) {
     const uint16_t period = s_period_ms;
     const bool on_time = xTaskDelayUntil(&wake, pdMS_TO_TICKS(period)) == pdTRUE;
     const int64_t start_us = esp_timer_get_time();
+    const bool nvs_at_start = s_nvs_depth != 0;
     if (s_reset_stats) { s_stats = Stats{}; s_reset_stats = false; due_us = 0; }
     uint32_t late_us = 0;
     if (due_us) {
@@ -295,6 +302,17 @@ void taskFn(void*) {
     if (work_us > s_stats.max_cycle_us) s_stats.max_cycle_us = work_us;
     if (late_us > s_stats.max_late_us) s_stats.max_late_us = late_us;
     if (late_us > SAMPLER_LATE_US) s_stats.late_cycles++;
+    // Збіг із записом у NVS: запис ішов на початку чи в кінці циклу або почався/скінчився після попереднього.
+    {
+      const uint32_t seq = s_nvs_seq;
+      if (nvs_at_start || s_nvs_depth || seq != s_nvs_seq_seen) {
+        s_stats.nvs_cycles++;
+        if (work_us > s_stats.nvs_max_cycle_us) s_stats.nvs_max_cycle_us = work_us;
+        if (late_us > s_stats.nvs_max_late_us) s_stats.nvs_max_late_us = late_us;
+        if (late_us > SAMPLER_LATE_US) s_stats.nvs_late_cycles++;
+      }
+      s_nvs_seq_seen = seq;
+    }
 
     if (!on_time) {
       s.flags |= FLAG_LATE_SAMPLE;
@@ -354,6 +372,14 @@ uint8_t mode() { return s_mode; }
 
 Stats stats() { return s_stats; }   // 32-бітні поля; можлива розбіжність між полями на 1 цикл — несуттєво
 void resetStats() { s_reset_stats = true; }
+
+void nvsBusy(bool on) {
+  portENTER_CRITICAL(&s_nvs_mux);
+  if (on) { s_nvs_depth = s_nvs_depth + 1; s_stats.nvs_writes++; }
+  else if (s_nvs_depth) s_nvs_depth = s_nvs_depth - 1;
+  s_nvs_seq = s_nvs_seq + 1;
+  portEXIT_CRITICAL(&s_nvs_mux);
+}
 bool bypassStale() { return s_bypass_stale; }
 
 bool engineRunning() {

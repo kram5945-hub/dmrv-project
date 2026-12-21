@@ -16,7 +16,7 @@ CaptureFixedMeta currentFixedMeta() {
     m.lambda_poll_ms = LAMBDA_POLL_MS;
     m.lambda_rich_v = LAMBDA_RICH_V;
   }
-  m.work_crc = map16::workCrc();
+  m.work_crc = map16::workSavedCrc();   // збережена (програма бере з плати саме її); RAM може бути новішою до 2 хв
   m.work_crc_known = true;
   m.boot_known = true;
   m.boot_reason = boot_info::reason();
