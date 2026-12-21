@@ -9,6 +9,7 @@
 #include "map16.h"
 #include "settings.h"
 #include "fw_version.h"
+#include "web_server.h"
 
 namespace pc {
 
@@ -145,8 +146,8 @@ void printFastHeader(Print& out) {
 }
 
 void printInfo(Print& out) {
-  out.printf("{\"name\":\"" PROJECT_NAME "\",\"fw\":\"%s\",\"n\":%u,\"maps\":%u,\"rpm\":[", fwFull(),
-             static_cast<unsigned>(MAP16_N), static_cast<unsigned>(MAP16_MAPS));
+  out.printf("{\"name\":\"" PROJECT_NAME "\",\"fw\":\"%s\",\"n\":%u,\"maps\":%u,\"wifi_mode\":\"%s\",\"rpm\":[",
+             fwFull(), static_cast<unsigned>(MAP16_N), static_cast<unsigned>(MAP16_MAPS), web::apOn() ? "ap" : "sta");
   for (uint8_t c = 0; c < MAP16_N; c++) out.printf("%s%u", c ? "," : "", MAP16_RPM[c]);
   out.print("],\"kpa\":[");
   for (uint8_t r = 0; r < MAP16_N; r++) out.printf("%s%.1f", r ? "," : "", map16::rowKpa(r));
