@@ -366,6 +366,26 @@ void handleRoot() {
             "<form method=post action=/bypass style='display:block;margin:0'><input type=hidden name=on value=1>"
             "<input class='btn sec full' type=submit value='Увімкнути байпас'></form>"
             "<div class=muted style='margin-top:6px'>Увімкнений байпас: G19 повторює вхід ДМРВ (заводська схема).</div>");
+  // G19 з робочої карти (власник 21.12.2026): окремо стан і дія, як байпас.
+  if (g19::present()) {
+    if (g19::mapRequested())
+      out.print("<div class=row style='border:0;padding:12px 0 0'><span>G19 з робочої карти</span>"
+                "<span class='pill warn'>увімкнено</span></div>"
+                "<div class=muted>ЕБУ отримує напругу з робочої карти (ДАД × оберти); де карта не задана, збій ДАД "
+                "або оберти нижче 300 — рідний ДМРВ. Вимкнути — лише на зупиненому двигуні.</div>"
+                "<form method=post action=/g19map style='display:block;margin:0'><input type=hidden name=on value=0>"
+                "<input class='btn sec full' type=submit value='Вимкнути режим карти'></form>");
+    else
+      out.print("<div class=row style='border:0;padding:12px 0 0'><span>G19 з робочої карти</span>"
+                "<span class=muted>вимкнено</span></div>"
+                "<form method=post action=/g19map style='display:block;margin:0' onsubmit=\"return confirm('Увімкнути "
+                "G19 з робочої карти? Перемикач SA1 має бути в положенні 3, робоча карта — перевірена.')\">"
+                "<input type=hidden name=on value=1><input class='btn sec full' type=submit value='Увімкнути режим карти'></form>"
+                "<div class=muted style='margin-top:6px'>Стан пам'ятається й після перезапуску. Байпас має пріоритет.</div>");
+    if (server.hasArg("gm"))
+      out.print("<p><span class='pill bad'>Двигун працює: вимкнення режиму карти скинуло б G19 на стартове значення. "
+                "Спершу заглушіть двигун.</span></p>");
+  }
   out.print(
       "<script>"
       "function u(){fetch('/live').then(r=>r.json()).then(d=>{"
@@ -1131,6 +1151,12 @@ void handleLogSwitch() {
   server.send(303);
 }
 
+void handleG19Map() {
+  const bool ok = sampler::setG19Map(server.arg("on") == "1");
+  server.sendHeader("Location", ok ? "/" : "/?gm=run");
+  server.send(303);
+}
+
 void handleBypass() {
   const bool ok = sampler::setBypass(server.arg("on") == "1");
   server.sendHeader("Location", ok ? "/" : "/?bp=run");
@@ -1173,7 +1199,7 @@ void handleMap() {
             "(ABK/2E), «Різниця» — ДМРВ мінус VanKo. Карта зберігається в пам'яті плати раз на хвилину. "
             "«Робоча» — окрема карта для правок (імпорт таблиці нижче): плата змінює її лише онлайн-навчанням (якщо ввімкнено); "
             "згодом саме вона стане таблицею для виходу G19. "
-            "Лише перегляд: на вихід G19 не впливає.</p>"
+            "На вихід G19 впливає лише робоча карта і лише в режимі «G19 з робочої карти» (головна сторінка).</p>"
             "<div style='display:flex;gap:10px;flex-wrap:wrap;margin-top:10px'>"
             "<a class='btn sec' href=/map.csv>Завантажити CSV</a>"
             "<form method=post action=/map/reset style='margin:0' "
@@ -1493,6 +1519,7 @@ void handleLive() {
     static char start_s[64];
     snprintf(start_s, sizeof(start_s), "стартове значення (%.2f В)", g19::startMillivolts() / 1000.0f);
     g19_s = g19::bypassActive() ? "байпас: повторює вхід ДМРВ"
+          : g19::mapActive()    ? ((s.flags & FLAG_G19_MAP) ? "з робочої карти" : "режим карти: запасний — вхід ДМРВ")
           : g19::active()       ? "тестове значення (команда dac)"
                                 : start_s;
   }
@@ -1680,6 +1707,7 @@ void registerRoutes() {
     server.on("/nas/clear", HTTP_POST, handleNasClear);
     server.on("/g19/eeprom", HTTP_POST, handleG19Eeprom);
     server.on("/bypass", HTTP_POST, handleBypass);
+    server.on("/g19map", HTTP_POST, handleG19Map);
     server.on("/log", HTTP_POST, handleLogSwitch);
     server.on("/pclink", HTTP_POST, handlePcSwitch);
     server.on("/pc/live", HTTP_GET, handlePcLive);

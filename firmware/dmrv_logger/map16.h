@@ -64,6 +64,9 @@ bool workClear();
 uint32_t workCrc();
 // Крок 4 (онлайн-навчання; лише задача svc): комірка в RAM, збереження A/B, резервні версії.
 uint16_t workCell(uint8_t r, uint8_t c);
+// Ядро 1 (G19 з робочої карти): білінійна інтерполяція за напругою ДАД і обертами, мВ на вході ЕБУ.
+// false — хоч один з вузлів з ненульовою вагою не заданий (тоді — запасне значення).
+bool workLookup(float map_v, float rpm, uint16_t& mv);
 void workSetCell(uint8_t r, uint8_t c, uint16_t mv);   // лише RAM; у NVS — workSave()
 bool workSave();                                      // у старіший слот A/B (лічильник + 1, CRC-32)
 uint32_t workVersion();                               // лічильник версії останнього збереженого слота

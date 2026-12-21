@@ -372,5 +372,6 @@ constexpr uint8_t FLAG_RPM_NO_SIGNAL = 0x04;  // немає імпульсів �
 constexpr uint8_t FLAG_LATE_SAMPLE   = 0x08;  // цикл не вклався в період
 constexpr uint8_t FLAG_DROPPED_BEFORE = 0x10; // перед цим записом частину відкинуто (черга повна)
 constexpr uint8_t FLAG_LAMBDA_ERR    = 0x20;  // у цьому записі лямбду опитували, але ADS1115 не відповів
+constexpr uint8_t FLAG_G19_MAP      = 0x40;  // G19 у цьому записі — з робочої карти (не запасний рідний ДМРВ)
 constexpr uint8_t FLAG_ONLINE_LEARN  = 0x80;  // цим записом завершився кадр, узятий онлайн-навчанням (крок 4)
-// Біт 6 (64) вільний; біт 7 (128) — FLAG_ONLINE_LEARN.
+// Біт 6 (64) — FLAG_G19_MAP; біт 7 (128) — FLAG_ONLINE_LEARN.

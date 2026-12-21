@@ -247,6 +247,26 @@ void taskFn(void*) {
       // Онлайн-навчання (крок 4): тут лише кадри 0,2 с у чергу; навчання — у задачі svc.
       if (olearn::onSample(rpm_now, map_v, ref_v, s.flags, static_cast<uint32_t>(t_map / 1000)))
         s.flags |= FLAG_ONLINE_LEARN;
+
+      // G19 з робочої карти (власник 21.12.2026). Запасне — рідний ДМРВ, як у байпасі; не прочитався і він —
+      // вихід завмирає на останньому значенні (як у байпасі: падіння на стартове заглушило б двигун).
+      const bool want_map = g19::mapRequested() && g19::present();
+      if (want_map != g19::mapActive()) {
+        g19::setMapActive(want_map);
+        if (!want_map) g19::writeDirect(g19::startMillivolts());   // вихід з режиму — як вихід з байпасу
+      }
+      if (g19::mapActive()) {
+        uint16_t mv = 0;
+        const bool from_map = !(s.flags & FLAG_MAP_ADC_ERR) && rpm_now >= MAP16_MIN_RPM &&
+                              map16::workLookup(map_v, rpm_now, mv);
+        if (from_map) {
+          s.flags |= FLAG_G19_MAP;
+          g19::writeDirect(mv);
+        } else if (!(s.flags & FLAG_REF_ADC_ERR) && s.ref_adc > 0) {
+          g19::writeDirect(static_cast<uint16_t>(ref_v * 1000.0f + 0.5f));
+        }
+        g19::countMap(from_map);
+      }
     }
 
     // ЦАП не знайшовся при старті — шукаємо знову; знайшовся — відновлюємо збережений байпас.
@@ -322,6 +342,21 @@ bool bypassStale() { return s_bypass_stale; }
 bool engineRunning() {
   Sample s;
   return latest(s) && s.rpm_period_us != 0;
+}
+
+bool setG19Map(bool on, const char** why) {
+  if (!g19::present()) { if (why) *why = "DAC MCP4725 not found"; return false; }
+  if (!on && g19::mapRequested() && engineRunning()) {
+    if (why) *why = "engine running: output would drop to the start value. Stop the engine, then turn the map mode off";
+    return false;
+  }
+  g19::setMapMode(on);
+  settings::Net n = settings::get();
+  if (n.g19_map_on != on) {
+    n.g19_map_on = on;
+    settings::set(n);
+  }
+  return true;
 }
 
 bool setBypass(bool on, const char** why) {

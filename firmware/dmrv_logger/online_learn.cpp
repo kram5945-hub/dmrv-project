@@ -27,7 +27,7 @@ QueueHandle_t s_q = nullptr;
 
 // Лічильники (п. 2: причини пропуску — у status).
 struct Counters {
-  uint32_t frames, skip_ecu, skip_bypass, skip_flags, skip_rpm, skip_ref, skip_hold, skip_steady, skip_queue;
+  uint32_t frames, skip_ecu, skip_g19map, skip_bypass, skip_flags, skip_rpm, skip_ref, skip_hold, skip_steady, skip_queue;
   uint32_t updates, limit, order, sigma, empty, masked;
 };
 volatile Counters s_cnt{};
@@ -245,6 +245,8 @@ bool onSample(float rpm, float map_v, float ref_v, uint8_t flags, uint32_t now_m
   if (s_hn < HN) s_hn++;
   s_cnt.frames = s_cnt.frames + 1;
   if (settings::ecuSrc() != 1) { s_cnt.skip_ecu = s_cnt.skip_ecu + 1; return false; }
+  // Власник 21.12.2026: у режимі «G19 з робочої карти» навчання не працює.
+  if (g19::mapActive()) { s_cnt.skip_g19map = s_cnt.skip_g19map + 1; return false; }
   if (g19::bypassActive()) { s_cnt.skip_bypass = s_cnt.skip_bypass + 1; return false; }
   if (!s_rpm_since || now_ms - s_rpm_since < OL_RPM_SETTLE_MS) { s_cnt.skip_rpm = s_cnt.skip_rpm + 1; return false; }
   if (m_ref < OL_REF_MIN_MV || m_ref > OL_REF_MAX_MV) { s_cnt.skip_ref = s_cnt.skip_ref + 1; return false; }
@@ -343,12 +345,13 @@ void printJson(Print& out, bool with_cells) {
   char mh[65];
   maskHex(mh);
   out.printf("{\"on\":%s,\"k\":%.2f,\"step_mv\":%d,\"trip_limit_mv\":%d,\"save_min\":%u,\"frames\":%lu,"
-             "\"skip\":{\"ecu\":%lu,\"bypass\":%lu,\"flags\":%lu,\"rpm\":%lu,\"ref\":%lu,\"hold\":%lu,\"steady\":%lu,"
+             "\"skip\":{\"ecu\":%lu,\"g19map\":%lu,\"bypass\":%lu,\"flags\":%lu,\"rpm\":%lu,\"ref\":%lu,\"hold\":%lu,\"steady\":%lu,"
              "\"queue\":%lu},\"updates\":%lu,\"limit\":%lu,\"order\":%lu,\"sigma\":%lu,\"empty\":%lu,\"masked\":%lu,"
              "\"nvs_writes\":%lu,\"ver\":%lu,\"crc\":\"%08lX\",\"mask\":\"%s\",\"backups\":",
              on() ? "true" : "false", OL_K, OL_STEP_MAX_MV, OL_TRIP_LIMIT_MV,
              static_cast<unsigned>(settings::get().ol_save_min), static_cast<unsigned long>(s_cnt.frames),
-             static_cast<unsigned long>(s_cnt.skip_ecu), static_cast<unsigned long>(s_cnt.skip_bypass),
+             static_cast<unsigned long>(s_cnt.skip_ecu), static_cast<unsigned long>(s_cnt.skip_g19map),
+             static_cast<unsigned long>(s_cnt.skip_bypass),
              static_cast<unsigned long>(s_cnt.skip_flags), static_cast<unsigned long>(s_cnt.skip_rpm),
              static_cast<unsigned long>(s_cnt.skip_ref), static_cast<unsigned long>(s_cnt.skip_hold),
              static_cast<unsigned long>(s_cnt.skip_steady), static_cast<unsigned long>(s_cnt.skip_queue),
