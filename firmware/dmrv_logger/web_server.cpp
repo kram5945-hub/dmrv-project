@@ -1208,7 +1208,6 @@ void handleMap() {
             "згодом саме вона стане таблицею для виходу G19. "
             "На вихід G19 впливає лише робоча карта і лише в режимі «G19 з робочої карти» (головна сторінка).</p>"
             "<div style='display:flex;gap:10px;flex-wrap:wrap;margin-top:10px'>"
-            "<a class='btn sec' href=/map.csv>Завантажити CSV</a>"
             "<form method=post action=/map/reset style='margin:0' "
             "onsubmit=\"return confirm('Скинути карту «'+(MP===2?'робоча':'зібрана')+'»? Її комірки буде очищено.')\">"
             "<input type=hidden name=m id=rm value=0><button class='btn ghost'>Скинути цю карту</button></form></div>");
@@ -1220,15 +1219,14 @@ void handleMap() {
       "<h2>Робоча карта</h2><div class=card>"
       "<p style='margin:0 0 10px'>Контрольна сума: <b>%s</b> "
       "<span class=muted>— пишеться в кожен лог (рядок work_map_crc32), щоб знати, з якою картою їхали</span></p>"
-      "<p class=muted style='margin:0 0 10px'>Таблиця 16×16 для правок (у вольтах на вході ЕБУ): рядки — тиск (кПа), "
-      "стовпці — оберти, як на карті вище. Порожня клітинка — значення не задане. Excel з ; і десятковою комою "
-      "теж підходить. Імпорт замінює всю робочу карту; зібрана карта не змінюється.</p>"
+      "<p class=muted style='margin:0 0 10px'>Файл карти — профіль VanKo Flow (.json; власник 21.12.2026: CSV лише "
+      "в логах). Імпорт замінює всю робочу карту; зібрана карта не змінюється.</p>"
       "<div style='display:flex;gap:10px;flex-wrap:wrap'>"
       "<form method=post action=/map/work/seed style='margin:0' onsubmit=\"return confirm('Заповнити робочу карту з "
       "зібраної? Комірки, де менше %u кадрів, — з VanKo. Поточна робоча карта буде замінена.')\">"
       "<button class='btn sec'>Заповнити із зібраної</button></form>"
-      "<a class='btn sec' href=/map/work.csv>Завантажити робочу карту</a></div>"
-      "<input type=file id=wf accept='.json,.csv,.txt,application/json,text/csv' style='width:100%%;margin:12px 0 10px'>"
+      "</div>"
+      "<input type=file id=wf accept='.json,application/json' style='width:100%%;margin:12px 0 10px'>"
       "<button class='btn sec full' style='margin-top:0' onclick='wimp()'>Імпортувати робочу карту</button>"
       "<button class='btn sec full' style='margin-top:10px' onclick='wexp()'>Зберегти робочу карту в профіль VanKo</button>"
       "<p class=muted style='margin:8px 0 0'>Профіль VanKo Flow (.json) підходить без перетворень: з нього береться лише карта "
@@ -1284,20 +1282,11 @@ p.map[Math.floor(i/N)][i%N]=Math.min(255,255-p.offset,Math.max(0,Math.round((x[0
 const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:'application/json'}));
 a.download='DigifantMAP_VanKo_'+new Date().toISOString().slice(0,16).replace(/[-:]/g,'').replace('T','_')+'.json';a.click();
 s.textContent='Збережено'+(e?'; не задано на платі, лишено з файлу: '+e+' комірок':'')+'.';}catch(e){s.textContent='Не збережено: '+(typeof e==='string'?e:'помилка читання');}}
-// Імпорт робочої карти: профіль VanKo (.json) або таблиця 16×16 (перший рядок — оберти, перший стовпець — тиск), роздільник , ; або Tab.
+// Імпорт робочої карти: лише профіль VanKo (.json); CSV на сторінці карти не використовується (власник 21.12.2026).
 function wimp(){const f=document.getElementById('wf').files[0],s=document.getElementById('wst');
-if(!f){s.textContent='Оберіть профіль VanKo (.json) або таблицю (.csv).';return;}
+if(!f){s.textContent='Оберіть профіль VanKo (.json).';return;}
 const rd=new FileReader();rd.onload=async()=>{let lines;try{
-const tx=String(rd.result).replace(/^\uFEFF/,'');if(tx.trim()[0]==='{')lines=vkl(vkp(tx));else{
-const L=tx.replace(/\r/g,'').split('\n').filter(x=>x.trim().length);
-if(L.length<17)throw'у файлі менше 17 рядків (заголовок + 16 рядків тиску)';
-const h=L[0],d=(h.split(';').length>=17)?';':(h.split('\t').length>=17?'\t':',');
-const hd=h.split(d);if(hd.length<17)throw'у першому рядку менше 17 стовпців';
-for(let c=0;c<N;c++){if(parseInt(hd[c+1].replace(/"/g,''),10)!==C[c])throw'оберти в заголовку не збігаються з сіткою (стовпець '+(c+2)+')';}
-lines=[];for(let r=0;r<N;r++){const p=L[r+1].split(d);if(p.length<17)throw'рядок '+(r+2)+': менше 17 значень';
-for(let c=0;c<N;c++){let v=p[c+1].replace(/"/g,'').trim();if(d!==',')v=v.replace(',','.');if(v==='')continue;
-const x=parseFloat(v);if(!isFinite(x)||x<0||x>5)throw'рядок '+(r+2)+', стовпець '+(c+2)+': «'+v+'» (треба 0–5 В)';
-lines.push(r+','+c+','+Math.round(x*1000));}}}
+lines=vkl(vkp(String(rd.result).replace(/^\uFEFF/,'')));
 if(!lines.length)throw'жодного значення';}catch(e){s.textContent='Не імпортовано: '+e;return;}
 if(!confirm('Замінити робочу карту даними з '+f.name+' ('+lines.length+' комірок)?'))return;
 s.textContent='Надсилаю…';
@@ -1335,61 +1324,7 @@ void handleMapJson() {
   out.finish();
 }
 
-void handleMapCsv() {
-  map16::CellGrid& cells = map16::scratch();
-  int8_t cr, cc, cm;
-  server.sendHeader("Content-Disposition", "attachment; filename=dmrv_map16.csv");
-  ChunkedPrint out(server);
-  beginChunked("text/csv; charset=utf-8");
-  out.print("row,col,kpa_est,map_v_est,rpm,maf_v_mean,maf_v_min,maf_v_max,frames,vanko_v,delta_v\n");
-  for (uint8_t m = 0; m < MAP16_MAPS; m++) {
-  map16::snapshot(m, cells, cr, cc, cm);
-  for (uint8_t r = 0; r < MAP16_N; r++)
-    for (uint8_t c = 0; c < MAP16_N; c++) {
-      const map16::Cell& x = cells[r][c];
-      const float vk = map16::vankoMv(r, c) / 1000.0f;
-      out.printf("%u,%u,%.1f,%.3f,%u,", r, c, map16::rowKpa(r),
-                 map16::rowMapV(r), MAP16_RPM[c]);
-      if (x.n) out.printf("%.3f,%.3f,%.3f,%u,%.3f,%.3f\n", x.mean_mv / 1000.0f, x.min_mv / 1000.0f,
-                          x.max_mv / 1000.0f, x.n, vk, x.mean_mv / 1000.0f - vk);
-      else out.printf(",,,0,%.3f,\n", vk);
-    }
-  }
-  out.finish();
-}
-
-void handleMapReset() {
-  const uint8_t m = static_cast<uint8_t>(server.arg("m").toInt());
-  if (m != 0 && m != 2) { server.send(400, "text/plain", "m: 0 (collected) or 2 (work)"); return; }
-  if (m == 2) map16::workClear();
-  else map16::reset(map16::COLLECTED_MAP);
-  server.sendHeader("Location", "/map");
-  server.send(303);
-}
-
-// Робоча карта — таблиця 16×16 для правок: перший рядок — оберти, перший стовпець — тиск (кПа, орієнтовно),
-// значення — вольти на вході ЕБУ (3 знаки), порожньо — не задано. Лише ASCII.
-void handleMapWorkCsv() {
-  map16::MvGrid& w = map16::scratchMv();   // svc
-  map16::workSnapshot(w);
-  server.sendHeader("Content-Disposition", "attachment; filename=dmrv_map_work.csv");
-  ChunkedPrint out(server);
-  beginChunked("text/csv; charset=utf-8");
-  out.print("kpa/rpm");
-  for (uint8_t c = 0; c < MAP16_N; c++) out.printf(",%u", MAP16_RPM[c]);
-  out.print("\n");
-  for (uint8_t r = 0; r < MAP16_N; r++) {
-    out.printf("%.0f", map16::rowKpa(r));
-    for (uint8_t c = 0; c < MAP16_N; c++) {
-      if (w[r][c] == map16::WORK_EMPTY) out.print(",");
-      else out.printf(",%.3f", w[r][c] / 1000.0f);
-    }
-    out.print("\n");
-  }
-  out.finish();
-}
-
-// Імпорт робочої карти: тіло — рядки «рядок,стовпець,мВ» (браузер перетворює таблицю 16×16 сам).
+// Імпорт робочої карти: тіло — рядки «рядок,стовпець,мВ» (браузер перетворює профіль VanKo сам).
 // Замінює всю робочу карту; комірок, яких немає в тілі, — не задано.
 void handleMapWorkImport() {
   map16::MvGrid& w = map16::scratchMv();   // svc
@@ -1743,9 +1678,7 @@ void registerRoutes() {
     server.on("/settings/export", HTTP_GET, handleSettingsExport);
     server.on("/map", HTTP_GET, handleMap);
     server.on("/map.json", HTTP_GET, handleMapJson);
-    server.on("/map.csv", HTTP_GET, handleMapCsv);
     server.on("/map/reset", HTTP_POST, handleMapReset);
-    server.on("/map/work.csv", HTTP_GET, handleMapWorkCsv);
     server.on("/map/work", HTTP_POST, handleMapWorkImport);
     server.on("/map/work/seed", HTTP_POST, handleMapWorkSeed);
     server.on("/map/learn", HTTP_POST, handleMapLearn);
