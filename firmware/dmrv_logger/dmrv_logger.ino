@@ -34,6 +34,7 @@
 #include "net_diag.h"
 #include "boot_info.h"
 #include "lambda_offset.h"
+#include "online_learn.h"
 #include <esp_system.h>
 
 namespace {
@@ -117,6 +118,9 @@ void printStatus() {
                   static_cast<unsigned long>(cs.bypass_cfg_lost));
   Serial.printf("# ADS1115: retries %lu, of them failed %lu\n", static_cast<unsigned long>(cs.ads_retries),
                 static_cast<unsigned long>(cs.ads_retry_failed));
+  Serial.print("# online learn: ");   // крок 4: стан, причини пропуску кадрів, записи в NVS
+  olearn::printJson(Serial, false);
+  Serial.println();
   Serial.printf("# lambda (A2): %s, reads %lu, errors %lu\n", settings::lambdaOn() ? "connected" : "off",
                 static_cast<unsigned long>(cs.lambda_reads), static_cast<unsigned long>(cs.lambda_errors));
   if (web::running() && web::apOn()) Serial.printf("# web: http://%s/ (SSID %s)\n", web::apIp(), AP_SSID);
@@ -228,6 +232,22 @@ void handleCommand(char* line) {
       }
       pc::setFast(on);
       Serial.printf("# pc fast %s\n", pc::fast() ? "on" : "off");
+    } else if (arg && !strcmp(arg, "learn")) {
+      // Онлайн-навчання (крок 4): pc learn [on|off|cells|reset|restore|mask HEX64] → відповідь @N {json}.
+      char* a2 = strtok(nullptr, " \t");
+      bool cells = false;
+      if (a2 && !strcmp(a2, "on")) olearn::setOn(true);
+      else if (a2 && !strcmp(a2, "off")) olearn::setOn(false);
+      else if (a2 && !strcmp(a2, "cells")) cells = true;
+      else if (a2 && !strcmp(a2, "reset")) olearn::resetCounters();
+      else if (a2 && !strcmp(a2, "restore")) {
+        if (!olearn::restorePrevious()) { Serial.println("# error: no previous work map version"); return; }
+      } else if (a2 && !strcmp(a2, "mask")) {
+        if (!olearn::setMaskHex(strtok(nullptr, " \t"))) { Serial.println("# error: pc learn mask HEX64"); return; }
+      } else if (a2) { Serial.println("# error: pc learn [on|off|cells|reset|restore|mask HEX64]"); return; }
+      Serial.print("@N ");
+      olearn::printJson(Serial, cells);
+      Serial.println();
     } else if (arg && !strcmp(arg, "map")) {
       char* a2 = strtok(nullptr, " \t");
       if (!a2 || !parseUint(a2, 0, 2, v) || v == 1) {
@@ -372,6 +392,7 @@ void svcTask(void*) {
     netdiag::tick(millis());
     boot_info::tick(millis());
     lamoff::service(millis());
+    olearn::service(millis());
     if (!settings::pcUsbOn() && (g_pc || pc::fast() || pc::allocated())) {   // перемикач кабелю вимкнули
       g_pc = false;
       pc::release();
@@ -418,6 +439,7 @@ void setup() {
   g_ads_ok = g_ads.begin(Wire, ADS1115_ADDR);
   rpm::begin(PIN_RPM, RPM_EDGE);
   map16::begin();   // збережена карта /map (NVS, кілька мс) — до старту циклу, що її заповнює
+  olearn::begin();  // маска «не змінювати», черга кадрів онлайн-навчання
   const bool sampler_ok = sampler::begin(&g_ads);
 
   Serial.begin(SERIAL_BAUD);

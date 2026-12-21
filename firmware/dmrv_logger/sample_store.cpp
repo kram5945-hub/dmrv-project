@@ -24,6 +24,8 @@ CaptureFixedMeta currentFixedMeta() {
   m.boot_count = boot_info::bootCount();
   m.boot_prev_s = boot_info::prevUptimeS();
   strlcpy(m.boot_wdt, boot_info::wdtTasks(), sizeof(m.boot_wdt));
+  m.ol_info = static_cast<uint16_t>(1u | (settings::onlineLearnOn() ? 2u : 0u) |
+                                    ((settings::get().ol_save_min & 0x0Fu) << 4));
   return m;
 }
 

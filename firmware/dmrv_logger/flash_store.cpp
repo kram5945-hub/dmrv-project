@@ -71,7 +71,7 @@ struct __attribute__((packed)) FileHeaderV5Ext2 {
 struct __attribute__((packed)) FileHeaderV5Ext3 {
   uint8_t reason;          // esp_reset_reason_t
   uint8_t prev_known;      // 1 — відомо, скільки працювала до перезапуску
-  uint16_t reserved;
+  uint16_t reserved;       // з 21.12.2026: онлайн-навчання (CaptureFixedMeta::ol_info); раніше 0
   uint32_t boot_count;
   uint32_t prev_uptime_s;
   char wdt_tasks[32];      // "core0=… core1=…" після сторожового таймера задач, інакше порожньо
@@ -608,6 +608,7 @@ uint16_t openNewCapture(const CaptureFixedMeta& meta) {
   ext53.prev_known = meta.boot_prev_known ? 1 : 0;
   ext53.boot_count = meta.boot_count;
   ext53.prev_uptime_s = meta.boot_prev_s;
+  ext53.reserved = meta.ol_info;
   strlcpy(ext53.wdt_tasks, meta.boot_wdt, sizeof(ext53.wdt_tasks));
   if (s_open_file.write(reinterpret_cast<const uint8_t*>(&h), sizeof(h)) != sizeof(h) ||
       s_open_file.write(reinterpret_cast<const uint8_t*>(&ext), sizeof(ext)) != sizeof(ext) ||
@@ -739,6 +740,7 @@ bool Reader::open(uint16_t index) {
     fixed_.boot_prev_known = ext53.prev_known != 0;
     fixed_.boot_count = ext53.boot_count;
     fixed_.boot_prev_s = ext53.prev_uptime_s;
+    fixed_.ol_info = ext53.reserved;
     ext53.wdt_tasks[sizeof(ext53.wdt_tasks) - 1] = 0;
     strlcpy(fixed_.boot_wdt, ext53.wdt_tasks, sizeof(fixed_.boot_wdt));
   }

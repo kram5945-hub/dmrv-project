@@ -58,10 +58,10 @@ size_t liveJson(char* buf, size_t n) {
   addV(buf, n, len, "lam", lam_ok, lam_v);
   if (len < n) {
     w = snprintf(buf + len, n - len,
-                 ",\"g19m\":%u,\"run\":%s,\"byp\":%s,\"lamon\":%s,\"log\":%s,\"file\":%u,\"fl\":%u,\"mode\":%u}",
+                 ",\"g19m\":%u,\"run\":%s,\"byp\":%s,\"ol\":%s,\"lamon\":%s,\"log\":%s,\"file\":%u,\"fl\":%u,\"mode\":%u}",
                  g19m,
                  sampler::engineRunning() ? "true" : "false", byp ? "true" : "false",
-                 settings::lambdaOn() ? "true" : "false", capture::active() ? "true" : "false",
+                 settings::onlineLearnOn() ? "true" : "false", settings::lambdaOn() ? "true" : "false", capture::active() ? "true" : "false",
                  capture::currentFileIndex(), static_cast<unsigned>(s.flags), static_cast<unsigned>(s.mode));
     if (w > 0) len += static_cast<size_t>(w);
   }
@@ -146,8 +146,9 @@ void printFastHeader(Print& out) {
 }
 
 void printInfo(Print& out) {
-  out.printf("{\"name\":\"" PROJECT_NAME "\",\"fw\":\"%s\",\"n\":%u,\"maps\":%u,\"wifi_mode\":\"%s\",\"rpm\":[",
-             fwFull(), static_cast<unsigned>(MAP16_N), static_cast<unsigned>(MAP16_MAPS), web::apOn() ? "ap" : "sta");
+  out.printf("{\"name\":\"" PROJECT_NAME "\",\"fw\":\"%s\",\"n\":%u,\"maps\":%u,\"wifi_mode\":\"%s\",\"online_learn\":%s,\"rpm\":[",
+             fwFull(), static_cast<unsigned>(MAP16_N), static_cast<unsigned>(MAP16_MAPS), web::apOn() ? "ap" : "sta",
+             settings::onlineLearnOn() ? "true" : "false");
   for (uint8_t c = 0; c < MAP16_N; c++) out.printf("%s%u", c ? "," : "", MAP16_RPM[c]);
   out.print("],\"kpa\":[");
   for (uint8_t r = 0; r < MAP16_N; r++) out.printf("%s%.1f", r ? "," : "", map16::rowKpa(r));

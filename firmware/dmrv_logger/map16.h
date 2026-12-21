@@ -51,7 +51,7 @@ uint16_t vankoMv(uint8_t r, uint8_t c);   // базова карта VanKo, мВ
 float rowKpa(uint8_t r);                  // тиск рядка (шкала VanKo)
 float rowMapV(uint8_t r);                 // наша напруга ДАД рядка (орієнтовна шкала MAP_KPA_EST_*)
 // --- Робоча карта (рішення власника 16.12.2026): окрема третя карта, яку правлять люди (імпорт
-// таблиці 16×16). Плата її не заповнює й зібраних карт не чіпає. Значення — напруга G19 на вході ЕБУ, мВ;
+// таблиці 16×16). Плата її змінює лише онлайн-навчанням (крок 4, вимикач), зібраної карти не чіпає. Значення — напруга G19 на вході ЕБУ, мВ;
 // WORK_EMPTY — комірка не задана. Зараз лише перегляд; згодом — таблиця для виходу G19.
 constexpr uint16_t WORK_EMPTY = 0xFFFF;
 void workSnapshot(uint16_t out[MAP16_N][MAP16_N]);
@@ -62,6 +62,15 @@ bool workClear();
 // mv[16][16] — uint16 little-endian, рядок за рядком, незадана комірка = 0xFFFF. 0 — карта порожня.
 // Пишеться в кожен лог, щоб знати, з якою картою їхали.
 uint32_t workCrc();
+// Крок 4 (онлайн-навчання; лише задача svc): комірка в RAM, збереження A/B, резервні версії.
+uint16_t workCell(uint8_t r, uint8_t c);
+void workSetCell(uint8_t r, uint8_t c, uint16_t mv);   // лише RAM; у NVS — workSave()
+bool workSave();                                      // у старіший слот A/B (лічильник + 1, CRC-32)
+uint32_t workVersion();                               // лічильник версії останнього збереженого слота
+uint32_t workSaveCount();                             // скільки разів збережено з моменту старту
+bool workBackup(uint32_t epoch_s);                    // поточну карту — у резервні (тримаємо OL_BACKUPS)
+bool workRestorePrevious();                           // найновішу резервну — у робочу (і прибрати з резервних)
+void printBackupsJson(Print& out);                    // [{"num":..,"time":..,"crc":".."}]
 
 uint32_t savedCount();                    // скільки разів збережено з моменту старту
 bool saveFailed();                        // останнє збереження не вдалося

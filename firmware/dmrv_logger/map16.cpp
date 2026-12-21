@@ -2,6 +2,7 @@
 #include <Preferences.h>
 #include <math.h>
 #include <string.h>
+#include <stddef.h>
 
 namespace map16 {
 namespace {
@@ -51,18 +52,74 @@ struct WorkBlob {
   uint32_t magic;
   uint16_t mv[MAP16_N][MAP16_N];
 };
-WorkBlob s_work;                       // доступ лише з ядра 0 (веб), тож без блокування
+WorkBlob s_work;                       // доступ лише з ядра 0 (веб, навчання — задача svc), тож без блокування
+
+uint32_t crc32(const uint8_t* p, size_t n, uint32_t crc = 0xFFFFFFFFu) {
+  for (size_t i = 0; i < n; i++) {
+    crc ^= p[i];
+    for (uint8_t b = 0; b < 8; b++) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+  }
+  return crc;
+}
+
+// Крок 4, п. 10: робоча карта в двох слотах NVS («wa», «wb»), у кожному — лічильник версії, карта й CRC-32.
+// Пишемо завжди в старіший слот; при старті — слот з більшим лічильником і правильною CRC, інакше інший.
+// Зникнення живлення посеред запису псує лише один слот. Старий ключ «w» читається один раз (перехід).
+constexpr uint32_t SLOT_MAGIC = 0x4D315702;
+struct WorkSlot {
+  uint32_t magic;
+  uint32_t ver;
+  uint16_t mv[MAP16_N][MAP16_N];
+  uint32_t crc;   // CRC-32 по magic, ver, mv
+};
+uint32_t s_work_ver = 0;
+uint8_t s_slot_last = 1;      // куди писали востаннє (0 — «wa», 1 — «wb»)
+uint32_t s_work_saves = 0;
+WorkSlot s_slot;              // буфер запису/читання (не на стеку)
+
+uint32_t slotCrc(const WorkSlot& s) {
+  return ~crc32(reinterpret_cast<const uint8_t*>(&s), offsetof(WorkSlot, crc));
+}
+
+bool readSlot(Preferences& p, const char* key, WorkSlot& s) {
+  return p.getBytesLength(key) == sizeof(WorkSlot) && p.getBytes(key, &s, sizeof(s)) == sizeof(s) &&
+         s.magic == SLOT_MAGIC && s.crc == slotCrc(s);
+}
 
 bool saveWork() {
   s_work.magic = WORK_MAGIC;
+  s_slot.magic = SLOT_MAGIC;
+  s_slot.ver = s_work_ver + 1;
+  memcpy(s_slot.mv, s_work.mv, sizeof(s_slot.mv));
+  s_slot.crc = slotCrc(s_slot);
+  const uint8_t slot = s_slot_last ^ 1;   // старіший
   Preferences p;
   bool ok = p.begin("dmrvmap", false);
   if (ok) {
-    ok = p.putBytes("w", &s_work, sizeof(s_work)) == sizeof(s_work);
+    ok = p.putBytes(slot ? "wb" : "wa", &s_slot, sizeof(s_slot)) == sizeof(s_slot);
+    if (ok && p.isKey("w")) p.remove("w");   // старий формат більше не потрібен
     p.end();
+  }
+  if (ok) {
+    s_work_ver = s_slot.ver;
+    s_slot_last = slot;
+    s_work_saves++;
   }
   return ok;
 }
+
+// Резервні версії (крок 4, п. 10): «k0»..«k2», кільце за номером.
+constexpr uint32_t BACKUP_MAGIC = 0x4D31424B;
+struct Backup {
+  uint32_t magic;
+  uint32_t num;       // номер версії (росте)
+  uint32_t epoch_s;   // коли збережено (0 — часу не було)
+  uint32_t map_crc;   // workCrc() цієї карти
+  uint16_t mv[MAP16_N][MAP16_N];
+};
+Backup s_bk;                  // буфер (не на стеку)
+
+void backupKey(uint8_t i, char* k) { k[0] = 'k'; k[1] = static_cast<char>('0' + i); k[2] = 0; }
 
 // Вікно сирих значень і історія медіан (лише ядро 1).
 constexpr uint8_t W = 2 * MAP16_HALF_WIN + 1;
@@ -128,10 +185,21 @@ void begin() {
   for (uint8_t r = 0; r < MAP16_N; r++)
     for (uint8_t c = 0; c < MAP16_N; c++) s_work.mv[r][c] = WORK_EMPTY;
   if (p.begin("dmrvmap", true)) {
-    WorkBlob w;
-    if (p.getBytesLength("w") == sizeof(WorkBlob) && p.getBytes("w", &w, sizeof(w)) == sizeof(w) &&
-        w.magic == WORK_MAGIC)
-      memcpy(&s_work, &w, sizeof(w));
+    static WorkSlot b;   // разово при старті
+    const bool a_ok = readSlot(p, "wa", s_slot);
+    const bool b_ok = readSlot(p, "wb", b);
+    if (a_ok || b_ok) {
+      const bool use_b = b_ok && (!a_ok || b.ver > s_slot.ver);
+      const WorkSlot& s = use_b ? b : s_slot;
+      memcpy(s_work.mv, s.mv, sizeof(s_work.mv));
+      s_work_ver = s.ver;
+      s_slot_last = use_b ? 1 : 0;
+    } else {
+      WorkBlob w;
+      if (p.getBytesLength("w") == sizeof(WorkBlob) && p.getBytes("w", &w, sizeof(w)) == sizeof(w) &&
+          w.magic == WORK_MAGIC)
+        memcpy(&s_work, &w, sizeof(w));
+    }
     const size_t len = p.getBytesLength("t");
     if (len == sizeof(Blob) && p.getBytes("t", &s_blob, sizeof(Blob)) == sizeof(Blob) && s_blob.magic == BLOB_MAGIC)
       memcpy(s_cells, s_blob.cells, sizeof(s_cells));
@@ -264,13 +332,77 @@ uint32_t workCrc() {
     for (uint8_t c = 0; c < MAP16_N; c++)
       if (s_work.mv[r][c] != WORK_EMPTY) { any = true; break; }
   if (!any) return 0;
-  const uint8_t* p = reinterpret_cast<const uint8_t*>(s_work.mv);   // ESP32 — little-endian
-  uint32_t crc = 0xFFFFFFFFu;
-  for (size_t i = 0; i < sizeof(s_work.mv); i++) {
-    crc ^= p[i];
-    for (uint8_t b = 0; b < 8; b++) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+  return ~crc32(reinterpret_cast<const uint8_t*>(s_work.mv), sizeof(s_work.mv));   // ESP32 — little-endian
+}
+
+uint16_t workCell(uint8_t r, uint8_t c) { return s_work.mv[r][c]; }
+void workSetCell(uint8_t r, uint8_t c, uint16_t mv) { s_work.mv[r][c] = mv; }   // uint16 — запис атомарний
+bool workSave() { return saveWork(); }
+uint32_t workVersion() { return s_work_ver; }
+uint32_t workSaveCount() { return s_work_saves; }
+
+bool workBackup(uint32_t epoch_s) {
+  Preferences p;
+  if (!p.begin("dmrvmap", false)) return false;
+  uint32_t top = 0;
+  uint8_t slot = 0;
+  char k[3];
+  for (uint8_t i = 0; i < OL_BACKUPS; i++) {
+    backupKey(i, k);
+    if (p.getBytesLength(k) == sizeof(Backup) && p.getBytes(k, &s_bk, sizeof(s_bk)) == sizeof(s_bk) &&
+        s_bk.magic == BACKUP_MAGIC && s_bk.num >= top) top = s_bk.num;
   }
-  return ~crc;
+  s_bk.magic = BACKUP_MAGIC;
+  s_bk.num = top + 1;
+  s_bk.epoch_s = epoch_s;
+  s_bk.map_crc = workCrc();
+  memcpy(s_bk.mv, s_work.mv, sizeof(s_bk.mv));
+  slot = s_bk.num % OL_BACKUPS;
+  backupKey(slot, k);
+  const bool ok = p.putBytes(k, &s_bk, sizeof(s_bk)) == sizeof(s_bk);
+  p.end();
+  return ok;
+}
+
+bool workRestorePrevious() {
+  Preferences p;
+  if (!p.begin("dmrvmap", false)) return false;
+  int8_t best = -1;
+  uint32_t top = 0;
+  char k[3];
+  for (uint8_t i = 0; i < OL_BACKUPS; i++) {
+    backupKey(i, k);
+    if (p.getBytesLength(k) == sizeof(Backup) && p.getBytes(k, &s_bk, sizeof(s_bk)) == sizeof(s_bk) &&
+        s_bk.magic == BACKUP_MAGIC && s_bk.num >= top) { top = s_bk.num; best = i; }
+  }
+  if (best < 0) { p.end(); return false; }
+  backupKey(best, k);
+  p.getBytes(k, &s_bk, sizeof(s_bk));
+  p.remove(k);   // наступне «Повернути» візьме ще старішу
+  p.end();
+  memcpy(s_work.mv, s_bk.mv, sizeof(s_work.mv));
+  return saveWork();
+}
+
+void printBackupsJson(Print& out) {
+  out.print("[");
+  Preferences p;
+  bool first = true;
+  if (p.begin("dmrvmap", true)) {
+    char k[3];
+    for (uint8_t i = 0; i < OL_BACKUPS; i++) {
+      backupKey(i, k);
+      if (p.getBytesLength(k) == sizeof(Backup) && p.getBytes(k, &s_bk, sizeof(s_bk)) == sizeof(s_bk) &&
+          s_bk.magic == BACKUP_MAGIC) {
+        out.printf("%s{\"num\":%lu,\"time\":%lu,\"crc\":\"%08lX\"}", first ? "" : ",",
+                   static_cast<unsigned long>(s_bk.num), static_cast<unsigned long>(s_bk.epoch_s),
+                   static_cast<unsigned long>(s_bk.map_crc));
+        first = false;
+      }
+    }
+    p.end();
+  }
+  out.print("]");
 }
 
 void workSnapshot(uint16_t out[MAP16_N][MAP16_N]) { memcpy(out, s_work.mv, sizeof(s_work.mv)); }

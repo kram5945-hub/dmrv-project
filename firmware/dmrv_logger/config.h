@@ -339,6 +339,30 @@ constexpr uint8_t  MAP16_MAPS      = 1;   // одна зібрана карта 
 // інакше — значення VanKo (ПРОПОЗИЦІЯ).
 constexpr uint16_t MAP16_SEED_MIN_FRAMES = 5;
 
+// Онлайн-навчання робочої карти (власник 20.12.2026, крок 4; online_learn.h). Усі числа — ПРОПОЗИЦІЯ,
+// підбираються на перших поїздках. Еталон — рідний ДМРВ (SA1 = 1, ecu_src = 1), у мВ тієї ж шкали, що карта.
+constexpr uint32_t OL_FRAME_MS        = 200;     // кадр: медіани за 0,2 с
+constexpr uint8_t  OL_FRAME_SAMPLES   = 10;      // значень на кадр (проріджування до 50 Гц)
+constexpr float    OL_STEADY_MAP_V    = 0.15f;   // сталий режим за останні 0,5 с: ДАД у межах
+constexpr float    OL_STEADY_RPM_REL  = 0.05f;   // і оберти в межах 5 %
+constexpr uint32_t OL_STEADY_MS       = 500;
+constexpr float    OL_DUDT_V_PER_S    = 1.0f;    // різкіша зміна ДАД — пауза OL_HOLD_MS
+constexpr uint32_t OL_HOLD_MS         = 1000;
+constexpr float    OL_MIN_RPM         = 300.0f;  // і минуло OL_RPM_SETTLE_MS після виходу за поріг
+constexpr uint32_t OL_RPM_SETTLE_MS   = 3000;
+constexpr uint16_t OL_REF_MIN_MV      = 300;     // рідний ДМРВ у межах
+constexpr uint16_t OL_REF_MAX_MV      = 4800;
+constexpr float    OL_NODE_WDT_S      = 2.0f;    // вузол оновлюється, коли Σw·dt ≥
+constexpr float    OL_SIGMA_MAX_MV    = 40.0f;   // і σ ≤
+constexpr float    OL_K               = 0.25f;   // крок: k × (середнє − старе)
+constexpr int16_t  OL_STEP_MAX_MV     = 10;      // не більше за одне оновлення
+constexpr int16_t  OL_TRIP_LIMIT_MV   = 150;     // за поїздку від значення на її початку
+constexpr uint16_t OL_CELL_MIN_MV     = 300;     // межі значення комірки
+constexpr uint16_t OL_CELL_MAX_MV     = 4800;
+constexpr int16_t  OL_ORDER_TOL_MV    = 50;      // порядок за тиском: допуск щодо сусідів
+constexpr uint8_t  OL_SAVE_MIN_DEFAULT = 2;      // збереження в NVS, хв (налаштування 1–10)
+constexpr uint8_t  OL_BACKUPS         = 3;       // резервних версій робочої карти
+
 // ---------------------------------------------------------------------------
 // Прапорці в кожному записі (стовпець flags у CSV)
 // ---------------------------------------------------------------------------
@@ -348,4 +372,5 @@ constexpr uint8_t FLAG_RPM_NO_SIGNAL = 0x04;  // немає імпульсів �
 constexpr uint8_t FLAG_LATE_SAMPLE   = 0x08;  // цикл не вклався в період
 constexpr uint8_t FLAG_DROPPED_BEFORE = 0x10; // перед цим записом частину відкинуто (черга повна)
 constexpr uint8_t FLAG_LAMBDA_ERR    = 0x20;  // у цьому записі лямбду опитували, але ADS1115 не відповів
-// Біт 6 (64) вільний; біт 7 (128) — онлайн-навчання карти (крок 4, ще не реалізовано).
+constexpr uint8_t FLAG_ONLINE_LEARN  = 0x80;  // цим записом завершився кадр, узятий онлайн-навчанням (крок 4)
+// Біт 6 (64) вільний; біт 7 (128) — FLAG_ONLINE_LEARN.
