@@ -366,26 +366,6 @@ void handleRoot() {
             "<form method=post action=/bypass style='display:block;margin:0'><input type=hidden name=on value=1>"
             "<input class='btn sec full' type=submit value='Увімкнути байпас'></form>"
             "<div class=muted style='margin-top:6px'>Увімкнений байпас: G19 повторює вхід ДМРВ (заводська схема).</div>");
-  // G19 з робочої карти (власник 21.12.2026): окремо стан і дія, як байпас.
-  if (g19::present()) {
-    if (g19::mapRequested())
-      out.print("<div class=row style='border:0;padding:12px 0 0'><span>G19 з робочої карти</span>"
-                "<span class='pill warn'>увімкнено</span></div>"
-                "<div class=muted>ЕБУ отримує напругу з робочої карти (ДАД × оберти); де карта не задана, збій ДАД "
-                "або оберти нижче 300 — рідний ДМРВ. Вимкнути — лише на зупиненому двигуні.</div>"
-                "<form method=post action=/g19map style='display:block;margin:0'><input type=hidden name=on value=0>"
-                "<input class='btn sec full' type=submit value='Вимкнути режим карти'></form>");
-    else
-      out.print("<div class=row style='border:0;padding:12px 0 0'><span>G19 з робочої карти</span>"
-                "<span class=muted>вимкнено</span></div>"
-                "<form method=post action=/g19map style='display:block;margin:0' onsubmit=\"return confirm('Увімкнути "
-                "G19 з робочої карти? Перемикач SA1 має бути в положенні 3, робоча карта — перевірена.')\">"
-                "<input type=hidden name=on value=1><input class='btn sec full' type=submit value='Увімкнути режим карти'></form>"
-                "<div class=muted style='margin-top:6px'>Стан пам'ятається й після перезапуску. Байпас має пріоритет.</div>");
-    if (server.hasArg("gm"))
-      out.print("<p><span class='pill bad'>Двигун працює: вимкнення режиму карти скинуло б G19 на стартове значення. "
-                "Спершу заглушіть двигун.</span></p>");
-  }
   // Крок 5, п. 5: поточний режим Wi-Fi (лише показ; перемикає кнопка BOOT).
   out.printf("<div class=muted style='margin-top:10px'>Wi-Fi: %s · перемикає кнопка BOOT</div>",
              apOn() ? (settings::get().ap_fallback ? "точка доступу (домашню мережу не знайдено)" : "точка доступу")
@@ -1166,7 +1146,7 @@ void handleLogSwitch() {
 
 void handleG19Map() {
   const bool ok = sampler::setG19Map(server.arg("on") == "1");
-  server.sendHeader("Location", ok ? "/" : "/?gm=run");
+  server.sendHeader("Location", ok ? "/map" : "/map?gm=run");
   server.send(303);
 }
 
@@ -1198,6 +1178,25 @@ void handleMap() {
               "(тепер одна карта замість двох) — плата збирає її заново.</div>");
     map16::resetNoticeShown();
   }
+  // Перемикач SA1 (власник 21.12.2026, для тесту): власник сам перемикає SA1 і ставить тут те саме положення.
+  // 3 — G19 з робочої карти (ecu_src = 3), 1 — ЕБУ на рідному ДМРВ, режим карти вимкнено (ecu_src = 1).
+  if (g19::present()) {
+    const bool p3 = g19::mapRequested();
+    out.printf("<div class=card style='margin-bottom:10px'><div class=row style='border:0;padding:0'>"
+               "<span>Перемикач SA1</span><span style='display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden'>"
+               "<form method=post action=/g19map style='margin:0'><input type=hidden name=on value=0>"
+               "<button style='padding:6px 16px;border:0;cursor:pointer;%s'>1</button></form>"
+               "<form method=post action=/g19map style='margin:0' onsubmit=\"return confirm('Положення 3: G19 з робочої карти. "
+               "SA1 на платі перемкнено в 3?')\"><input type=hidden name=on value=1>"
+               "<button style='padding:6px 16px;border:0;cursor:pointer;%s'>3</button></form></span></div>"
+               "<p class=muted style='margin:8px 0 0'>%s Плата SA1 не бачить: перемкнули на платі — поставте тут те саме. "
+               "З 3 на 1 — лише на заглушеному двигуні (вихід G19 стає стартовим значенням).</p>%s</div>",
+               p3 ? "background:transparent;color:var(--text)" : "background:var(--accent);color:#fff",
+               p3 ? "background:var(--accent);color:#fff" : "background:transparent;color:var(--text)",
+               p3 ? "3 — ЕБУ отримує робочу карту (де комірки порожні, збій ДАД або оберти нижче 300 — рідний ДМРВ)."
+                  : "1 — ЕБУ працює від рідного ДМРВ; плата вчиться (якщо онлайн-навчання ввімкнено).",
+               server.hasArg("gm") ? "<p><span class='pill bad'>Двигун працює: спершу заглушіть, потім перемикайте на 1.</span></p>" : "");
+  }
   out.print("<div class=vb id=mb><button class='btn sec sm on' data-m=0>Зібрана</button>"
             "<button class='btn sec sm' data-m=2>Робоча</button>"
             "<span class=muted id=me style='align-self:center;margin-left:4px'></span></div>"
@@ -1211,7 +1210,7 @@ void handleMap() {
             "(ABK/2E) там, де даних ще немає. Карта зберігається в пам'яті плати раз на хвилину. "
             "«Робоча» — окрема карта для правок (імпорт таблиці нижче): плата змінює її лише онлайн-навчанням (якщо ввімкнено); "
             "згодом саме вона стане таблицею для виходу G19. "
-            "На вихід G19 впливає лише робоча карта і лише в режимі «G19 з робочої карти» (головна сторінка).</p>"
+            "На вихід G19 впливає лише робоча карта і лише в положенні 3 перемикача SA1 угорі.</p>"
             "<div style='display:flex;gap:10px;flex-wrap:wrap;margin-top:10px'>"
             "<form method=post action=/map/reset style='margin:0' "
             "onsubmit=\"return confirm('Скинути карту «'+(MP===2?'робоча':'зібрана')+'»? Її комірки буде очищено.')\">"
