@@ -84,6 +84,16 @@ struct __attribute__((packed)) FileFooter {
   uint32_t ads_errors;
   uint32_t max_cycle_us;
 };
+// Футер v2 (21.12.2026, п. 14): + відкинуті імпульси обертів за час файлу. Читаються обидва.
+constexpr uint32_t FOOTER2_MAGIC = 0x32444E46;   // "FND2"
+struct __attribute__((packed)) FileFooter2 {
+  uint32_t magic;
+  uint32_t record_count;
+  uint32_t overruns;
+  uint32_t ads_errors;
+  uint32_t max_cycle_us;
+  uint32_t rejected_pulses;
+};
 
 bool s_ok = false;
 File s_open_file;
@@ -668,12 +678,13 @@ void flushOpen() {
 
 bool closeCurrent(const CaptureStats& stats) {
   if (!s_ok || !s_open_file) return false;
-  FileFooter f{};
-  f.magic = FOOTER_MAGIC;
+  FileFooter2 f{};
+  f.magic = FOOTER2_MAGIC;
   f.record_count = stats.count;
   f.overruns = stats.overruns;
   f.ads_errors = stats.ads_errors;
   f.max_cycle_us = stats.max_cycle_us;
+  f.rejected_pulses = stats.rejected_pulses;
   const bool ok = s_open_file.write(reinterpret_cast<const uint8_t*>(&f), sizeof(f)) == sizeof(f);
   s_open_file.flush();
   s_open_file.close();
@@ -753,7 +764,22 @@ bool Reader::open(uint16_t index) {
 
   // Штатно закритий файл має в кінці футер, і його розмір точно сходиться.
   bool footer_ok = false;
-  if (file_size >= header_size + sizeof(FileFooter)) {
+  if (file_size >= header_size + sizeof(FileFooter2)) {
+    FileFooter2 ft{};
+    if (f->seek(file_size - sizeof(FileFooter2)) &&
+        f->read(reinterpret_cast<uint8_t*>(&ft), sizeof(ft)) == sizeof(ft) && ft.magic == FOOTER2_MAGIC &&
+        header_size + static_cast<size_t>(ft.record_count) * rec_size_ + sizeof(FileFooter2) == file_size) {
+      stats_.count = ft.record_count;
+      stats_.overruns = ft.overruns;
+      stats_.ads_errors = ft.ads_errors;
+      stats_.max_cycle_us = ft.max_cycle_us;
+      stats_.rejected_pulses = ft.rejected_pulses;
+      stats_.rejected_known = true;
+      stats_.stats_known = true;
+      footer_ok = true;
+    }
+  }
+  if (!footer_ok && file_size >= header_size + sizeof(FileFooter)) {
     FileFooter ft{};
     if (f->seek(file_size - sizeof(FileFooter)) &&
         f->read(reinterpret_cast<uint8_t*>(&ft), sizeof(ft)) == sizeof(ft) && ft.magic == FOOTER_MAGIC &&

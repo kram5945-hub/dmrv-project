@@ -105,6 +105,11 @@ constexpr uint32_t PHASE_TRANS_MS  = 2000;
 // останніх 5 прийнятих інтервалів — відкидається (rejected_pulses). RPM_MIN_PULSE_GAP_US лишається нижньою межею.
 constexpr uint32_t RPM_REJECT_NUM       = 3;   // 3/5 = 0,6 (ціле: у перериванні без плаваючої коми; ПРОПОЗИЦІЯ)
 constexpr uint32_t RPM_REJECT_DEN       = 5;
+// Розлипання відсіву (п. 14 завдань, 21.12.2026; ПРОПОЗИЦІЯ чату перевірки логів, перевірено в моделі на 61 лозі):
+// 7 міток усіх імпульсів, 6 інтервалів рівні з точністю 1,25 (= 5/4).
+constexpr uint8_t  RPM_RESYNC_MARKS     = 7;
+constexpr uint32_t RPM_RESYNC_NUM       = 5;
+constexpr uint32_t RPM_RESYNC_DEN       = 4;
 
 // ---------------------------------------------------------------------------
 // ADS1115

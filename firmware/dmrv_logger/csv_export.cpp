@@ -24,6 +24,9 @@ void printBegin(Print& out, const CaptureFixedMeta& m, const CaptureStats& st, c
     out.printf("# period_ms=%u rows=%lu overruns=%lu ads_errors=%lu max_cycle_us=%lu\n", m.period_ms,
                static_cast<unsigned long>(st.count), static_cast<unsigned long>(st.overruns),
                static_cast<unsigned long>(st.ads_errors), static_cast<unsigned long>(st.max_cycle_us));
+    if (st.rejected_known)   // п. 14: відкинуті імпульси обертів за час цього файлу
+      out.printf("# rejected_pulses=%lu (RPM pulses dropped as noise in this file)\n",
+                 static_cast<unsigned long>(st.rejected_pulses));
     out.println("# max_cycle_us - longest measurement of one cycle (ADS1115 MAP + MAF reads + RPM)");
   } else {
     out.printf("# period_ms=%u rows=%lu (file truncated: power lost, counters unavailable)\n",

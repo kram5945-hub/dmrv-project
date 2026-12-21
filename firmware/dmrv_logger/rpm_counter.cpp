@@ -28,6 +28,35 @@ inline uint32_t IRAM_ATTR median5(uint32_t a, uint32_t b, uint32_t c, uint32_t d
   return c;
 }
 
+// П. 14 завдань (21.12.2026): відсів по медіані може «залипнути» на половині обертів (на різкому розгоні
+// справжній імпульс приходить раніше за 0,6 медіани, далі приймається кожен другий). Тому окремо тримаємо
+// мітки ВСІХ імпульсів, що пройшли межу RPM_MIN_PULSE_GAP_US (і відкинутих теж). Якщо імпульс відкинуто,
+// а RPM_RESYNC_MARKS-1 інтервалів між цими мітками рівні (найбільший ≤ 1,25 × найменшого), — справжні саме
+// вони: ними замінюються кільце інтервалів відсіву і кільце міток для обертів. ПРОПОЗИЦІЯ чату перевірки логів.
+constexpr uint8_t AN = RPM_RESYNC_MARKS;
+uint32_t s_all[AN];
+uint8_t s_all_n = 0, s_all_head = 0;
+volatile uint32_t s_resyncs = 0;
+
+void IRAM_ATTR allPush(uint32_t t) {
+  s_all[s_all_head] = t;
+  s_all_head = (s_all_head + 1) % AN;
+  if (s_all_n < AN) s_all_n++;
+}
+
+// true — мітки рівні; out — вони ж у часовому порядку.
+bool IRAM_ATTR allEven(uint32_t* out) {
+  if (s_all_n < AN) return false;
+  for (uint8_t k = 0; k < AN; k++) out[k] = s_all[(s_all_head + k) % AN];
+  uint32_t mn = UINT32_MAX, mx = 0;
+  for (uint8_t k = 1; k < AN; k++) {
+    const uint32_t d = out[k] - out[k - 1];
+    if (d < mn) mn = d;
+    if (d > mx) mx = d;
+  }
+  return mn > 0 && static_cast<uint64_t>(mx) * RPM_RESYNC_DEN <= static_cast<uint64_t>(mn) * RPM_RESYNC_NUM;
+}
+
 void IRAM_ATTR onPulse() {
   const uint32_t now = static_cast<uint32_t>(esp_timer_get_time());
   portENTER_CRITICAL_ISR(&s_mux);
@@ -41,21 +70,48 @@ void IRAM_ATTR onPulse() {
     if (gap > RPM_TIMEOUT_US) {
       s_filled = 0;   // після зупинки не усереднювати через паузу
       s_iv_n = 0;     // і відсів по медіані — заново (пуск як раніше)
+      s_all_n = 0;
+      allPush(now);
     } else {
+      allPush(now);
       // Зайвий імпульс: прийшов раніше ніж через RPM_REJECT_NUM/DEN × медіану останніх прийнятих інтервалів.
       if (s_iv_n >= IVN) {
         const uint32_t med = median5(s_iv[0], s_iv[1], s_iv[2], s_iv[3], s_iv[4]);
         if (static_cast<uint64_t>(gap) * RPM_REJECT_DEN < static_cast<uint64_t>(med) * RPM_REJECT_NUM) {
-          s_rejected = s_rejected + 1;
-          portEXIT_CRITICAL_ISR(&s_mux);
-          return;
+          uint32_t m[AN];
+          if (!allEven(m)) {
+            s_rejected = s_rejected + 1;
+            portEXIT_CRITICAL_ISR(&s_mux);
+            return;
+          }
+          // Залипання: рівні мітки всіх імпульсів — справжні. Замінити ними обидва кільця й прийняти імпульс.
+          s_resyncs = s_resyncs + 1;
+          s_iv_n = 0;
+          s_iv_head = 0;
+          for (uint8_t k = AN - IVN; k < AN; k++) {
+            s_iv[s_iv_head] = m[k] - m[k - 1];
+            s_iv_head = (s_iv_head + 1) % IVN;
+            s_iv_n = s_iv_n + 1;
+          }
+          s_filled = 0;
+          s_head = 0;
+          for (uint8_t k = 0; k + 1 < AN; k++) {   // остання мітка (= now) додається нижче
+            s_ring[s_head] = m[k];
+            s_head = (s_head + 1) % RING;
+            s_filled = s_filled + 1;
+          }
+          goto accept;
         }
       }
       s_iv[s_iv_head] = gap;
       s_iv_head = (s_iv_head + 1) % IVN;
       if (s_iv_n < IVN) s_iv_n = s_iv_n + 1;
     }
+  } else {
+    s_all_n = 0;
+    allPush(now);
   }
+accept:
   s_ring[s_head] = now;
   s_head = (s_head + 1) % RING;
   if (s_filled < RING) s_filled = s_filled + 1;
@@ -80,6 +136,7 @@ Snapshot read() {
   const uint32_t last = s_last;
   s.total_pulses = s_total;
   s.rejected_pulses = s_rejected;
+  s.resyncs = s_resyncs;
   uint8_t intervals = 0;
   uint32_t stamps[RING];
   if (filled >= 2) {
