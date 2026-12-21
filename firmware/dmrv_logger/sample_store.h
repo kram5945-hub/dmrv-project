@@ -21,9 +21,12 @@ struct __attribute__((packed)) Sample {
   uint16_t g19_code;       // код MCP4725 (0–4095), записаний у цьому циклі; G19_CODE_NONE — ЦАП немає / невідомо
   uint8_t  ecu_src;        // що бачить ЕБУ: 1 — рідний ДМРВ (SA1=1), 3 — ЦАП (SA1=3), 0 — невідомо (перемикач у вебі)
   int16_t  lambda_off_mv;  // поточна поправка зсуву лямбди, мВ (lambda_offset.h); LAMOFF_NONE — невідомо
+  uint8_t  phase;          // фаза двигуна з обертів (власник 21.12.2026): PHASE_STOP..PHASE_RUN; PHASE_NONE — невідомо
 };
-static_assert(sizeof(Sample) == 23, "Sample має бути 23 байти");
+static_assert(sizeof(Sample) == 24, "Sample має бути 24 байти");
 constexpr size_t  SAMPLE_SIZE_V5_18 = 18;       // запис формату 5 до 21.12.2026 (без g19_code, ecu_src, lambda_off_mv)
+constexpr size_t  SAMPLE_SIZE_V5_23 = 23;       // запис 21.12.2026 без phase
+constexpr uint8_t PHASE_STOP = 0, PHASE_CRANK = 1, PHASE_TRANS = 2, PHASE_RUN = 3, PHASE_NONE = 0xFF;
 constexpr uint16_t G19_CODE_NONE = 0xFFFF;
 constexpr int16_t  LAMOFF_NONE = INT16_MIN;
 constexpr size_t  SAMPLE_SIZE_V3 = 16;        // запис форматів 3–4 (без лямбди)

@@ -156,17 +156,18 @@ power lost»), `# boot: #N since power-on, reset reason=… (running: …), prev
 `# csv_format=2`, `# END rows=`.
 
 Колонки: `timestamp_ms, rpm, pulse_hz, map_adc, map_voltage_v, map_kpa, reference_adc, reference_voltage_v,
-mode, flags, rpm_period_us, ref_dt_us, lambda_adc, lambda_v, lambda_rich, bypass, g19_code, ecu_src, lambda_offset_mv` (19; з 21.12.2026 без
-`engine_state`).
+mode, flags, rpm_period_us, ref_dt_us, lambda_adc, lambda_v, lambda_rich, bypass, g19_code, ecu_src, lambda_offset_mv, phase` (20; з 21.12.2026 без
+`engine_state`, `# csv_format=3`).
 - `g19_code` — код MCP4725 цього циклу (порожньо — ЦАП немає); `ecu_src` — що бачить ЕБУ (1 рідний ДМРВ,
-  3 ЦАП, 0 невідомо; ставиться вручну в налаштуваннях); `lambda_offset_mv` — поправка зсуву лямбди.
+  3 ЦАП, 0 невідомо; ставиться вручну в налаштуваннях); `lambda_offset_mv` — поправка зсуву лямбди; `phase` — фаза двигуна з обертів (STOP / CRANK / TRANS / RUN,
+пороги 400 і 250 об/хв, 2 с — пропозиція в `config.h`).
 - `map_kpa` порожній (пишуться лише вольти); лямбда — лише в рядках з опитуванням; у байпасі ДАД порожній.
 - `flags`: 1 — помилка ДАД, 2 — помилка ДМРВ, 4 — немає обертів, 8 — запізнення циклу, 16 — перед рядком
   відкинуто записи, 32 — лямбда не прочиталась, 64 — G19 з робочої карти, 128 — кадр онлайн-навчання.
 
 Бінарний формат на картці — версія 5 з розширеннями заголовка (CRC робочої карти, запуск плати): записи
-завжди починаються з `header_size`. Запис 23 байти (з 21.12.2026; нова прошивка читає й 18-байтні файли,
-стара нових не читає).
+завжди починаються з `header_size`. Запис 24 байти (з 21.12.2026; нова прошивка читає й файли із записом
+18 і 23 байти, стара нових не читає).
 
 ### NAS
 

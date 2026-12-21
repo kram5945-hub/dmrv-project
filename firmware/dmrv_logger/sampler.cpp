@@ -31,6 +31,19 @@ volatile bool s_reset_stats = false;
 volatile bool s_bypass_stale = false;   // у байпасі A1 давно не читається — вихід завмер
 
 // Програмний байпас: працює, доки g19::bypassRequested(). Див. G19_BYPASS_* у config.h.
+// Фаза двигуна з обертів (власник 21.12.2026): лише цикл двигуна (ядро 1).
+uint8_t s_phase = PHASE_STOP;
+uint32_t s_phase_since = 0;
+uint8_t updatePhase(float rpm, uint32_t now_ms) {
+  if (rpm <= 0.0f) s_phase = PHASE_STOP;
+  else if (s_phase == PHASE_STOP || s_phase == PHASE_CRANK) {
+    if (rpm >= PHASE_RUN_RPM) { s_phase = PHASE_TRANS; s_phase_since = now_ms; }
+    else s_phase = PHASE_CRANK;
+  } else if (rpm < PHASE_STALL_RPM) s_phase = PHASE_CRANK;
+  else if (s_phase == PHASE_TRANS && now_ms - s_phase_since >= PHASE_TRANS_MS) s_phase = PHASE_RUN;
+  return s_phase;
+}
+
 void bypassLoop() {
   g19::setBypassActive(true);
   bool cont_ok = s_ads->startContinuous(ADS_CH_REF);
@@ -110,6 +123,8 @@ void bypassLoop() {
       s.g19_code = g19::lastCode();
       s.ecu_src = settings::ecuSrc();
       s.lambda_off_mv = lamoff::currentMv();
+      s.phase = updatePhase(r.avg_period_us ? rpm::periodToRpm(r.avg_period_us, RPM_PULSES_PER_REV) : 0.0f,
+                            static_cast<uint32_t>(now / 1000));
       portENTER_CRITICAL(&s_mux);
       s_latest = s;
       s_has_latest = true;
@@ -291,6 +306,8 @@ void taskFn(void*) {
     s.g19_code = g19::lastCode();          // код, записаний у ЦАП у цьому циклі (g19::service вище)
     s.ecu_src = settings::ecuSrc();
     s.lambda_off_mv = lamoff::currentMv();
+    s.phase = updatePhase(r.avg_period_us ? rpm::periodToRpm(r.avg_period_us, RPM_PULSES_PER_REV) : 0.0f,
+                          static_cast<uint32_t>(start_us / 1000));
 
     portENTER_CRITICAL(&s_mux);
     s_latest = s;
