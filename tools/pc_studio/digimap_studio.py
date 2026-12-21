@@ -29,6 +29,9 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import learn  # noqa: E402  — карта з логів, налаштування, профіль VanKo
+
 try:
     import serial  # pyserial
     import serial.tools.list_ports
@@ -36,7 +39,7 @@ except ImportError:  # програма працює і без pyserial: лиш�
     serial = None
 
 APP_NAME = "Digifant MAP Studio"
-APP_VERSION = "0.6.0"
+APP_VERSION = "0.6.1"
 BAUD = 921600              # SERIAL_BAUD у firmware/dmrv_logger/config.h
 WIFI_POLL_S = 0.1          # як PC_INTERVAL_MS у прошивці
 MAP_POLL_S = 2.0           # карта з плати — не частіше
@@ -46,6 +49,7 @@ WIFI_SILENCE_S = 5.0       # Wi-Fi: короткі провали радіо —
 RETRY_MAX_S = 3.0          # між спробами під'єднатися — не довше (плата живиться від запалення і стартує не одразу)
 DOCS_DIR = os.path.join(os.path.expanduser("~"), "Documents", "Digifant MAP")
 UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
+SETTINGS = learn.Settings(learn.app_data_dir())
 
 
 # ---------------------------------------------------------------------------
@@ -622,6 +626,8 @@ class Handler(BaseHTTPRequestHandler):
                                                    if link and link.down_since else 0), 1) if link else 0,
                                    "lost": getattr(link, "lost", 0) if link else 0,
                                    "stream": getattr(link, "stream", "wifi") if link else ""})
+        if u.path == "/api/settings":
+            return self.send_json(SETTINGS.get())
         if u.path == "/api/stream":
             return self.stream()
         self.send_json({"error": "not found"}, 404)
@@ -656,6 +662,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json({"error": f"NAS відмовив: {e}"}, 502)
             except (OSError, EOFError, ftplib.Error, RuntimeError, ValueError) as e:
                 return self.send_json({"error": str(e) or e.__class__.__name__}, 502)
+        if u.path == "/api/settings":
+            if not isinstance(body, dict):
+                return self.send_json({"error": "bad settings"}, 400)
+            return self.send_json(SETTINGS.patch(body))
         if u.path == "/api/save":
             return self.save_file(body)
         if u.path == "/api/maps":
