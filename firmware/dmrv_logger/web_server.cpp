@@ -1329,6 +1329,15 @@ void handleMapJson() {
   out.finish();
 }
 
+void handleMapReset() {
+  const uint8_t m = static_cast<uint8_t>(server.arg("m").toInt());
+  if (m != 0 && m != 2) { server.send(400, "text/plain", "m: 0 (collected) or 2 (work)"); return; }
+  if (m == 2) map16::workClear();
+  else map16::reset(map16::COLLECTED_MAP);
+  server.sendHeader("Location", "/map");
+  server.send(303);
+}
+
 // Імпорт робочої карти: тіло — рядки «рядок,стовпець,мВ» (браузер перетворює профіль VanKo сам).
 // Замінює всю робочу карту; комірок, яких немає в тілі, — не задано.
 void handleMapWorkImport() {
