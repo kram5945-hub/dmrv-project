@@ -318,7 +318,7 @@ def profile_dump(p: dict) -> str:
         if isinstance(x, dict):
             return {k: norm(v) for k, v in x.items()}
         return x
-    return json.dumps(norm(p), ensure_ascii=False, indent=2) + "\n"
+    return json.dumps(norm(p), ensure_ascii=False, indent=2)
 
 
 def base_profile() -> dict:
@@ -333,9 +333,19 @@ def base_profile() -> dict:
 NAME_TIME = re.compile(r"dmrv_(\d{4})-(\d\d)-(\d\d)_(\d\d)-(\d\d)-(\d\d)")
 
 
+NAME_UP = re.compile(r"_up(\d{4})-(\d\d)-(\d\d)_(\d\d)-(\d\d)")
+
+
 def name_time(name: str) -> dt.datetime | None:
+    """Час із назви логу; для dmrv_notime_…_upРРРР-ММ-ДД_ГГ-ХХ — час відправки на NAS (приблизно)."""
     m = NAME_TIME.search(name)
     if not m:
+        u = NAME_UP.search(name)
+        if u:
+            try:
+                return dt.datetime(*map(int, u.groups()))
+            except ValueError:
+                return None
         return None
     try:
         return dt.datetime(*map(int, m.groups()))
@@ -620,7 +630,8 @@ def parse_log(path: str, cfg: dict, marks: dict | None, log_date: dt.date | None
         if prev_t is not None and (t - prev_t > F["gap_ms"] or t < prev_t or r[FL] & 16):
             close_frame()
             seg += 1
-            rej("розрив або відкинуті записи — вікна заново")
+            if r[RPM] >= F["rpm_min"]:      # двигун стоїть — плата пише раз на секунду, це не розрив
+                rej("розрив або відкинуті записи — вікна заново")
         prev_t = t
         if r[FL] & 128:
             online_rows += 1

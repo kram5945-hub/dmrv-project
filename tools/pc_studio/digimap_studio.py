@@ -5,9 +5,12 @@
 Цей файл — маленький локальний сервер на 127.0.0.1: зв'язок з платою кабелем (pyserial)
 або по Wi-Fi (HTTP), потік кадрів у сторінку через Server-Sent Events.
 
-ЛИШЕ ЧИТАННЯ: програма нічого на платі не змінює. Протокол — firmware/dmrv_logger/pc_link.h:
-  Wi-Fi:  GET /pc/info, /pc/live, /map.json?m=N
-  кабель: "pc info" -> "@I {json}", "pc on" -> "@L {json}" кожні 100 мс, "pc map N" -> "@M {json}"
+Плату програма змінює лише командами протоколу і лише на дію користувача: онлайн-навчання (увімкнути /
+вимкнути, маска «не змінювати», повернути попередню версію) і запис вибраної версії робочої карти (Wi-Fi, з
+підтвердженням). Решта — читання. Протокол — firmware/README.md, «Програма на ПК»:
+  Wi-Fi:  GET /pc/info, /pc/live, /pc/problems, /map.json?m=0|2, GET/POST /pc/learn, POST /map/work
+  кабель: "pc info" -> "@I", "pc fast on" -> "@H" + "@S …" (або "pc on" -> "@L"), "pc map N" -> "@M",
+          "pc problems" -> "@P", "pc learn [on|off|cells|reset|restore|mask HEX64]" -> "@N"
 
 Запуск:  python3 digimap_studio.py            (вікно або браузер)
          python3 digimap_studio.py --no-window (лише сервер, адреса в консолі)
@@ -24,6 +27,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -39,7 +43,7 @@ except ImportError:  # програма працює і без pyserial: лиш�
     serial = None
 
 APP_NAME = "Digifant MAP Studio"
-APP_VERSION = "0.6.1"
+APP_VERSION = "0.9.0"
 BAUD = 921600              # SERIAL_BAUD у firmware/dmrv_logger/config.h
 WIFI_POLL_S = 0.1          # як PC_INTERVAL_MS у прошивці
 MAP_POLL_S = 2.0           # карта з плати — не частіше
@@ -50,6 +54,10 @@ RETRY_MAX_S = 3.0          # між спробами під'єднатися —
 DOCS_DIR = os.path.join(os.path.expanduser("~"), "Documents", "Digifant MAP")
 UI_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ui")
 SETTINGS = learn.Settings(learn.app_data_dir())
+STORE = learn.Store(DOCS_DIR, learn.app_data_dir())
+LEARNER = learn.Learner(SETTINGS, STORE, lambda k, d: BUS.emit(k, d))
+INFO_POLL_S = 30.0         # /pc/info повторно: CRC робочої карти і стан онлайн-навчання
+LEARN_POLL_S = 5.0         # стан онлайн-навчання (з лічильниками комірок, якщо потрібні)
 
 
 # ---------------------------------------------------------------------------
@@ -65,7 +73,7 @@ class Bus:
         q: queue.Queue = queue.Queue(maxsize=2000)
         with self._lock:
             self._subs.append(q)
-            for kind in ("state", "info", "problems", "map0", "map1", "map2"):
+            for kind in ("state", "info", "problems", "map0", "map2", "olearn"):
                 if kind in self.last:
                     q.put((kind[:3] if kind.startswith("map") else kind, self.last[kind]))
         return q
@@ -79,7 +87,7 @@ class Bus:
         key = kind
         if kind == "map" and isinstance(data, dict):
             key = f"map{data.get('m', 0)}"
-        if kind in ("state", "info", "map", "problems"):
+        if kind in ("state", "info", "map", "problems", "olearn"):
             self.last[key] = data
         with self._lock:
             subs = list(self._subs)
@@ -125,6 +133,10 @@ class Link(threading.Thread):
 
     def stop(self):
         self.stop_ev.set()
+
+    # Команди онлайн-навчання (крок 4) — лише на дію користувача; відповідь приходить подією «olearn».
+    def learn_cmd(self, on=None, mask=None, reset=False, restore=False, cells=False):
+        raise NotImplementedError
 
     def human_error(self, e: Exception) -> str:
         t = str(e) or e.__class__.__name__
@@ -203,6 +215,21 @@ class SerialLink(Link):
         self.lam_at = -1e18
         self.problems_ok = None         # None — ще не відомо, True / False — прошивка вміє / не вміє
         self.prob_asked = 0
+        self.cmds: queue.Queue = queue.Queue()
+        self.learn_ok = None
+
+    def learn_cmd(self, on=None, mask=None, reset=False, restore=False, cells=False):
+        # Кабель: кожна дія — окрема команда «pc learn …», остання — стан (з комірками, якщо треба).
+        if on is not None:
+            self.cmds.put("pc learn " + ("on" if on else "off"))
+        if mask is not None:
+            self.cmds.put("pc learn mask " + mask)
+        if reset:
+            self.cmds.put("pc learn reset")
+        if restore:
+            self.cmds.put("pc learn restore")
+        self.cmds.put("pc learn cells" if cells else "pc learn")
+        return None
 
     def loop(self):
         if serial is None:
@@ -226,9 +253,19 @@ class SerialLink(Link):
             t_open = last_rx = asked = time.monotonic()
             next_map = 0.0
             next_prob = 0.0
+            next_info = time.monotonic() + INFO_POLL_S
+            next_learn = 0.0
             map_rr = 0
             while not self.stop_ev.is_set():
                 now = time.monotonic()
+                while not self.cmds.empty():
+                    s.write((self.cmds.get_nowait() + "\n").encode())
+                if got_info and now >= next_info:
+                    next_info = now + INFO_POLL_S
+                    s.write(b"pc info\n")
+                if got_info and now >= next_learn and self.learn_ok is not False:
+                    next_learn = now + LEARN_POLL_S
+                    s.write(b"pc learn cells\n" if LEARN_CELLS.is_set() else b"pc learn\n")
                 if not got_info and now - asked > 2.0:
                     asked = now
                     s.write(b"pc info\n")
@@ -300,18 +337,28 @@ class SerialLink(Link):
                 self.stream = "fast"
                 self.went_online(stream="fast", period_ms=self.h.get("period_ms"))
             elif tag == "@M":
-                BUS.emit("map", json.loads(body))
+                d = json.loads(body)
+                BUS.emit("map", d)
+                WATCH.on_map(d)
+            elif tag == "@N":
+                self.learn_ok = True
+                BUS.emit("olearn", {"supported": True, **json.loads(body)})
             elif tag == "@P":
                 d = json.loads(body)
                 self.problems_ok = True
                 self.prob_asked = 0
                 BUS.emit("problems", {"supported": True, "p": d.get("p", [])})
             elif tag == "@I":
-                BUS.emit("info", json.loads(body))
+                d = json.loads(body)
+                BUS.emit("info", d)
+                WATCH.on_info(d, self)
                 if not self.stream:
                     self.went_online()
                 return True
             elif line.startswith("#"):
+                if "error: pc learn" in line:
+                    self.learn_ok = False
+                    BUS.emit("olearn", {"supported": False})
                 BUS.emit("console", line)
         except ValueError:
             self.errors += 1
@@ -357,7 +404,8 @@ class SerialLink(Link):
             "t": round(t_ms, 3), "seq": seq, "rpm": round(rpm), "hz": round(1e6 / per, 2) if run and per else 0,
             "map": r3(map_v), "kpa": None if kpa is None else round(kpa, 2), "maf": r3(maf_v),
             "g19": g19 / 1000.0, "lam": r3(self.lam_v) if lam_fresh else None,
-            "g19m": 3 if byp else 1, "eng": (fl & 0xC0) >> 6, "run": run, "byp": byp,
+            # g19m як у @L: 3 — байпас, 4 — з робочої карти (прапорець 64), 1 — інакше (5 потік не розрізняє)
+            "g19m": 3 if byp else 4 if fl & 64 else 1, "ol_frame": bool(fl & 128), "run": run, "byp": byp,
             "lamon": lam_fresh, "log": None, "file": None, "fl": fl, "mode": mode,
         })
         self.frames += 1
@@ -384,6 +432,31 @@ class WifiLink(Link):
         with urllib.request.urlopen(self.base() + path, timeout=timeout) as r:
             return json.loads(r.read().decode("utf-8"))
 
+    def post(self, path: str, form: dict | None = None, body: str | None = None, timeout=6):
+        if body is not None:
+            data, ctype = body.encode("utf-8"), "text/plain"
+        else:
+            data, ctype = urllib.parse.urlencode(form or {}).encode(), "application/x-www-form-urlencoded"
+        req = urllib.request.Request(self.base() + path, data=data, headers={"Content-Type": ctype}, method="POST")
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.read().decode("utf-8", "replace")
+
+    def learn_cmd(self, on=None, mask=None, reset=False, restore=False, cells=False):
+        form = {}
+        if on is not None:
+            form["on"] = "1" if on else "0"
+        if mask is not None:
+            form["mask"] = mask
+        if reset:
+            form["reset"] = "1"
+        if restore:
+            form["restore"] = "1"
+        if form:
+            self.post("/pc/learn", form)
+        d = self.get("/pc/learn" + ("?cells=1" if cells else ""), timeout=4)
+        BUS.emit("olearn", {"supported": True, **d})
+        return d
+
     def loop(self):
         try:
             info = self.get("/pc/info", timeout=4)
@@ -394,17 +467,35 @@ class WifiLink(Link):
         except Exception as e:  # noqa: BLE001
             raise RuntimeError(f"плата не відповідає за адресою {self.base()}") from e
         BUS.emit("info", info)
+        WATCH.on_info(info, self)
         self.went_online()
         last_ok = time.monotonic()
         next_map = 0.0
         next_prob = 0.0
+        next_info = time.monotonic() + INFO_POLL_S
+        next_learn = 0.0
         problems_ok = None
+        learn_ok = None
         map_rr = 0
         while not self.stop_ev.is_set():
             t0 = time.monotonic()
             try:
                 self.got_live(self.get("/pc/live"))
                 last_ok = t0
+                if t0 >= next_info:
+                    next_info = t0 + INFO_POLL_S
+                    d = self.get("/pc/info", timeout=3)
+                    BUS.emit("info", d)
+                    WATCH.on_info(d, self)
+                if learn_ok is not False and t0 >= next_learn:
+                    next_learn = t0 + LEARN_POLL_S
+                    try:
+                        self.learn_cmd(cells=LEARN_CELLS.is_set())
+                        learn_ok = True
+                    except urllib.error.HTTPError as e:
+                        if e.code == 404:
+                            learn_ok = False
+                            BUS.emit("olearn", {"supported": False})
                 if problems_ok is not False and t0 >= next_prob:
                     next_prob = t0 + PROBLEMS_POLL_S
                     try:
@@ -420,7 +511,9 @@ class WifiLink(Link):
                     m = want[map_rr % len(want)]
                     map_rr += 1
                     next_map = t0 + MAP_POLL_S / len(want)
-                    BUS.emit("map", self.get(f"/map.json?m={m}", timeout=3))
+                    d = self.get(f"/map.json?m={m}", timeout=3)
+                    BUS.emit("map", d)
+                    WATCH.on_map(d)
             except Exception:  # noqa: BLE001
                 self.errors += 1
                 if time.monotonic() - last_ok > WIFI_SILENCE_S:
@@ -433,6 +526,63 @@ class WifiLink(Link):
 LINK: Link | None = None
 LINK_LOCK = threading.Lock()
 MAPS_WANTED: set[int] = set()
+LEARN_CELLS = threading.Event()   # сторінка показує вид «Онлайн» — просити лічильники комірок
+
+
+class BoardWatch:
+    """Крок 4, п. 3: якщо CRC робочої карти на платі змінилась (при кожному підключенні і при «Отримати
+    логи з FTP»), зберегти її новою версією в maps/ з позначкою «онлайн». Без зміни CRC — нічого."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.pending_crc = None
+        self.info: dict = {}
+        self.learn: dict = {}
+
+    def last_online_crc(self) -> str | None:
+        for v in reversed(STORE.versions()):
+            if v.get("source") == "online":
+                return v.get("crc")
+        return None
+
+    def on_info(self, d: dict, link):
+        self.info = d
+        on = d.get("online_learn")
+        if isinstance(on, bool):
+            LEARNER.online_on = on
+            SETTINGS.patch({"online": {"last_seen": on}})
+        crc = str(d.get("work_crc") or "").upper()
+        if crc and crc != "00000000" and crc != self.last_online_crc() and crc != self.pending_crc:
+            with self.lock:
+                self.pending_crc = crc
+            MAPS_WANTED.add(2)        # отримати робочу карту; збережемо, щойно прийде
+
+    def check(self):
+        if LINK and self.info:
+            self.on_info(self.info, LINK)
+
+    def on_map(self, d: dict):
+        if d.get("m") != 2 or not self.pending_crc:
+            return
+        with self.lock:
+            crc, self.pending_crc = self.pending_crc, None
+        mv = learn.empty_grid()
+        for i, x in enumerate(d.get("c") or []):
+            if x and x[1]:
+                mv[i // 16][i % 16] = int(x[0])
+        state = [["online" if v is not None else "empty" for v in row] for row in mv]
+        lr = d.get("learn") or {}
+        ver = STORE.save_version(mv, state, "online", SETTINGS.get(), note="робоча карта з плати",
+                                 extra={"work_map_crc32": crc, "ram_crc": learn.work_crc(mv),
+                                        "learn": {k: lr.get(k) for k in ("on", "updates", "limit", "order", "frames",
+                                                                         "ver", "mask", "nvs_writes")},
+                                        "learn_cells": lr.get("cells")})
+        BUS.emit("learn_msg", {"kind": "info", "text": f"Робочу карту з плати збережено версією v{ver['version']:04d} "
+                                                        f"(онлайн, CRC {crc})"})
+        BUS.emit("versions", STORE.versions())
+
+
+WATCH = BoardWatch()
 
 
 def connect(kind: str, target: str):
@@ -459,6 +609,10 @@ def disconnect():
 # ту саму папку напряму з NAS. Пароль не зберігається — лише в запиті.
 # ---------------------------------------------------------------------------
 def nas_open(cfg: dict) -> ftplib.FTP:
+    saved = SETTINGS.get()["nas"]
+    cfg = {**saved, **{k: v for k, v in cfg.items() if v not in (None, "")}}
+    if not cfg.get("pass"):
+        cfg["pass"] = SETTINGS.password(cfg.get("user", ""), cfg.get("host", ""))
     host = str(cfg.get("host") or "").strip()
     if not host:
         raise RuntimeError("не вказано адресу NAS")
@@ -627,7 +781,13 @@ class Handler(BaseHTTPRequestHandler):
                                    "lost": getattr(link, "lost", 0) if link else 0,
                                    "stream": getattr(link, "stream", "wifi") if link else ""})
         if u.path == "/api/settings":
-            return self.send_json(SETTINGS.get())
+            return self.send_json({**SETTINGS.get(), "has_password": SETTINGS.has_password()})
+        try:
+            r = api_get(u.path, parse_qs(u.query))
+        except (ValueError, OSError) as e:
+            return self.send_json({"error": str(e)}, 400)
+        if r is not None:
+            return self.send_json(r)
         if u.path == "/api/stream":
             return self.stream()
         self.send_json({"error": "not found"}, 404)
@@ -665,13 +825,27 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/settings":
             if not isinstance(body, dict):
                 return self.send_json({"error": "bad settings"}, 400)
-            return self.send_json(SETTINGS.patch(body))
+            return self.send_json({**SETTINGS.patch(body), "has_password": SETTINGS.has_password()})
         if u.path == "/api/save":
             return self.save_file(body)
         if u.path == "/api/maps":
             MAPS_WANTED.clear()
-            MAPS_WANTED.update(int(m) for m in body.get("maps", []) if int(m) in (0, 1, 2))
+            MAPS_WANTED.update(int(m) for m in body.get("maps", []) if int(m) in (0, 2))
+            if WATCH.pending_crc:
+                MAPS_WANTED.add(2)
+            if "learn_cells" in body:
+                (LEARN_CELLS.set if body.get("learn_cells") else LEARN_CELLS.clear)()
             return self.send_json({"ok": True})
+        try:
+            r = api_post(u.path, body)
+        except (learn.ProfileError, ValueError) as e:
+            return self.send_json({"error": str(e)}, 400)
+        except ftplib.error_perm as e:
+            return self.send_json({"error": f"NAS відмовив: {e}"}, 502)
+        except (OSError, EOFError, ftplib.Error, RuntimeError) as e:
+            return self.send_json({"error": str(e) or e.__class__.__name__}, 502)
+        if r is not None:
+            return self.send_json(r)
         self.send_json({"error": "not found"}, 404)
 
     def save_file(self, body):
@@ -740,6 +914,7 @@ def main():
     url = f"http://127.0.0.1:{srv.server_address[1]}/"
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     state("offline")
+    threading.Thread(target=LEARNER.recompute, daemon=True).start()   # навчена карта з архіву — одразу
     print(f"{APP_NAME} {APP_VERSION}: {url}", flush=True)
 
     try:
@@ -768,6 +943,242 @@ def main():
     finally:
         disconnect()
         srv.shutdown()
+
+
+
+# ---------------------------------------------------------------------------
+# API карти з логів, версій, профілю VanKo, онлайн-навчання (кроки 3 і 4)
+# ---------------------------------------------------------------------------
+def draft_get() -> dict:
+    d = LEARNER.draft()
+    return {**d, "crc": learn.work_crc(d["mv"])}
+
+
+def archive_rows() -> list:
+    cfg = SETTINGS.get()
+    out = []
+    for r in STORE.rows():
+        ok, why = LEARNER.eligible(r, cfg)
+        rep = json.loads(r.get("report") or "{}")
+        out.append({k: r[k] for k in ("name", "size", "state", "start_time", "fw", "crc", "rows", "skip", "review")} |
+                   {"review_info": json.loads(r["review_info"]) if r.get("review_info") else None,
+                    "used": ok, "why": why, "accepted_s": rep.get("accepted_s"), "reasons": rep.get("reasons"),
+                    "lambda": rep.get("lambda"), "lambda_valid": rep.get("lambda_valid"),
+                    "lambda_offset_v": (rep.get("meta") or {}).get("lambda_offset_v"),
+                    "lambda_note": (rep.get("meta") or {}).get("lambda_note"),
+                    "online_rows": rep.get("online_rows"), "error": rep.get("error")})
+    return out
+
+
+def api_get(path: str, q: dict):
+    one = lambda k: (q.get(k) or [""])[0]  # noqa: E731
+    if path == "/api/draft":
+        return draft_get()
+    if path == "/api/learn":
+        return {**LEARNER.public(), "busy": LEARNER.busy()}
+    if path == "/api/archive":
+        return {"files": archive_rows(), "folder": STORE.logs}
+    if path == "/api/archive/file":
+        r = STORE.row(os.path.basename(one("name")))
+        if not r:
+            raise ValueError("немає такого логу в архіві")
+        with open(r["path"], encoding="utf-8", errors="replace") as f:
+            text = f.read()
+        mk = LEARNER.marks_for(r["name"]) if r.get("review") in ("checked", "rejected") else None
+        return {"name": r["name"], "text": text, "marks": mk["ranges"] if mk else [],
+                "verdict": (mk["verdict"] if mk else "") or {"mismatch": "позначки не до цього файлу",
+                                                             "unchecked": "не перевірено"}.get(r.get("review"), "")}
+    if path == "/api/versions":
+        return {"versions": STORE.versions(), "folder": STORE.maps}
+    if path == "/api/versions/get":
+        return STORE.load_version(one("file"))
+    if path == "/api/ideal":
+        return LEARNER.ideal or {}
+    if path == "/api/board/learn":
+        return BUS.last.get("olearn") or {}
+    return None
+
+
+def need_wifi() -> "WifiLink":
+    link = LINK
+    if not isinstance(link, WifiLink) or not link.ever_online:
+        raise RuntimeError("записати карту на плату можна лише по Wi-Fi (домашня мережа плати): кабелем "
+                           "прошивка карту не приймає")
+    return link
+
+
+def api_post(path: str, b: dict):
+    if path == "/api/draft":
+        mv, st = b.get("mv"), b.get("state")
+        if not (isinstance(mv, list) and len(mv) == 16 and all(isinstance(r, list) and len(r) == 16 for r in mv)):
+            raise ValueError("чернетка — 16 × 16")
+        for row in mv:
+            for v in row:
+                if v is not None and not (isinstance(v, (int, float)) and 0 <= v <= 5000):
+                    raise ValueError("значення чернетки поза 0–5000 мВ")
+        d = LEARNER.draft()
+        d["mv"] = [[None if v is None else int(round(v)) for v in row] for row in mv]
+        if isinstance(st, list) and len(st) == 16:
+            d["state"] = st
+        if isinstance(b.get("mask"), list):
+            d["mask"] = sorted({int(i) for i in b["mask"] if 0 <= int(i) < 256})
+        STORE.save_draft(d)
+        if b.get("recompute", True):
+            LEARNER.recompute()
+        return draft_get()
+    if path == "/api/learn/sync":
+        pw = b.get("pass") or None
+        LEARNER.start_sync(pw, parse_only=bool(b.get("parse_only")))
+        WATCH.check()
+        return {"ok": True}
+    if path == "/api/learn/stop":
+        LEARNER.stop()
+        return {"ok": True}
+    if path == "/api/learn/recompute":
+        LEARNER.recompute()
+        return LEARNER.public()
+    if path == "/api/learn/apply":
+        cells = b.get("cells")
+        return LEARNER.apply(auto=False, cells=cells, allow_big=bool(b.get("allow_big")))
+    if path == "/api/learn/computed":
+        return LEARNER.recompute_computed()
+    if path == "/api/archive/skip":
+        STORE.upsert(os.path.basename(str(b.get("name"))), skip=1 if b.get("skip") else 0)
+        LEARNER.recompute()
+        return {"ok": True}
+    if path == "/api/nas/forget":
+        SETTINGS.forget_password()
+        return {"ok": True}
+    if path == "/api/versions/restore":
+        v = STORE.load_version(str(b.get("file")))
+        d = LEARNER.draft()
+        cfg = SETTINGS.get()
+        STORE.save_version(d["mv"], d["state"], "draft", cfg, note="чернетка перед поверненням версії")
+        d["mv"] = v["mv"]
+        d["state"] = v.get("state") or [["manual" if x is not None else "empty" for x in r] for r in v["mv"]]
+        STORE.save_draft(d)
+        LEARNER.recompute()
+        BUS.emit("versions", STORE.versions())
+        return draft_get()
+    if path == "/api/versions/save":
+        d = LEARNER.draft()
+        ver = STORE.save_version(d["mv"], d["state"], "manual", SETTINGS.get(), note=str(b.get("note") or "збережено вручну"))
+        BUS.emit("versions", STORE.versions())
+        return ver
+    if path == "/api/profile/open":
+        return profile_open(str(b.get("text") or ""), str(b.get("name") or ""))
+    if path == "/api/profile/save":
+        return profile_save(b)
+    if path == "/api/ideal/to_draft":
+        if not LEARNER.ideal or not LEARNER.ideal.get("mv"):
+            raise RuntimeError("ідеальної карти ще немає — «Отримати логи з FTP» бере її з NAS")
+        d = LEARNER.draft()
+        STORE.save_version(d["mv"], d["state"], "draft", SETTINGS.get(), note="чернетка перед ідеальною картою")
+        d["mv"] = [list(r) for r in LEARNER.ideal["mv"]]
+        cells = LEARNER.ideal.get("cells") or learn.empty_grid()
+        src = {"data": "learned", "computed": "computed", "floor": "computed", "vanko": "vanko", "vanko_raised": "vanko"}
+        d["state"] = [[src.get((cells[r][c] or {}).get("source"), "manual") for c in range(16)] for r in range(16)]
+        STORE.save_draft(d)
+        LEARNER.recompute()
+        return draft_get()
+    if path == "/api/board/learn":
+        link = LINK
+        if not link or not link.ever_online:
+            raise RuntimeError("плата не під'єднана")
+        mask = b.get("mask")
+        if mask is not None and not re.fullmatch(r"[0-9A-Fa-f]{64}", str(mask)):
+            raise ValueError("маска — 64 шістнадцяткові символи")
+        d = link.learn_cmd(on=b.get("on"), mask=mask, reset=bool(b.get("reset")), restore=bool(b.get("restore")),
+                           cells=bool(b.get("cells")))
+        if b.get("restore"):
+            WATCH.check()
+        return d or {"ok": True}
+    if path == "/api/board/write":
+        link = need_wifi()
+        if b.get("file"):
+            mv = STORE.load_version(str(b["file"]))["mv"]
+        else:
+            mv = LEARNER.draft()["mv"]
+        lines = [f"{r},{c},{int(mv[r][c])}" for r in range(16) for c in range(16) if mv[r][c] is not None]
+        if not lines:
+            raise ValueError("карта порожня")
+        d = LEARNER.draft()
+        STORE.save_version(d["mv"], d["state"], "draft", SETTINGS.get(), note="чернетка перед записом на плату")
+        link.post("/map/work", body="\n".join(lines), timeout=10)
+        info = link.get("/pc/info", timeout=4)
+        BUS.emit("info", info)
+        want = learn.work_crc(mv)
+        got = str(info.get("work_crc") or "").upper()
+        WATCH.on_info(info, link)
+        return {"ok": got == want, "crc": got, "want": want, "cells": len(lines)}
+    return None
+
+
+def template_path() -> str:
+    return os.path.join(learn.app_data_dir(), "vanko_template.json")
+
+
+def load_template() -> tuple[dict, str]:
+    try:
+        with open(template_path(), encoding="utf-8") as f:
+            return learn.profile_check(json.load(f)), "шаблон — останній відкритий профіль VanKo"
+    except (OSError, ValueError):
+        return learn.base_profile(), "шаблону VanKo ще немає — базовий профіль 3.2 (offset +3, flags 0, без ve2e)"
+
+
+def profile_open(text: str, name: str) -> dict:
+    text = text.lstrip("\ufeff")
+    try:
+        j = json.loads(text)
+    except ValueError as e:
+        raise ValueError("файл .json пошкоджений") from e
+    if isinstance(j, dict) and j.get("format") == "DigifantMAP.Learned.1":
+        mv = j.get("mv")
+        if not (isinstance(mv, list) and len(mv) == 16):
+            raise ValueError("у версії немає карти 16 × 16")
+        return {"kind": "learned", "mv": mv, "state": j.get("state"), "name": name}
+    p = learn.profile_check(j)
+    os.makedirs(learn.app_data_dir(), exist_ok=True)
+    with open(template_path(), "w", encoding="utf-8") as f:   # шаблон для «Зберегти карту»
+        f.write(learn.profile_dump(p))
+    vref = SETTINGS.get()["vanko"]["vref_mv"]
+    return {"kind": "vanko", "mv": learn.profile_to_mv(p, vref), "name": name, "offset": p["offset"],
+            "flags": p.get("flags"), "ve2e": "ve2e" in p}
+
+
+def profile_save(b: dict) -> dict:
+    cfg = SETTINGS.get()
+    vref = cfg["vanko"]["vref_mv"]
+    if b.get("file"):
+        v = STORE.load_version(str(b["file"]))
+        mv, num = v["mv"], v["version"]
+    else:
+        d = LEARNER.draft()
+        mv, num = d["mv"], (STORE.versions()[-1]["version"] if STORE.versions() else 0)
+    tpl, tpl_note = load_template()
+    p, clipped, kept = learn.profile_from_mv(tpl, mv, vref)
+    now = dt_now()
+    fname = f"DigifantMAP_VanKo_v{num:04d}_{now:%Y-%m-%d-%H%M}.json"
+    os.makedirs(DOCS_DIR, exist_ok=True)
+    path = os.path.join(DOCS_DIR, fname)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(learn.profile_dump(p))
+    # Прочитати назад і звірити кожну комірку з картою в межах ±2 мВ
+    with open(path, encoding="utf-8") as f:
+        back = learn.profile_to_mv(learn.profile_check(json.load(f)), vref)
+    worst = 0
+    for r in range(16):
+        for c in range(16):
+            if mv[r][c] is not None:
+                lim = min(mv[r][c], 4050 * vref / 4096)
+                worst = max(worst, abs(back[r][c] - lim))
+    return {"path": path, "clipped": clipped, "kept": kept, "max_err_mv": round(worst, 1), "template": tpl_note,
+            "ok": worst <= 2 + 1e-9 or clipped > 0}
+
+
+def dt_now():
+    import datetime as _dt  # noqa: PLC0415
+    return _dt.datetime.now()
 
 
 if __name__ == "__main__":

@@ -8,8 +8,8 @@ if [ ! -x "$VENV/bin/python3" ]; then
   echo "Перший запуск: готую середовище…"
   mkdir -p "$(dirname "$VENV")" && $PY -m venv "$VENV" || exit 1
 fi
-"$VENV/bin/python3" -c "import serial, webview" 2>/dev/null || {
-  echo "Встановлюю pyserial і pywebview…"
+"$VENV/bin/python3" -c "import serial, webview, keyring" 2>/dev/null || {
+  echo "Встановлюю pyserial, pywebview і keyring…"
   "$VENV/bin/python3" -m pip install --quiet --upgrade pip
   "$VENV/bin/python3" -m pip install --quiet -r requirements.txt || echo "Не вдалося встановити все — програма відкриється в браузері."
 }
