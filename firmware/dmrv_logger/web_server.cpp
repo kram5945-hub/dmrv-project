@@ -1229,8 +1229,11 @@ void handleMap() {
       "зібраної? Комірки, де менше %u кадрів, — з VanKo. Поточна робоча карта буде замінена.')\">"
       "<button class='btn sec'>Заповнити із зібраної</button></form>"
       "<a class='btn sec' href=/map/work.csv>Завантажити робочу карту</a></div>"
-      "<input type=file id=wf accept='.csv,.txt,text/csv' style='width:100%%;margin:12px 0 10px'>"
+      "<input type=file id=wf accept='.json,.csv,.txt,application/json,text/csv' style='width:100%%;margin:12px 0 10px'>"
       "<button class='btn sec full' style='margin-top:0' onclick='wimp()'>Імпортувати робочу карту</button>"
+      "<button class='btn sec full' style='margin-top:10px' onclick='wexp()'>Зберегти робочу карту в профіль VanKo</button>"
+      "<p class=muted style='margin:8px 0 0'>Профіль VanKo Flow (.json) підходить без перетворень: з нього береться лише карта "
+      "з поправкою. Для збереження оберіть той самий файл вище: у ньому зміниться лише карта.</p>"
       "<div class=muted id=wst style='margin-top:8px'></div></div>"
       // Крок 4: онлайн-навчання (вимикач — у «Налаштуваннях»; вид «Онлайн» — кнопка над картою, режим «Робоча»).
       "<h2>Онлайн-навчання</h2><div class=card><p class=muted id=ol style='margin:0 0 10px'>Оберіть «Робоча» — покажу стан.</p>"
@@ -1264,11 +1267,30 @@ T.innerHTML=h;T.querySelectorAll('td[data-i]').forEach(e=>{td[+e.dataset.i]=e;e.
 document.querySelectorAll('#vb .btn').forEach(b=>b.onclick=()=>{V=+b.dataset.v;document.querySelectorAll('#vb .btn').forEach(x=>x.classList.toggle('on',x===b));draw();});
 document.querySelectorAll('#mb .btn').forEach(b=>b.onclick=()=>{MP=+b.dataset.m;document.getElementById('rm').value=MP;
 document.querySelectorAll('#mb .btn').forEach(x=>x.classList.toggle('on',x===b));D=null;draw();poll(1);});
-// Імпорт робочої карти: таблиця 16×16 (перший рядок — оберти, перший стовпець — тиск), роздільник , ; або Tab.
+// Профіль VanKo Flow (VanKo.Flow.34) — спільний файл карти для всіх пристроїв (рішення власника 21.12.2026).
+// мВ = (K + offset) · 16 · 5000 / 4096, як vankoMv(); код ЦАП VanKo обмежує до 4050 (4944 мВ).
+const VA=[0,85,170,204,255,289,340,374,425,510,595,680,765,850,935,1020],VMAX=4944;
+function vkp(t){let p;try{p=JSON.parse(t);}catch(e){throw'файл .json пошкоджений';}
+if(!p||p.format!=='VanKo.Flow.34')throw'це не профіль VanKo Flow (VanKo.Flow.34)';
+if(JSON.stringify(p.rpmAxis)!==JSON.stringify(C)||JSON.stringify(p.adcAxis)!==JSON.stringify(VA))throw'осі профілю не збігаються з сіткою плати';
+if(!Number.isInteger(p.offset)||Math.abs(p.offset)>30)throw'поправка поза межами −30…+30';
+if(!Array.isArray(p.map)||p.map.length!==N||p.map.some(r=>!Array.isArray(r)||r.length!==N||r.some(k=>typeof k!=='number'||!(k>=0&&k<=255))))throw'карта в профілі не 16×16 або значення поза 0–255';
+return p;}
+function vkl(p){const l=[];p.map.forEach((r,i)=>r.forEach((k,c)=>l.push(i+','+c+','+Math.min(VMAX,Math.max(0,Math.round((k+p.offset)*78.125/4))))));return l;}
+async function wexp(){const f=document.getElementById('wf').files[0],s=document.getElementById('wst');
+if(!f){s.textContent='Оберіть профіль VanKo (.json), у який зберегти карту.';return;}
+try{const p=vkp((await f.text()).replace(/^\uFEFF/,'')),r=await fetch('/map.json?m=2');if(!r.ok)throw'плата не віддала карту';
+const d=await r.json();let e=0;for(let i=0;i<N*N;i++){const x=d.c[i];if(!x[1]){e++;continue;}
+p.map[Math.floor(i/N)][i%N]=Math.min(255,255-p.offset,Math.max(0,Math.round((x[0]*4/78.125-p.offset)*10)/10));}
+const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(p,null,2)],{type:'application/json'}));
+a.download='DigifantMAP_VanKo_'+new Date().toISOString().slice(0,16).replace(/[-:]/g,'').replace('T','_')+'.json';a.click();
+s.textContent='Збережено'+(e?'; не задано на платі, лишено з файлу: '+e+' комірок':'')+'.';}catch(e){s.textContent='Не збережено: '+(typeof e==='string'?e:'помилка читання');}}
+// Імпорт робочої карти: профіль VanKo (.json) або таблиця 16×16 (перший рядок — оберти, перший стовпець — тиск), роздільник , ; або Tab.
 function wimp(){const f=document.getElementById('wf').files[0],s=document.getElementById('wst');
-if(!f){s.textContent='Оберіть файл таблиці (.csv).';return;}
+if(!f){s.textContent='Оберіть профіль VanKo (.json) або таблицю (.csv).';return;}
 const rd=new FileReader();rd.onload=async()=>{let lines;try{
-const L=String(rd.result).replace(/^\uFEFF/,'').replace(/\r/g,'').split('\n').filter(x=>x.trim().length);
+const tx=String(rd.result).replace(/^\uFEFF/,'');if(tx.trim()[0]==='{')lines=vkl(vkp(tx));else{
+const L=tx.replace(/\r/g,'').split('\n').filter(x=>x.trim().length);
 if(L.length<17)throw'у файлі менше 17 рядків (заголовок + 16 рядків тиску)';
 const h=L[0],d=(h.split(';').length>=17)?';':(h.split('\t').length>=17?'\t':',');
 const hd=h.split(d);if(hd.length<17)throw'у першому рядку менше 17 стовпців';
@@ -1276,7 +1298,7 @@ for(let c=0;c<N;c++){if(parseInt(hd[c+1].replace(/"/g,''),10)!==C[c])throw'об�
 lines=[];for(let r=0;r<N;r++){const p=L[r+1].split(d);if(p.length<17)throw'рядок '+(r+2)+': менше 17 значень';
 for(let c=0;c<N;c++){let v=p[c+1].replace(/"/g,'').trim();if(d!==',')v=v.replace(',','.');if(v==='')continue;
 const x=parseFloat(v);if(!isFinite(x)||x<0||x>5)throw'рядок '+(r+2)+', стовпець '+(c+2)+': «'+v+'» (треба 0–5 В)';
-lines.push(r+','+c+','+Math.round(x*1000));}}
+lines.push(r+','+c+','+Math.round(x*1000));}}}
 if(!lines.length)throw'жодного значення';}catch(e){s.textContent='Не імпортовано: '+e;return;}
 if(!confirm('Замінити робочу карту даними з '+f.name+' ('+lines.length+' комірок)?'))return;
 s.textContent='Надсилаю…';
