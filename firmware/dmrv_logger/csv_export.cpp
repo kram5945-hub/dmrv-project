@@ -43,6 +43,13 @@ void printBegin(Print& out, const CaptureFixedMeta& m, const CaptureStats& st, c
                static_cast<unsigned long>(m.work_crc));
   else if (m.work_crc_known)
     out.println("# work_map_crc32=none (work map empty when this file was opened)");
+  if (m.ol_info & 1u) {   // крок 4: стан онлайн-навчання, коли файл відкрито
+    if (m.ol_info & 2u)
+      out.printf("# online_learn=1 k=%.2f step_mv=%d trip_limit_mv=%d save_min=%u\n", OL_K, OL_STEP_MAX_MV,
+                 OL_TRIP_LIMIT_MV, static_cast<unsigned>(m.ol_info >> 4));
+    else
+      out.println("# online_learn=0");
+  }
   out.printf("# ads_fsr_v=%.3f map_divider_ratio=%.4f ref_divider_ratio=%.4f rpm_pulses_per_rev=%.2f\n",
              m.ads_fsr_v, m.map_divider_ratio, m.ref_divider_ratio, m.rpm_pulses_per_rev);
   out.println("# timestamp_ms - since board power-up, start of the MAP conversion");
@@ -59,7 +66,8 @@ void printBegin(Print& out, const CaptureFixedMeta& m, const CaptureStats& st, c
   else
     out.println("# lambda: not recorded (lambda sensor disabled in settings or old file format)");
   out.println("# flags: 1=MAP ADC err, 2=REF ADC err, 4=RPM no signal, 8=late sample, "
-              "16=rows dropped before this one (queue full), 32=lambda read error");
+              "16=rows dropped before this one (queue full), 32=lambda read error, "
+              "128=a frame taken by online map learning ends in this row");
   out.println("# bypass: 1 - software bypass (G19 output follows the MAF input): MAP and lambda not measured, "
               "columns empty; time - moment of the MAF read");
   // Крок 2 (21.12.2026): без стану двигуна, три нові колонки в кінці; 19 колонок, програми читають за назвою.

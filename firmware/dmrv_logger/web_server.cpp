@@ -12,6 +12,7 @@
 #include "nas_upload.h"
 #include "map16.h"
 #include "lambda_offset.h"
+#include "online_learn.h"
 #include "screen_awake_js.h"
 #include "fw_version.h"
 #include "net_diag.h"
@@ -769,6 +770,14 @@ void handleSettings() {
              n.ecu_src == 0 ? " selected" : "", n.ecu_src == 1 ? " selected" : "", n.ecu_src == 3 ? " selected" : "");
   out.print("<button class='btn full' form=cfg>Зберегти</button>");
   out.print("</div>");
+  // Крок 4: онлайн-навчання робочої карти (типово вимкнено).
+  out.print("<h2>Онлайн-навчання карти</h2><div class=card>");
+  check(out, "ol", "Онлайн-навчання карти увімкнено (лише коли «Що бачить ЕБУ» = 1)", n.ol_on);
+  out.printf("<label style='display:block;margin-top:12px;font-size:15px'>Зберігати в пам'ять плати раз на, хв (1–10)"
+             "<input form=cfg type=number name=ols min=1 max=10 value=%u style='width:100%%;margin-top:6px'></label>"
+             "<p class=muted style='margin:6px 0 0'>Лише якщо карта змінилась; ще — коли двигун заглух, а плата живлена. "
+             "Вимкнули запалення — втрачається навчене за останній проміжок.</p>"
+             "<button class='btn full' form=cfg>Зберегти</button></div>", n.ol_save_min);
   out.print("<h2>Мережа й NAS</h2>");
   out.print("<div class=card><b style='font-size:14px'>Домашня мережа Wi-Fi</b>");
   check(out, "son", "Підключатися до домашньої мережі", n.sta_on);
@@ -879,7 +888,7 @@ if(!confirm('Застосувати налаштування з файлу '+f.n
 const w=j.home_wifi||{},v=j.services||{},n=j.nas||{},p=new URLSearchParams(),str=x=>(x===undefined||x===null)?'':String(x);
 if(w.enabled)p.append('son','1');p.append('dhcp',w.dhcp===false?'0':'1');p.append('ip',str(w.ip));p.append('gw',str(w.gateway));
 p.append('mk',str(w.mask));p.append('dn',str(w.dns));p.append('ss',str(w.ssid));
-if(v.mdns_dmrv_local)p.append('mdns','1');if(v.ntp)p.append('ntp','1');if(j.lambda_connected)p.append('lam','1');if(j.ecu_src!=null)p.append('ecu',j.ecu_src);
+if(v.mdns_dmrv_local)p.append('mdns','1');if(v.ntp)p.append('ntp','1');if(j.lambda_connected)p.append('lam','1');if(j.ecu_src!=null)p.append('ecu',j.ecu_src);if(j.online_learn){if(j.online_learn.on)p.append('ol','1');p.append('ols',j.online_learn.save_min);}
 if(j.g19_start_mv)p.append('g19',str(j.g19_start_mv));
 p.append('fh',str(n.host));p.append('fp',str(n.port||21));p.append('fu',str(n.user));p.append('fd',str(n.dir));if(n.upload)p.append('on','1');
 s.textContent='Надсилаю…';
@@ -944,6 +953,11 @@ void handleSettingsSave() {
   }
   n.mdns_on = server.hasArg("mdns");
   n.lambda_on = server.hasArg("lam");
+  n.ol_on = server.hasArg("ol");
+  if (server.hasArg("ols")) {
+    const long v = server.arg("ols").toInt();
+    if (v >= 1 && v <= 10) n.ol_save_min = static_cast<uint8_t>(v);
+  }
   if (server.hasArg("ecu")) {
     const long e = server.arg("ecu").toInt();
     n.ecu_src = (e == 1 || e == 3) ? static_cast<uint8_t>(e) : 0;
@@ -1047,9 +1061,9 @@ void handleSettingsExport() {
   out.printf(", \"upload\": %s},\n", b(n.upload_on));
   out.printf("  \"lambda_connected\": %s,\n  \"g19_start_mv\": %u,\n  \"bypass\": %s,\n"
              "  \"logging\": %s,\n  \"access_point\": %s,\n  \"pc_link\": {\"on\": %s, \"channel\": \"%s\"},\n"
-             "  \"ecu_src\": %u,\n",
+             "  \"ecu_src\": %u,\n  \"online_learn\": {\"on\": %s, \"save_min\": %u},\n",
              b(n.lambda_on), n.g19_start_mv, b(n.bypass_on), b(n.log_on), b(n.ap_on), b(n.pc_on), n.pc_ch_wifi ? "wifi" : "usb",
-             static_cast<unsigned>(n.ecu_src));
+             static_cast<unsigned>(n.ecu_src), b(n.ol_on), static_cast<unsigned>(n.ol_save_min));
   // Довідково — сталі прошивки, від яких залежать значення (змінюються лише новою прошивкою).
   out.printf("  \"firmware_constants\": {\"mcp4725_vref_mv\": %u, \"g19_load_comp\": %.3f, "
              "\"map_kpa_est\": [%.2f, %.2f], \"period_ms\": %u, \"lambda_poll_ms\": %u, \"nas_keep_files\": %u}\n}\n",
@@ -1150,14 +1164,14 @@ void handleMap() {
             "<span class=muted id=me style='align-self:center;margin-left:4px'></span></div>"
             "<div class=vb id=vb><button class='btn sec sm on' data-v=0>ДМРВ</button>"
             "<button class='btn sec sm' data-v=1>VanKo</button><button class='btn sec sm' data-v=2>Різниця</button>"
-            "<button class='btn sec sm' data-v=3>Кадри</button></div>"
+            "<button class='btn sec sm' data-v=3>Кадри</button><button class='btn sec sm' data-v=4>Онлайн</button></div>"
             "<div class=card style='padding:8px;overflow-x:auto'><table id=mt></table></div>"
             "<div class=card id=mi style='margin-top:10px;font-size:14px'>Торкніться комірки — покажу подробиці.</div>"
             "<p class=muted>Рядки — тиск ДАД (сітка VanKo, кПа за орієнтовною шкалою), стовпці — оберти. "
             "Комірки заповнює сама плата: напруга штатного ДМРВ у сталих режимах (медіана 0,2 с, ДАД не змінюється), "
             "у програмному байпасі не заповнюються. Жовта рамка — де двигун зараз. «VanKo» — базова карта VanKo Flow 3.6 "
             "(ABK/2E), «Різниця» — ДМРВ мінус VanKo. Карта зберігається в пам'яті плати раз на хвилину. "
-            "«Робоча» — окрема карта для правок (імпорт таблиці нижче): плата її не заповнює й зібраної карти не чіпає; "
+            "«Робоча» — окрема карта для правок (імпорт таблиці нижче): плата змінює її лише онлайн-навчанням (якщо ввімкнено); "
             "згодом саме вона стане таблицею для виходу G19. "
             "Лише перегляд: на вихід G19 не впливає.</p>"
             "<div style='display:flex;gap:10px;flex-wrap:wrap;margin-top:10px'>"
@@ -1183,7 +1197,18 @@ void handleMap() {
       "<a class='btn sec' href=/map/work.csv>Завантажити робочу карту</a></div>"
       "<input type=file id=wf accept='.csv,.txt,text/csv' style='width:100%%;margin:12px 0 10px'>"
       "<button class='btn sec full' style='margin-top:0' onclick='wimp()'>Імпортувати робочу карту</button>"
-      "<div class=muted id=wst style='margin-top:8px'></div></div>",
+      "<div class=muted id=wst style='margin-top:8px'></div></div>"
+      // Крок 4: онлайн-навчання (вимикач — у «Налаштуваннях»; вид «Онлайн» — кнопка над картою, режим «Робоча»).
+      "<h2>Онлайн-навчання</h2><div class=card><p class=muted id=ol style='margin:0 0 10px'>Оберіть «Робоча» — покажу стан.</p>"
+      "<p class=muted style='margin:0 0 10px'>Поки ЕБУ працює від рідного ДМРВ (SA1 = 1, у налаштуваннях «Що бачить ЕБУ» — 1), "
+      "плата в сталих режимах потроху підтягує робочу карту до рідного ДМРВ: не більше 10 мВ за раз і 150 мВ за поїздку. "
+      "Вид «Онлайн» — зміна за поїздку, мВ. Перед першою зміною в поїздці попередня карта йде в резервні (3 останні).</p>"
+      "<div style='display:flex;gap:10px;flex-wrap:wrap'>"
+      "<form method=post action=/map/learn style='margin:0' onsubmit=\"return confirm('Повернути попередню версію "
+      "робочої карти? Поточна буде замінена.')\"><input type=hidden name=a value=restore>"
+      "<button class='btn sec'>Повернути попередню версію</button></form>"
+      "<form method=post action=/map/learn style='margin:0'><input type=hidden name=a value=reset>"
+      "<button class='btn ghost'>Скинути лічильники</button></form></div></div>",
       wcrc, MAP16_SEED_MIN_FRAMES);
   if (server.hasArg("wi")) out.printf("<p><span class='pill ok'>Робочу карту імпортовано: %s комірок</span></p>",
                                       server.arg("wi").c_str());
@@ -1231,13 +1256,17 @@ if(V===1||(V===0&&!x.n)){t=f2(x.vk);if(V===0){cls='e';}else bg='rgba(59,130,246,
 if(V===0&&x.n){t=f2(x.mv);bg='rgba(59,130,246,'+(0.12+0.68*x.mv/5000).toFixed(2)+')';}
 if(V===2){if(x.n){const d=(x.mv-x.vk)/1000,a=Math.min(Math.abs(d)/0.6,1);t=(d>0?'+':'')+d.toFixed(2);
 bg=Math.abs(d)<0.08?'var(--line)':(d>0?'rgba(239,68,68,':'rgba(59,130,246,')+(0.15+0.6*a).toFixed(2)+')';}else{t='·';cls='e';}}
+if(V===4){const L=D&&D.learn&&D.learn.cells?D.learn.cells[i]:null;if(L&&(L[0]||L[2])){const d=L[1],a=Math.min(Math.abs(d)/150,1);t=(d>0?'+':'')+d;
+bg=d===0?'var(--line)':(d>0?'rgba(239,68,68,':'rgba(59,130,246,')+(0.15+0.6*a).toFixed(2)+')';}else{t='·';cls='e';}}
 if(V===3){if(x.n){t=x.n>9999?Math.round(x.n/1000)+'k':x.n;bg='rgba(34,197,94,'+(0.1+0.7*Math.min(Math.log10(x.n+1)/4,1)).toFixed(2)+')';}else{t='·';cls='e';}}
 e.textContent=t;e.style.background=bg;e.className=cls+(D&&D.cur&&(MP===2||D.cm===MP)&&D.cur[0]*N+D.cur[1]===i?' cur':'')+(sel===i?' sel':'');}
 document.querySelector('#vb [data-v="0"]').textContent=MP===2?'Робоча':'ДМРВ';
 document.getElementById('me').textContent=D?('двигун зараз: '+(D.run?'працює':'не працює')):'';
 if(sel>=0){const x=cell(sel),r=Math.floor(sel/N),c=sel%N;I.textContent='≈'+K[r]+' кПа (ДАД ≈'+KV[r].toFixed(2)+' В) · '+C[c]+' об/хв: '+
 (x.n?(MP===2?'робоча '+f2(x.mv)+' В · ':'ДМРВ '+f2(x.mv)+' В (мін '+f2(x.mn)+', макс '+f2(x.mx)+', кадрів '+x.n+') · '):(MP===2?'не задано · ':'даних ще немає · '))+'VanKo '+f2(x.vk)+' В'+
-(x.n?' · різниця '+((x.mv-x.vk)>0?'+':'')+((x.mv-x.vk)/1000).toFixed(2)+' В':'');}}
+(x.n?' · різниця '+((x.mv-x.vk)>0?'+':'')+((x.mv-x.vk)/1000).toFixed(2)+' В':'')+
+(D&&D.learn&&D.learn.cells?(()=>{const L=D.learn.cells[sel];return ' · онлайн: за поїздку '+L[0]+' онов., '+(L[1]>0?'+':'')+L[1]+' мВ; від скидання '+L[2]+' онов., '+(L[3]>0?'+':'')+L[3]+' мВ'+(L[4]?', востаннє '+new Date(L[4]*1000).toLocaleString():'');})():'');}
+const OL=document.getElementById('ol');if(OL)OL.textContent=D&&D.learn?('Онлайн-навчання: '+(D.learn.on?'увімкнено':'вимкнено')+' · оновлень '+D.learn.updates+' · межа '+D.learn.limit+' · порядок '+D.learn.order+' · записів у пам\'ять '+D.learn.nvs_writes+' · резервних версій '+D.learn.backups.length):'';}
 async function poll(f){if(busy&&!f)return;busy=1;const m=MP;try{const r=await fetch('/map.json?m='+m);if(r.ok){const d=await r.json();if(m===MP){D=d;draw();}}}catch(e){}busy=0;}
 draw();poll();setInterval(poll,1000);
 )JS" "</script></body></html>");
@@ -1334,6 +1363,33 @@ void handleMapWorkImport() {
   if (!count) { server.send(400, "text/plain; charset=utf-8", "жодного значення"); return; }
   if (!map16::workSet(w)) { server.send(500, "text/plain; charset=utf-8", "не вдалося зберегти в пам'ять плати"); return; }
   server.send(200, "text/plain", "OK");
+}
+
+// Крок 4: «Повернути попередню версію» і «Скинути лічильники» зі сторінки /map.
+void handleMapLearn() {
+  const String a = server.arg("a");
+  if (a == "restore") olearn::restorePrevious();
+  else if (a == "reset") olearn::resetCounters();
+  server.sendHeader("Location", "/map");
+  server.send(303);
+}
+
+// Крок 4, для програми через Wi-Fi: GET /pc/learn[?cells=1] — стан; POST on=0|1, mask=HEX64, reset=1, restore=1.
+void handlePcLearn() {
+  if (!pcWifiAllowed()) return;
+  bool ok = true;
+  if (server.method() == HTTP_POST) {
+    if (server.hasArg("on")) olearn::setOn(server.arg("on") == "1");
+    if (server.hasArg("mask")) ok = olearn::setMaskHex(server.arg("mask").c_str()) && ok;
+    if (server.hasArg("reset")) olearn::resetCounters();
+    if (server.hasArg("restore")) ok = olearn::restorePrevious() && ok;
+  }
+  if (!ok) { server.send(400, "text/plain", "error"); return; }
+  ChunkedPrint out(server);
+  server.sendHeader("Cache-Control", "no-store");
+  beginChunked("application/json");
+  olearn::printJson(out, server.hasArg("cells"));
+  out.finish();
 }
 
 void handleMapWorkSeed() {
@@ -1443,9 +1499,10 @@ void handleLive() {
 
   char json[720];
   snprintf(json, sizeof(json),
-           "{\"rpm\":\"%.0f\",\"hz\":\"%.1f Гц\",\"map\":\"%s\",\"map_kpa\":\"%s\",\"ref\":\"%s\",\"g19\":\"%s\",\"g19s\":\"%s\",\"lam\":\"%s\",\"lams\":\"%s\",\"flags\":\"%s\"}",
+           "{\"rpm\":\"%.0f\",\"hz\":\"%.1f Гц\",\"map\":\"%s\",\"map_kpa\":\"%s\",\"ref\":\"%s\",\"g19\":\"%s\",\"g19s\":\"%s\",\"lam\":\"%s\",\"lams\":\"%s\",\"ol\":\"%s\",\"flags\":\"%s\"}",
            rpm::periodToRpm(s.rpm_period_us, m.rpm_pulses_per_rev), rpm::periodToHz(s.rpm_period_us),
-           map_txt, kpa_txt, ref_txt, g19_txt, g19_s, lam_txt, lam_s, flags_txt);
+           map_txt, kpa_txt, ref_txt, g19_txt, g19_s, lam_txt, lam_s,
+           settings::onlineLearnOn() ? "увімкнено" : "вимкнено", flags_txt);
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json; charset=utf-8", json);
 }
@@ -1637,6 +1694,8 @@ void registerRoutes() {
     server.on("/map/work.csv", HTTP_GET, handleMapWorkCsv);
     server.on("/map/work", HTTP_POST, handleMapWorkImport);
     server.on("/map/work/seed", HTTP_POST, handleMapWorkSeed);
+    server.on("/map/learn", HTTP_POST, handleMapLearn);
+    server.on("/pc/learn", handlePcLearn);
     g_routes = true;
   }
   if (!g_started) server.begin();
@@ -1732,7 +1791,12 @@ void printMapJson(Print& out, uint8_t m) {
       const map16::Cell& x = cells[r][c];
       out.printf("%s[%u,%u,%u,%u]", (r || c) ? "," : "", x.mean_mv, x.n, x.min_mv, x.max_mv);
     }
-  out.print("]}");
+  out.print("]");
+  if (m == 2) {   // крок 4, п. 11: що вивчено онлайн
+    out.print(",\"learn\":");
+    olearn::printJson(out, true);
+  }
+  out.print("}");
 }
 
 void begin() {
