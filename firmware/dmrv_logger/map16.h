@@ -17,18 +17,24 @@ struct Cell {
 
 void begin();   // читає збережену карту з NVS
 
-// Карти: 0 — прогрітий двигун, 1 — холодний. Поки стан «невідомо» — у жодну не пишемо.
-constexpr uint8_t WARM_MAP = 0, COLD_MAP = 1;
+// Одна зібрана карта (рішення власника 19.12.2026: стану двигуна в проєкті немає). Номери карт у протоколі:
+// 0 — зібрана, 2 — робоча (1 більше немає).
+constexpr uint8_t COLLECTED_MAP = 0;
+constexpr uint8_t WORK_MAP_ID = 2;
 
-// Ядро 1, кожен запис циклу двигуна. ok=false — канал ДАД або ДМРВ не прочитався.
-// engine_state — engine::State (0 невідомо, 1 холодний, 2 прогрітий).
-void onSample(float rpm, float map_v, float ref_v, bool ok, uint8_t engine_state, uint32_t now_ms);
+// Ядро 1, кожен запис циклу двигуна. ok=false — канал ДАД або ДМРВ не прочитався. Кадри пишуться, щойно є
+// оберти й сталий режим, з перших хвилин після пуску.
+void onSample(float rpm, float map_v, float ref_v, bool ok, uint32_t now_ms);
+
+// Після оновлення знайдено зібрану карту старого формату (дві карти) — її скинуто; true, доки не показано.
+bool resetNotice();
+void resetNoticeShown();
 
 // Ядро 0 (svc): зберегти в NVS, якщо були зміни і минуло MAP16_SAVE_MS. allow_save=false — не писати.
 void service(uint32_t now_ms, bool allow_save);
 
 // Копія карти m для вебу. cur_r/cur_c — комірка, в якій двигун зараз (-1 — немає);
-// cur_map — у яку карту зараз пишеться (-1 — у жодну: двигун стоїть або стан невідомий).
+// cur_map — 0, коли кадри зараз пишуться (є оберти), інакше -1.
 void snapshot(uint8_t m, Cell out[MAP16_N][MAP16_N], int8_t& cur_r, int8_t& cur_c, int8_t& cur_map);
 
 // Спільний робочий буфер 16×16 (2 КБ) для копій карти — ЛИШЕ із задачі сервісів (svc: веб, команди Serial).
@@ -50,7 +56,7 @@ float rowMapV(uint8_t r);                 // наша напруга ДАД ря
 constexpr uint16_t WORK_EMPTY = 0xFFFF;
 void workSnapshot(uint16_t out[MAP16_N][MAP16_N]);
 bool workSet(const uint16_t in[MAP16_N][MAP16_N]);   // замінити всю й одразу зберегти; false — помилка NVS
-bool workSeedFromWarm(uint16_t min_frames);          // прогріта (від min_frames кадрів), решта — VanKo
+bool workSeedFromCollected(uint16_t min_frames);     // зібрана (від min_frames кадрів), решта — VanKo
 bool workClear();
 // Контрольна сума робочої карти (ідея з логів VanKo — profile_crc): CRC-32 (як zlib) по 512 байтах
 // mv[16][16] — uint16 little-endian, рядок за рядком, незадана комірка = 0xFFFF. 0 — карта порожня.

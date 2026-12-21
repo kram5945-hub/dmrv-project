@@ -10,6 +10,7 @@ namespace {
 Net g_net{};
 volatile bool g_lambda_on = false;
 volatile bool g_pc_usb = false;
+volatile uint8_t g_ecu_src = 0;
 volatile bool g_pc_wifi = false;
 SemaphoreHandle_t g_mtx = nullptr;
 
@@ -58,6 +59,8 @@ void begin() {
     n.bypass_on = p.getBool("bypass_on", false);
     n.log_on = p.getBool("log_on", true);
     n.ap_on = p.getBool("ap_on", true);
+    n.ecu_src = p.getUChar("ecu_src", 0);
+    if (n.ecu_src != 1 && n.ecu_src != 3) n.ecu_src = 0;
     n.pc_on = p.getBool("pc_on", false);
     n.pc_ch_wifi = p.getBool("pc_ch_wifi", false);
     p.end();
@@ -68,6 +71,7 @@ void begin() {
   unlock();
   g_lambda_on = n.lambda_on;
   g_pc_usb = n.pc_on && !n.pc_ch_wifi;
+  g_ecu_src = n.ecu_src;
   g_pc_wifi = n.pc_on && n.pc_ch_wifi;
 }
 
@@ -102,6 +106,7 @@ void set(const Net& n) {
     p.putBool("bypass_on", n.bypass_on);
     p.putBool("log_on", n.log_on);
     p.putBool("ap_on", n.ap_on);
+    p.putUChar("ecu_src", n.ecu_src);
     p.putBool("pc_on", n.pc_on);
     p.putBool("pc_ch_wifi", n.pc_ch_wifi);
     p.end();
@@ -111,10 +116,12 @@ void set(const Net& n) {
   unlock();
   g_lambda_on = n.lambda_on;
   g_pc_usb = n.pc_on && !n.pc_ch_wifi;
+  g_ecu_src = n.ecu_src;
   g_pc_wifi = n.pc_on && n.pc_ch_wifi;
 }
 
 bool lambdaOn() { return g_lambda_on; }
+uint8_t ecuSrc() { return g_ecu_src; }
 bool pcUsbOn() { return g_pc_usb; }
 bool pcWifiOn() { return g_pc_wifi; }
 

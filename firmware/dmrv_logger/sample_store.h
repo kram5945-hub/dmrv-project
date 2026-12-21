@@ -17,8 +17,15 @@ struct __attribute__((packed)) Sample {
   uint8_t  flags;          // FLAG_* з config.h
   uint8_t  mode;           // мітка режиму, задана оператором
   int16_t  lambda_adc;     // лямбда (A2, PGA ±2,048 В), лише в рядку, де було опитування; інакше LAMBDA_NONE
+  // Крок 2 (21.12.2026), у кінці запису — файли з записом 18 байт читаються як раніше (поля «невідомо»).
+  uint16_t g19_code;       // код MCP4725 (0–4095), записаний у цьому циклі; G19_CODE_NONE — ЦАП немає / невідомо
+  uint8_t  ecu_src;        // що бачить ЕБУ: 1 — рідний ДМРВ (SA1=1), 3 — ЦАП (SA1=3), 0 — невідомо (перемикач у вебі)
+  int16_t  lambda_off_mv;  // поточна поправка зсуву лямбди, мВ (lambda_offset.h); LAMOFF_NONE — невідомо
 };
-static_assert(sizeof(Sample) == 18, "Sample має бути 18 байт");
+static_assert(sizeof(Sample) == 23, "Sample має бути 23 байти");
+constexpr size_t  SAMPLE_SIZE_V5_18 = 18;       // запис формату 5 до 21.12.2026 (без g19_code, ecu_src, lambda_off_mv)
+constexpr uint16_t G19_CODE_NONE = 0xFFFF;
+constexpr int16_t  LAMOFF_NONE = INT16_MIN;
 constexpr size_t  SAMPLE_SIZE_V3 = 16;        // запис форматів 3–4 (без лямбди)
 constexpr int16_t LAMBDA_NONE = INT16_MIN;    // у цьому рядку лямбду не вимірювали
 constexpr int16_t MAP_NONE = INT16_MIN;       // ДАД не вимірювали: запис зроблено в програмному байпасі

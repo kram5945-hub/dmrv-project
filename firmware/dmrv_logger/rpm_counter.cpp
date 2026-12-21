@@ -15,6 +15,18 @@ volatile uint8_t  s_filled = 0;    // скільки міток у кільці
 volatile uint32_t s_last = 0;
 volatile uint32_t s_total = 0;
 volatile uint32_t s_rejected = 0;
+// Останні прийняті інтервали для відсіву зайвих імпульсів (крок 2, п. 16б, 21.12.2026).
+constexpr uint8_t IVN = 5;
+volatile uint32_t s_iv[IVN];
+volatile uint8_t s_iv_n = 0, s_iv_head = 0;
+
+inline uint32_t IRAM_ATTR median5(uint32_t a, uint32_t b, uint32_t c, uint32_t d, uint32_t e) {
+  // мережа порівнянь для медіани з 5 (без циклів і викликів — можна в перериванні)
+#define SW(x, y) if (x > y) { const uint32_t t = x; x = y; y = t; }
+  SW(a, b) SW(d, e) SW(a, c) SW(b, c) SW(a, d) SW(c, d) SW(b, e) SW(b, c) SW(b, d)
+#undef SW
+  return c;
+}
 
 void IRAM_ATTR onPulse() {
   const uint32_t now = static_cast<uint32_t>(esp_timer_get_time());
@@ -26,7 +38,23 @@ void IRAM_ATTR onPulse() {
       portEXIT_CRITICAL_ISR(&s_mux);
       return;
     }
-    if (gap > RPM_TIMEOUT_US) s_filled = 0;   // після зупинки не усереднювати через паузу
+    if (gap > RPM_TIMEOUT_US) {
+      s_filled = 0;   // після зупинки не усереднювати через паузу
+      s_iv_n = 0;     // і відсів по медіані — заново (пуск як раніше)
+    } else {
+      // Зайвий імпульс: прийшов раніше ніж через RPM_REJECT_NUM/DEN × медіану останніх прийнятих інтервалів.
+      if (s_iv_n >= IVN) {
+        const uint32_t med = median5(s_iv[0], s_iv[1], s_iv[2], s_iv[3], s_iv[4]);
+        if (static_cast<uint64_t>(gap) * RPM_REJECT_DEN < static_cast<uint64_t>(med) * RPM_REJECT_NUM) {
+          s_rejected = s_rejected + 1;
+          portEXIT_CRITICAL_ISR(&s_mux);
+          return;
+        }
+      }
+      s_iv[s_iv_head] = gap;
+      s_iv_head = (s_iv_head + 1) % IVN;
+      if (s_iv_n < IVN) s_iv_n = s_iv_n + 1;
+    }
   }
   s_ring[s_head] = now;
   s_head = (s_head + 1) % RING;

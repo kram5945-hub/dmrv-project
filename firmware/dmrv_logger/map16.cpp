@@ -27,7 +27,8 @@ const uint16_t VANKO_K10[MAP16_N][MAP16_N] = {
   {200,900,1300,1700,1700,1750,1800,1850,1950,2050,2150,2250,2350,2400,2400,2400},
 };
 
-constexpr uint32_t BLOB_MAGIC = 0x4D313602;   // 'M16' + версія 2 (дві карти)
+constexpr uint32_t BLOB_MAGIC = 0x4D313603;   // 'M16' + версія 3 (одна зібрана карта, 19.12.2026)
+bool s_reset_notice = false;
 struct Blob {
   uint32_t magic;
   Cell cells[MAP16_MAPS][MAP16_N][MAP16_N];
@@ -131,17 +132,25 @@ void begin() {
     if (p.getBytesLength("w") == sizeof(WorkBlob) && p.getBytes("w", &w, sizeof(w)) == sizeof(w) &&
         w.magic == WORK_MAGIC)
       memcpy(&s_work, &w, sizeof(w));
-    if (p.getBytesLength("t") == sizeof(Blob) && p.getBytes("t", &s_blob, sizeof(Blob)) == sizeof(Blob) &&
-        s_blob.magic == BLOB_MAGIC)
+    const size_t len = p.getBytesLength("t");
+    if (len == sizeof(Blob) && p.getBytes("t", &s_blob, sizeof(Blob)) == sizeof(Blob) && s_blob.magic == BLOB_MAGIC)
       memcpy(s_cells, s_blob.cells, sizeof(s_cells));
+    else if (len) s_reset_notice = true;   // старий формат (дві карти) — почати з нуля (рішення власника 19.12)
     p.end();
+    if (s_reset_notice && p.begin("dmrvmap", false)) {   // прибрати старий блоб, щоб повідомлення було один раз
+      p.remove("t");
+      p.end();
+    }
   }
   for (uint8_t m = 0; m < MAP16_MAPS; m++)
     for (uint8_t r = 0; r < MAP16_N; r++)
       for (uint8_t c = 0; c < MAP16_N; c++) s_mean[m][r][c] = s_cells[m][r][c].mean_mv;
 }
 
-void onSample(float rpm, float map_v, float ref_v, bool ok, uint8_t engine_state, uint32_t now_ms) {
+bool resetNotice() { return s_reset_notice; }
+void resetNoticeShown() { s_reset_notice = false; }
+
+void onSample(float rpm, float map_v, float ref_v, bool ok, uint32_t now_ms) {
   if (!ok) return;   // збій читання — пропускаємо кадр; вікно скидається, лише якщо збої тривали довше MAP16_GAP_MS
   if (s_raw_fill && now_ms - s_last_ms > MAP16_GAP_MS) restartWindow();
   // Проріджування за розкладом: один кадр на MAP16_FRAME_MS (на 200 Гц — кожен 4-й); пачки записів після
@@ -162,7 +171,7 @@ void onSample(float rpm, float map_v, float ref_v, bool ok, uint8_t engine_state
   const float m_map = median(s_raw_map);
   const float m_ref = median(s_raw_ref);
   const float m_rpm = median(s_raw_rpm);
-  const int8_t m = engine_state == 2 ? WARM_MAP : (engine_state == 1 ? COLD_MAP : -1);
+  constexpr int8_t m = COLLECTED_MAP;
   s_cur_r = nearestRow(m_map);
   s_cur_c = nearestCol(m_rpm);
   s_cur_m = m;
@@ -179,7 +188,6 @@ void onSample(float rpm, float map_v, float ref_v, bool ok, uint8_t engine_state
   const uint8_t oldest = s_h_head;                       // найстаріший елемент історії
   const uint8_t mid = (newest + W - MAP16_HALF_WIN) % W;
   if (fabsf(s_h_map[newest] - s_h_map[oldest]) >= MAP16_STABLE_V) return;
-  if (m < 0) return;   // стан двигуна ще невідомий — не змішуємо холодні й прогріті дані
 
   const int8_t r = nearestRow(s_h_map[mid]);
   const int8_t c = nearestCol(s_h_rpm[mid]);
@@ -205,7 +213,7 @@ void onSample(float rpm, float map_v, float ref_v, bool ok, uint8_t engine_state
 }
 
 void snapshot(uint8_t m, Cell out[MAP16_N][MAP16_N], int8_t& cur_r, int8_t& cur_c, int8_t& cur_map) {
-  if (m >= MAP16_MAPS) m = WARM_MAP;
+  if (m >= MAP16_MAPS) m = COLLECTED_MAP;
   portENTER_CRITICAL(&s_mux);
   memcpy(out, s_cells[m], sizeof(s_cells[m]));
   cur_r = s_cur_r;
@@ -282,10 +290,10 @@ MvGrid& scratchMv() {
   return g;
 }
 
-bool workSeedFromWarm(uint16_t min_frames) {
-  CellGrid& warm = scratch();   // svc
+bool workSeedFromCollected(uint16_t min_frames) {
+  CellGrid& warm = scratch();   // svc; зібрана карта
   int8_t r0, c0, m0;
-  snapshot(WARM_MAP, warm, r0, c0, m0);
+  snapshot(COLLECTED_MAP, warm, r0, c0, m0);
   for (uint8_t r = 0; r < MAP16_N; r++)
     for (uint8_t c = 0; c < MAP16_N; c++)
       s_work.mv[r][c] = warm[r][c].n >= min_frames ? warm[r][c].mean_mv : vankoMv(r, c);

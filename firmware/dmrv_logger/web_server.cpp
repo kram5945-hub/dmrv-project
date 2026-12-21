@@ -8,10 +8,10 @@
 #include "rpm_counter.h"
 #include "g19_output.h"
 #include "settings.h"
-#include "engine_state.h"
 #include "home_net.h"
 #include "nas_upload.h"
 #include "map16.h"
+#include "lambda_offset.h"
 #include "screen_awake_js.h"
 #include "fw_version.h"
 #include "net_diag.h"
@@ -342,7 +342,7 @@ void handleRoot() {
   out.printf(
       "<h2>Наживо</h2><div class=tiles>"
       "<div class='tile%s'><div class=k>Оберти · %.0f імп/об</div><div class=v id=l_rpm>—</div>"
-      "<div class=s><span id=l_hz>—</span></div><div class=s>двигун <span id=l_eng>—</span></div></div>"
+      "<div class=s><span id=l_hz>—</span></div></div>"
       "<div class=tile><div class=k>ДАД (MAP)%s</div><div class=v id=l_map_kpa>—</div>"
       "<div class=s id=l_map>—</div></div>"
       "<div class=tile><div class=k>ДМРВ</div><div class=v id=l_ref>—</div></div>"
@@ -389,7 +389,8 @@ void handleRoot() {
                "<div class=card><canvas id=tc2 style='width:100%%;height:160px;display:block'></canvas>"
                "<p class=muted style='margin:8px 0 0'>Шкала 0–1,2 В, згладжено (медіана 0,5 с). Пунктир — поріг багата/бідна. "
                "Червоним — понад 1,1 В: це вже не сигнал зонда (вхід не підключений або проблема з масою). "
-               "Прогрітий зонд на ХХ перемикається приблизно раз на секунду; холодний — майже стоїть.</p>"
+               "Справний зонд на ХХ перемикається приблизно раз на секунду; у перші хвилини після пуску "
+               "зонд може не перемикатися — це не помилка. Показ — з поправкою зсуву (оцінюється на відсічці палива).</p>"
                "</div></details>",
                static_cast<unsigned long>(TREND_LEN * TREND_STEP_MS / 1000));
   out.printf("<script>const LAMBDA_TH=%.3f,LAMBDA_MAX=%.3f;</script>", LAMBDA_RICH_V, LAMBDA_VALID_MAX_V);
@@ -759,6 +760,14 @@ void handleSettings() {
   out.print("</div>");
   out.print("<h2>Датчики</h2><div class=card>");
   check(out, "lam", "Лямбда-зонд підключено (A2: опитування, колонки в лозі, плитка наживо)", n.lambda_on);
+  // Що бачить ЕБУ (крок 2 п. 14): плата перемикач SA1 не бачить — ставиться вручну, пишеться в лог (ecu_src).
+  out.printf("<label style='display:block;margin-top:12px;font-size:15px'>Що зараз бачить ЕБУ (перемикач SA1)"
+             "<select form=cfg name=ecu style='width:100%%;margin-top:6px'>"
+             "<option value=0%s>Невідомо</option><option value=1%s>1 — рідний ДМРВ</option>"
+             "<option value=3%s>3 — ЦАП (G19)</option></select></label>"
+             "<p class=muted style='margin:6px 0 0'>Плата положення SA1 не бачить. Змінили SA1 — змініть і тут: "
+             "значення пишеться в кожен рядок логу (колонка ecu_src).</p>",
+             n.ecu_src == 0 ? " selected" : "", n.ecu_src == 1 ? " selected" : "", n.ecu_src == 3 ? " selected" : "");
   out.print("<button class='btn full' form=cfg>Зберегти</button>");
   out.print("</div>");
   out.print("<h2>Мережа й NAS</h2>");
@@ -870,7 +879,7 @@ if(!confirm('Застосувати налаштування з файлу '+f.n
 const w=j.home_wifi||{},v=j.services||{},n=j.nas||{},p=new URLSearchParams(),str=x=>(x===undefined||x===null)?'':String(x);
 if(w.enabled)p.append('son','1');p.append('dhcp',w.dhcp===false?'0':'1');p.append('ip',str(w.ip));p.append('gw',str(w.gateway));
 p.append('mk',str(w.mask));p.append('dn',str(w.dns));p.append('ss',str(w.ssid));
-if(v.mdns_dmrv_local)p.append('mdns','1');if(v.ntp)p.append('ntp','1');if(j.lambda_connected)p.append('lam','1');
+if(v.mdns_dmrv_local)p.append('mdns','1');if(v.ntp)p.append('ntp','1');if(j.lambda_connected)p.append('lam','1');if(j.ecu_src!=null)p.append('ecu',j.ecu_src);
 if(j.g19_start_mv)p.append('g19',str(j.g19_start_mv));
 p.append('fh',str(n.host));p.append('fp',str(n.port||21));p.append('fu',str(n.user));p.append('fd',str(n.dir));if(n.upload)p.append('on','1');
 s.textContent='Надсилаю…';
@@ -935,6 +944,10 @@ void handleSettingsSave() {
   }
   n.mdns_on = server.hasArg("mdns");
   n.lambda_on = server.hasArg("lam");
+  if (server.hasArg("ecu")) {
+    const long e = server.arg("ecu").toInt();
+    n.ecu_src = (e == 1 || e == 3) ? static_cast<uint8_t>(e) : 0;
+  }
   if (server.hasArg("g19")) {
     const long mv = server.arg("g19").toInt();
     if (mv < G19_START_MIN_MV || mv > G19_START_MAX_MV) {
@@ -1033,8 +1046,10 @@ void handleSettingsExport() {
   printJsonStr(out, n.ftp_dir);
   out.printf(", \"upload\": %s},\n", b(n.upload_on));
   out.printf("  \"lambda_connected\": %s,\n  \"g19_start_mv\": %u,\n  \"bypass\": %s,\n"
-             "  \"logging\": %s,\n  \"access_point\": %s,\n  \"pc_link\": {\"on\": %s, \"channel\": \"%s\"},\n",
-             b(n.lambda_on), n.g19_start_mv, b(n.bypass_on), b(n.log_on), b(n.ap_on), b(n.pc_on), n.pc_ch_wifi ? "wifi" : "usb");
+             "  \"logging\": %s,\n  \"access_point\": %s,\n  \"pc_link\": {\"on\": %s, \"channel\": \"%s\"},\n"
+             "  \"ecu_src\": %u,\n",
+             b(n.lambda_on), n.g19_start_mv, b(n.bypass_on), b(n.log_on), b(n.ap_on), b(n.pc_on), n.pc_ch_wifi ? "wifi" : "usb",
+             static_cast<unsigned>(n.ecu_src));
   // Довідково — сталі прошивки, від яких залежать значення (змінюються лише новою прошивкою).
   out.printf("  \"firmware_constants\": {\"mcp4725_vref_mv\": %u, \"g19_load_comp\": %.3f, "
              "\"map_kpa_est\": [%.2f, %.2f], \"period_ms\": %u, \"lambda_poll_ms\": %u, \"nas_keep_files\": %u}\n}\n",
@@ -1125,8 +1140,12 @@ void handleMap() {
       "<header><h1>Карта 16×16<small>v%s</small></h1></header>",
       PAGE_CSS, FW_VERSION);
   printNav(out, 1);
-  out.print("<div class=vb id=mb><button class='btn sec sm on' data-m=0>Прогрітий</button>"
-            "<button class='btn sec sm' data-m=1>Холодний</button>"
+  if (map16::resetNotice()) {   // один раз після оновлення, що змінило формат зібраної карти (крок 2)
+    out.print("<div class=card style='margin-bottom:10px'>Зібрану карту скинуто після оновлення прошивки "
+              "(тепер одна карта замість двох) — плата збирає її заново.</div>");
+    map16::resetNoticeShown();
+  }
+  out.print("<div class=vb id=mb><button class='btn sec sm on' data-m=0>Зібрана</button>"
             "<button class='btn sec sm' data-m=2>Робоча</button>"
             "<span class=muted id=me style='align-self:center;margin-left:4px'></span></div>"
             "<div class=vb id=vb><button class='btn sec sm on' data-v=0>ДМРВ</button>"
@@ -1136,16 +1155,15 @@ void handleMap() {
             "<div class=card id=mi style='margin-top:10px;font-size:14px'>Торкніться комірки — покажу подробиці.</div>"
             "<p class=muted>Рядки — тиск ДАД (сітка VanKo, кПа за орієнтовною шкалою), стовпці — оберти. "
             "Комірки заповнює сама плата: напруга штатного ДМРВ у сталих режимах (медіана 0,2 с, ДАД не змінюється), "
-            "у програмному байпасі не заповнюються. Дві карти: для прогрітого і холодного двигуна; поки стан двигуна "
-            "невідомий (перші хвилини після пуску), не пишеться в жодну. Жовта рамка — де двигун зараз. «VanKo» — базова карта VanKo Flow 3.6 "
+            "у програмному байпасі не заповнюються. Жовта рамка — де двигун зараз. «VanKo» — базова карта VanKo Flow 3.6 "
             "(ABK/2E), «Різниця» — ДМРВ мінус VanKo. Карта зберігається в пам'яті плати раз на хвилину. "
-            "«Робоча» — окрема карта для правок (імпорт таблиці нижче): плата її не заповнює й зібраних карт не чіпає; "
+            "«Робоча» — окрема карта для правок (імпорт таблиці нижче): плата її не заповнює й зібраної карти не чіпає; "
             "згодом саме вона стане таблицею для виходу G19. "
             "Лише перегляд: на вихід G19 не впливає.</p>"
             "<div style='display:flex;gap:10px;flex-wrap:wrap;margin-top:10px'>"
             "<a class='btn sec' href=/map.csv>Завантажити CSV</a>"
             "<form method=post action=/map/reset style='margin:0' "
-            "onsubmit=\"return confirm('Скинути карту «'+['прогрітий','холодний','робоча'][MP]+'»? Її комірки буде очищено.')\">"
+            "onsubmit=\"return confirm('Скинути карту «'+(MP===2?'робоча':'зібрана')+'»? Її комірки буде очищено.')\">"
             "<input type=hidden name=m id=rm value=0><button class='btn ghost'>Скинути цю карту</button></form></div>");
   char wcrc[16];
   if (const uint32_t crc = map16::workCrc()) snprintf(wcrc, sizeof(wcrc), "%08lX", static_cast<unsigned long>(crc));
@@ -1157,11 +1175,11 @@ void handleMap() {
       "<span class=muted>— пишеться в кожен лог (рядок work_map_crc32), щоб знати, з якою картою їхали</span></p>"
       "<p class=muted style='margin:0 0 10px'>Таблиця 16×16 для правок (у вольтах на вході ЕБУ): рядки — тиск (кПа), "
       "стовпці — оберти, як на карті вище. Порожня клітинка — значення не задане. Excel з ; і десятковою комою "
-      "теж підходить. Імпорт замінює всю робочу карту; зібрані карти не змінюються.</p>"
+      "теж підходить. Імпорт замінює всю робочу карту; зібрана карта не змінюється.</p>"
       "<div style='display:flex;gap:10px;flex-wrap:wrap'>"
       "<form method=post action=/map/work/seed style='margin:0' onsubmit=\"return confirm('Заповнити робочу карту з "
-      "прогрітої? Комірки, де менше %u кадрів, — з VanKo. Поточна робоча карта буде замінена.')\">"
-      "<button class='btn sec'>Заповнити з прогрітої</button></form>"
+      "зібраної? Комірки, де менше %u кадрів, — з VanKo. Поточна робоча карта буде замінена.')\">"
+      "<button class='btn sec'>Заповнити із зібраної</button></form>"
       "<a class='btn sec' href=/map/work.csv>Завантажити робочу карту</a></div>"
       "<input type=file id=wf accept='.csv,.txt,text/csv' style='width:100%%;margin:12px 0 10px'>"
       "<button class='btn sec full' style='margin-top:0' onclick='wimp()'>Імпортувати робочу карту</button>"
@@ -1187,7 +1205,6 @@ T.innerHTML=h;T.querySelectorAll('td[data-i]').forEach(e=>{td[+e.dataset.i]=e;e.
 document.querySelectorAll('#vb .btn').forEach(b=>b.onclick=()=>{V=+b.dataset.v;document.querySelectorAll('#vb .btn').forEach(x=>x.classList.toggle('on',x===b));draw();});
 document.querySelectorAll('#mb .btn').forEach(b=>b.onclick=()=>{MP=+b.dataset.m;document.getElementById('rm').value=MP;
 document.querySelectorAll('#mb .btn').forEach(x=>x.classList.toggle('on',x===b));D=null;draw();poll(1);});
-const EN=['невідомо — у карту не пишеться','холодний','прогрітий'];
 // Імпорт робочої карти: таблиця 16×16 (перший рядок — оберти, перший стовпець — тиск), роздільник , ; або Tab.
 function wimp(){const f=document.getElementById('wf').files[0],s=document.getElementById('wst');
 if(!f){s.textContent='Оберіть файл таблиці (.csv).';return;}
@@ -1217,7 +1234,7 @@ bg=Math.abs(d)<0.08?'var(--line)':(d>0?'rgba(239,68,68,':'rgba(59,130,246,')+(0.
 if(V===3){if(x.n){t=x.n>9999?Math.round(x.n/1000)+'k':x.n;bg='rgba(34,197,94,'+(0.1+0.7*Math.min(Math.log10(x.n+1)/4,1)).toFixed(2)+')';}else{t='·';cls='e';}}
 e.textContent=t;e.style.background=bg;e.className=cls+(D&&D.cur&&(MP===2||D.cm===MP)&&D.cur[0]*N+D.cur[1]===i?' cur':'')+(sel===i?' sel':'');}
 document.querySelector('#vb [data-v="0"]').textContent=MP===2?'Робоча':'ДМРВ';
-document.getElementById('me').textContent=D?('двигун зараз: '+(D.run?EN[D.eng]||'—':'не працює')):'';
+document.getElementById('me').textContent=D?('двигун зараз: '+(D.run?'працює':'не працює')):'';
 if(sel>=0){const x=cell(sel),r=Math.floor(sel/N),c=sel%N;I.textContent='≈'+K[r]+' кПа (ДАД ≈'+KV[r].toFixed(2)+' В) · '+C[c]+' об/хв: '+
 (x.n?(MP===2?'робоча '+f2(x.mv)+' В · ':'ДМРВ '+f2(x.mv)+' В (мін '+f2(x.mn)+', макс '+f2(x.mx)+', кадрів '+x.n+') · '):(MP===2?'не задано · ':'даних ще немає · '))+'VanKo '+f2(x.vk)+' В'+
 (x.n?' · різниця '+((x.mv-x.vk)>0?'+':'')+((x.mv-x.vk)/1000).toFixed(2)+' В':'');}}
@@ -1230,8 +1247,10 @@ draw();poll();setInterval(poll,1000);
 void handleMapJson() {
   ChunkedPrint out(server);
   server.sendHeader("Cache-Control", "no-store");
+  const uint8_t m = static_cast<uint8_t>(server.arg("m").toInt());
+  if (m != 0 && m != 2) { server.send(400, "text/plain", "m: 0 (collected) or 2 (work)"); return; }
   beginChunked("application/json");
-  web::printMapJson(out, static_cast<uint8_t>(server.arg("m").toInt()));
+  web::printMapJson(out, m);
   out.finish();
 }
 
@@ -1241,14 +1260,14 @@ void handleMapCsv() {
   server.sendHeader("Content-Disposition", "attachment; filename=dmrv_map16.csv");
   ChunkedPrint out(server);
   beginChunked("text/csv; charset=utf-8");
-  out.print("engine,row,col,kpa_est,map_v_est,rpm,maf_v_mean,maf_v_min,maf_v_max,frames,vanko_v,delta_v\n");
+  out.print("row,col,kpa_est,map_v_est,rpm,maf_v_mean,maf_v_min,maf_v_max,frames,vanko_v,delta_v\n");
   for (uint8_t m = 0; m < MAP16_MAPS; m++) {
   map16::snapshot(m, cells, cr, cc, cm);
   for (uint8_t r = 0; r < MAP16_N; r++)
     for (uint8_t c = 0; c < MAP16_N; c++) {
       const map16::Cell& x = cells[r][c];
       const float vk = map16::vankoMv(r, c) / 1000.0f;
-      out.printf("%s,%u,%u,%.1f,%.3f,%u,", m == map16::WARM_MAP ? "warm" : "cold", r, c, map16::rowKpa(r),
+      out.printf("%u,%u,%.1f,%.3f,%u,", r, c, map16::rowKpa(r),
                  map16::rowMapV(r), MAP16_RPM[c]);
       if (x.n) out.printf("%.3f,%.3f,%.3f,%u,%.3f,%.3f\n", x.mean_mv / 1000.0f, x.min_mv / 1000.0f,
                           x.max_mv / 1000.0f, x.n, vk, x.mean_mv / 1000.0f - vk);
@@ -1260,8 +1279,9 @@ void handleMapCsv() {
 
 void handleMapReset() {
   const uint8_t m = static_cast<uint8_t>(server.arg("m").toInt());
+  if (m != 0 && m != 2) { server.send(400, "text/plain", "m: 0 (collected) or 2 (work)"); return; }
   if (m == 2) map16::workClear();
-  else map16::reset(m);
+  else map16::reset(map16::COLLECTED_MAP);
   server.sendHeader("Location", "/map");
   server.send(303);
 }
@@ -1317,7 +1337,7 @@ void handleMapWorkImport() {
 }
 
 void handleMapWorkSeed() {
-  map16::workSeedFromWarm(MAP16_SEED_MIN_FRAMES);
+  map16::workSeedFromCollected(MAP16_SEED_MIN_FRAMES);
   server.sendHeader("Location", "/map");
   server.send(303);
 }
@@ -1401,7 +1421,8 @@ void handleLive() {
       lam_s = "не читається";
       strlcat(flags_txt, "лямбда не читається; ", sizeof(flags_txt));
     } else {
-      const float v = lam_raw * (ADS_FSR_LAMBDA_V / 32768.0f);
+      // Показ з поправкою зсуву (крок 2 п. 16а); у лозі lambda_v лишається сирою.
+      const float v = lam_raw * (ADS_FSR_LAMBDA_V / 32768.0f) + lamoff::currentMv() / 1000.0f;
       snprintf(lam_txt, sizeof(lam_txt), "%.3f В", v);
       lam_s = v > LAMBDA_VALID_MAX_V ? "поза діапазоном" : (v > LAMBDA_RICH_V ? "багата" : "бідна");
     }
@@ -1422,10 +1443,9 @@ void handleLive() {
 
   char json[720];
   snprintf(json, sizeof(json),
-           "{\"rpm\":\"%.0f\",\"hz\":\"%.1f Гц\",\"map\":\"%s\",\"map_kpa\":\"%s\",\"ref\":\"%s\",\"g19\":\"%s\",\"g19s\":\"%s\",\"lam\":\"%s\",\"lams\":\"%s\",\"eng\":\"%s\",\"flags\":\"%s\"}",
+           "{\"rpm\":\"%.0f\",\"hz\":\"%.1f Гц\",\"map\":\"%s\",\"map_kpa\":\"%s\",\"ref\":\"%s\",\"g19\":\"%s\",\"g19s\":\"%s\",\"lam\":\"%s\",\"lams\":\"%s\",\"flags\":\"%s\"}",
            rpm::periodToRpm(s.rpm_period_us, m.rpm_pulses_per_rev), rpm::periodToHz(s.rpm_period_us),
-           map_txt, kpa_txt, ref_txt, g19_txt, g19_s, lam_txt, lam_s,
-           engine::name(static_cast<engine::State>((s.flags & FLAG_ENGINE_MASK) >> FLAG_ENGINE_SHIFT)), flags_txt);
+           map_txt, kpa_txt, ref_txt, g19_txt, g19_s, lam_txt, lam_s, flags_txt);
   server.sendHeader("Cache-Control", "no-store");
   server.send(200, "application/json; charset=utf-8", json);
 }
@@ -1649,7 +1669,7 @@ void apOnlyOff() {
   g_ap_on = false;
 }
 
-// JSON карти m (0 прогріта, 1 холодна, 2 робоча) — для /map.json і для кабелю (команда "pc map N").
+// JSON карти m (0 зібрана, 2 робоча; 1 більше немає) — для /map.json і для кабелю (команда "pc map N").
 // Лише із задачі сервісів (svc): статичні буфери.
 namespace {
 // Рядок UTF-8 → вміст рядка JSON лише ASCII: \" \\ керівні символи й усе не-ASCII як \uXXXX.
@@ -1690,7 +1710,7 @@ void printProblemsJson(Print& out) {
 void printMapJson(Print& out, uint8_t m) {
   map16::CellGrid& cells = map16::scratch();   // svc — єдина задача вебу; спільний буфер, не на стеку
   int8_t cr = -1, cc = -1, cm = -1;
-  map16::snapshot(m == 2 ? map16::WARM_MAP : m, cells, cr, cc, cm);   // для робочої — лише поточна комірка
+  map16::snapshot(map16::COLLECTED_MAP, cells, cr, cc, cm);   // для робочої — лише поточна комірка
   if (m == 2) {   // робоча карта: [мВ, 1, мВ, мВ] або нулі для незаданої комірки
     map16::MvGrid& w = map16::scratchMv();   // svc
     map16::workSnapshot(w);
@@ -1701,8 +1721,8 @@ void printMapJson(Print& out, uint8_t m) {
                                   set ? w[r][c] : uint16_t(0), uint16_t(set ? 1 : 0)};
       }
   }
-  out.printf("{\"m\":%u,\"eng\":%u,\"run\":%s,\"cm\":%d,", static_cast<unsigned>(m),
-             static_cast<unsigned>(engine::state()), sampler::engineRunning() ? "true" : "false", cm);
+  out.printf("{\"m\":%u,\"run\":%s,\"cm\":%d,", static_cast<unsigned>(m),
+             sampler::engineRunning() ? "true" : "false", cm);
   if (cr >= 0) out.printf("\"cur\":[%d,%d],\"c\":[", cr, cc);
   else out.print("\"cur\":null,\"c\":[");
   for (uint8_t r = 0; r < MAP16_N; r++)

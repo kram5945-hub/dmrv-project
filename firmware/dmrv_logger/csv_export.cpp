@@ -53,8 +53,8 @@ void printBegin(Print& out, const CaptureFixedMeta& m, const CaptureStats& st, c
   out.println("# map_kpa empty: MAP sensor (Delphi/GM 16137039) transfer function not calibrated");
   if (m.lambda_fsr_v > 0)
     out.printf("# lambda: A2 vs GND, PGA +/-%.3f V, polled every %u ms (converted after the previous row); "
-               "value only in polled rows; lambda_rich: 1 - above %.3f V (rich), 0 - below (lean); "
-               "cold sensor unreliable\n",
+               "value only in polled rows; lambda_v - raw; lambda_rich: 1 - lambda_v + lambda_offset_mv above %.3f V "
+               "(rich), 0 - below (lean); in the first minutes after start the sensor may not switch - not an error\n",
                m.lambda_fsr_v, m.lambda_poll_ms, m.lambda_rich_v);
   else
     out.println("# lambda: not recorded (lambda sensor disabled in settings or old file format)");
@@ -62,14 +62,24 @@ void printBegin(Print& out, const CaptureFixedMeta& m, const CaptureStats& st, c
               "16=rows dropped before this one (queue full), 32=lambda read error");
   out.println("# bypass: 1 - software bypass (G19 output follows the MAF input): MAP and lambda not measured, "
               "columns empty; time - moment of the MAF read");
-  out.println("# engine_state: 0 - unknown, 1 - cold, 2 - warm (estimated from idle RPM and lambda; "
-              "0 in old files)");
+  // Крок 2 (21.12.2026): без стану двигуна, три нові колонки в кінці; 19 колонок, програми читають за назвою.
+  out.printf("# map_kpa_est=%.2f+%.2f*U (MAP kPa from map_voltage_v, scale of this firmware)\n",
+             MAP_KPA_EST_OFFSET, MAP_KPA_EST_SLOPE);
+  out.printf("# mcp4725_vref_mv=%u g19_load_comp=%.3f\n", static_cast<unsigned>(MCP4725_VREF_MV), G19_LOAD_COMP);
+  out.println("# g19_code - MCP4725 code (0-4095) written in this cycle (start value, bypass or test); "
+              "empty - no DAC / unknown (old files)");
+  out.println("# ecu_src - what the ECU sees: 1 - native MAF (SA1=1), 3 - DAC (SA1=3), 0 - unknown "
+              "(set by hand in the web, the board does not read SA1)");
+  out.println("# lambda_offset_mv - lambda offset correction now in use (estimated on fuel cut-off); "
+              "empty in old files");
+  out.println("# csv_format=2 (19 columns; format 1 had engine_state)");
   out.println("timestamp_ms,rpm,pulse_hz,map_adc,map_voltage_v,map_kpa,reference_adc,"
-              "reference_voltage_v,mode,flags,rpm_period_us,ref_dt_us,lambda_adc,lambda_v,lambda_rich,engine_state,bypass");
+              "reference_voltage_v,mode,flags,rpm_period_us,ref_dt_us,lambda_adc,lambda_v,lambda_rich,bypass,"
+              "g19_code,ecu_src,lambda_offset_mv");
 }
 
 void printRow(Print& out, const CaptureFixedMeta& m, const Sample& s, int64_t t_us) {
-  char buf[160];
+  char buf[192];
   const bool bypass = s.map_adc == MAP_NONE;
   char map_adc[8] = "";
   char map_v[16] = "";
@@ -84,16 +94,19 @@ void printRow(Print& out, const CaptureFixedMeta& m, const Sample& s, int64_t t_
   char lam[32] = ",,";
   if (m.lambda_fsr_v > 0 && s.lambda_adc != LAMBDA_NONE && !(s.flags & FLAG_LAMBDA_ERR)) {
     const float v = adcToSensorVolts(s.lambda_adc, m.lambda_fsr_v, 1.0f);
-    snprintf(lam, sizeof(lam), "%d,%.4f,%d", s.lambda_adc, v, v > m.lambda_rich_v ? 1 : 0);
+    const float off = s.lambda_off_mv != LAMOFF_NONE ? s.lambda_off_mv / 1000.0f : 0.0f;
+    snprintf(lam, sizeof(lam), "%d,%.4f,%d", s.lambda_adc, v, v + off > m.lambda_rich_v ? 1 : 0);
   }
+  char g19c[8] = "", lamoff[8] = "";
+  if (s.g19_code != G19_CODE_NONE) snprintf(g19c, sizeof(g19c), "%u", static_cast<unsigned>(s.g19_code));
+  if (s.lambda_off_mv != LAMOFF_NONE) snprintf(lamoff, sizeof(lamoff), "%d", s.lambda_off_mv);
 
-  const int n = snprintf(buf, sizeof(buf), "%.3f,%.1f,%.2f,%s,%s,,%d,%s,%u,%u,%lu,%u,%s,%u,%d\n",
+  const int n = snprintf(buf, sizeof(buf), "%.3f,%.1f,%.2f,%s,%s,,%d,%s,%u,%u,%lu,%u,%s,%d,%s,%u,%s\n",
                          t_us / 1000.0, rpm::periodToRpm(s.rpm_period_us, m.rpm_pulses_per_rev),
                          rpm::periodToHz(s.rpm_period_us), map_adc, map_v, s.ref_adc, ref_v,
-                         s.mode, static_cast<unsigned>(s.flags & ~FLAG_ENGINE_MASK),
+                         s.mode, static_cast<unsigned>(s.flags),
                          static_cast<unsigned long>(s.rpm_period_us), static_cast<unsigned>(s.ref_dt_us), lam,
-                         static_cast<unsigned>((s.flags & FLAG_ENGINE_MASK) >> FLAG_ENGINE_SHIFT),
-                         bypass ? 1 : 0);
+                         bypass ? 1 : 0, g19c, static_cast<unsigned>(s.ecu_src), lamoff);
   if (n > 0) out.write(reinterpret_cast<const uint8_t*>(buf), static_cast<size_t>(n));
 }
 

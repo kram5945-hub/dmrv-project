@@ -33,6 +33,7 @@
 #include "pc_link.h"
 #include "net_diag.h"
 #include "boot_info.h"
+#include "lambda_offset.h"
 #include <esp_system.h>
 
 namespace {
@@ -231,7 +232,10 @@ void handleCommand(char* line) {
       Serial.printf("# pc fast %s\n", pc::fast() ? "on" : "off");
     } else if (arg && !strcmp(arg, "map")) {
       char* a2 = strtok(nullptr, " \t");
-      if (!a2 || !parseUint(a2, 0, 2, v)) { Serial.println("# error: pc map N, N = 0..2"); return; }
+      if (!a2 || !parseUint(a2, 0, 2, v) || v == 1) {
+        Serial.println("# error: pc map N, N = 0 (collected) or 2 (work); map 1 no longer exists");
+        return;
+      }
       Serial.print("@M ");
       web::printMapJson(Serial, static_cast<uint8_t>(v));
       Serial.println();
@@ -368,6 +372,7 @@ void svcTask(void*) {
     map16::service(millis(), !g19::bypassActive());   // у байпасі у flash не пишемо
     netdiag::tick(millis());
     boot_info::tick(millis());
+    lamoff::service(millis());
     if (!settings::pcUsbOn() && (g_pc || pc::fast() || pc::allocated())) {   // перемикач кабелю вимкнули
       g_pc = false;
       pc::release();
@@ -400,6 +405,7 @@ void setup() {
   // MCP4725 видає значення зі своєї EEPROM — його власник записує явною дією), ADS1115, вхід RPM —
   // і одразу старт циклу. Serial, flash, логи, мережа — після нього.
   settings::begin();   // NVS: стартове значення G19 потрібне вже тут (кілька мс)
+  lamoff::begin();     // збережена поправка зсуву лямбди (NVS)
   Wire.begin(static_cast<int>(PIN_I2C_SDA), static_cast<int>(PIN_I2C_SCL), I2C_CLOCK_HZ);
   Wire.setTimeOut(5);
   // Issue #98, п. 1: після програмного перезапуску (сторожовий таймер, panic, оновлення) з увімкненим
