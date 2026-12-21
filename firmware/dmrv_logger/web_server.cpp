@@ -1167,7 +1167,7 @@ void handleMap() {
       "#mt{border-collapse:separate;border-spacing:2px;table-layout:fixed;width:100%%;min-width:540px;font-size:11px}"
       "#mt td{text-align:center;padding:4px 0;border-radius:4px;cursor:pointer;white-space:nowrap}"
       "#mt td.h{color:var(--muted);cursor:default}#mt td.e{color:var(--muted)}"
-      "#mt td.cur{outline:2px solid var(--warn);outline-offset:-2px}#mt td.sel{outline:2px solid var(--text);outline-offset:-2px}"
+      "#mt td.cur{outline:2px solid var(--warn);outline-offset:-2px}#mt td.cur2{outline:1px dashed var(--warn);outline-offset:-2px}#mt td.sel{outline:2px solid var(--text);outline-offset:-2px}"
       ".vb{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}.vb .btn.on{background:var(--accent);color:#fff}"
       "</style></head><body>"
       "<header><h1>Карта 16×16<small>v%s</small></h1></header>",
@@ -1206,7 +1206,7 @@ void handleMap() {
             "<div class=card id=mi style='margin-top:10px;font-size:14px'>Торкніться комірки — покажу подробиці.</div>"
             "<p class=muted>Рядки — тиск ДАД (сітка VanKo, кПа за орієнтовною шкалою), стовпці — оберти. "
             "Комірки заповнює сама плата: напруга штатного ДМРВ у сталих режимах (медіана 0,2 с, ДАД не змінюється), "
-            "у програмному байпасі не заповнюються. Жовта рамка — де двигун зараз. «·» — даних ще немає (базова карта VanKo Flow 3.6 "
+            "у програмному байпасі не заповнюються. Жовті рамки — 4 комірки, які зараз використовуються (суцільна — найбільша частка; частка — у деталях комірки). «·» — даних ще немає (базова карта VanKo Flow 3.6 "
             "для комірки — у її деталях). Карта зберігається в пам'яті плати раз на хвилину. "
             "«Робоча» — окрема карта для правок (імпорт таблиці нижче): плата змінює її лише онлайн-навчанням (якщо ввімкнено); "
             "згодом саме вона стане таблицею для виходу G19. "
@@ -1298,16 +1298,20 @@ try{const r=await fetch('/map/work',{method:'POST',headers:{'Content-Type':'text
 const t=await r.text();if(!r.ok){s.textContent='Плата не прийняла: '+t;return;}location.href='/map?wi='+lines.length;}
 catch(e){s.textContent='Зв’язок обірвався.';}};rd.readAsText(f);}
 const f2=v=>(v/1000).toFixed(2);
+// Вага комірки i у поточній позиції двигуна (4 сусідні комірки, як для G19 і навчання); PM — найбільша.
+let PM=0;function PW(i){if(!D||!D.pos)return 0;const[r0,c0,fr,fc]=D.pos,r=Math.floor(i/N),c=i%N;
+if(r<r0||r>r0+1||c<c0||c>c0+1)return 0;return(r===r0?1-fr:fr)*(c===c0?1-fc:fc);}
 function cell(i){const c=D?D.c[i]:[0,0,0,0];return{mv:c[0],n:c[1],mn:c[2],mx:c[3],vk:VK[i]};}
-function draw(){for(let i=0;i<N*N;i++){const e=td[i],x=cell(i);let t='',bg='',cls='';
+function draw(){PM=0;if(D&&D.pos){const[r0,c0]=D.pos;for(const i of[r0*N+c0,r0*N+c0+1,(r0+1)*N+c0,(r0+1)*N+c0+1])PM=Math.max(PM,PW(i));}
+for(let i=0;i<N*N;i++){const e=td[i],x=cell(i);let t='',bg='',cls='';
 if(V===0&&!x.n){t='·';cls='e';}   // порожня комірка — крапка (VanKo — у деталях комірки)
 if(V===0&&x.n){t=f2(x.mv);bg='rgba(59,130,246,'+(0.12+0.68*x.mv/5000).toFixed(2)+')';}
 if(V===4){const L=D&&D.learn&&D.learn.cells?D.learn.cells[i]:null;if(L&&(L[0]||L[2])){const d=L[1],a=Math.min(Math.abs(d)/150,1);t=(d>0?'+':'')+d;
 bg=d===0?'var(--line)':(d>0?'rgba(239,68,68,':'rgba(59,130,246,')+(0.15+0.6*a).toFixed(2)+')';}else{t='·';cls='e';}}
-e.textContent=t;e.style.background=bg;e.className=cls+(D&&D.cur&&(MP===2||D.cm===MP)&&D.cur[0]*N+D.cur[1]===i?' cur':'')+(sel===i?' sel':'');}
+const w=PW(i);e.textContent=t;e.style.background=bg;e.className=cls+(w>0.02?(w===PM?' cur':' cur2'):'')+(sel===i?' sel':'');}
 document.querySelector('#vb [data-v="0"]').textContent=MP===2?'Робоча':'ДМРВ';
-document.getElementById('me').textContent=D?('двигун зараз: '+(D.run?'працює':'не працює')):'';
-if(sel>=0){const x=cell(sel),r=Math.floor(sel/N),c=sel%N;I.textContent='≈'+K[r]+' кПа (ДАД ≈'+KV[r].toFixed(2)+' В) · '+C[c]+' об/хв: '+
+document.getElementById('me').textContent=D?('двигун зараз: '+(D.run?'працює':'не працює')+(D.pos?' · рамки — 4 комірки, що зараз використовуються':'')):'';
+if(sel>=0){const x=cell(sel),r=Math.floor(sel/N),c=sel%N,ws=PW(sel);I.textContent='≈'+K[r]+' кПа (ДАД ≈'+KV[r].toFixed(2)+' В) · '+C[c]+' об/хв: '+(ws>0.005?'зараз використовується '+Math.round(ws*100)+' % · ':'')+
 (x.n?(MP===2?'робоча '+f2(x.mv)+' В · ':'ДМРВ '+f2(x.mv)+' В (мін '+f2(x.mn)+', макс '+f2(x.mx)+', кадрів '+x.n+') · '):(MP===2?'не задано · ':'даних ще немає · '))+'VanKo '+f2(x.vk)+' В'+
 (x.n?' · різниця '+((x.mv-x.vk)>0?'+':'')+((x.mv-x.vk)/1000).toFixed(2)+' В':'')+
 (D&&D.learn&&D.learn.cells?(()=>{const L=D.learn.cells[sel];return ' · онлайн: за поїздку '+L[0]+' онов., '+(L[1]>0?'+':'')+L[1]+' мВ; від скидання '+L[2]+' онов., '+(L[3]>0?'+':'')+L[3]+' мВ'+(L[4]?', востаннє '+new Date(L[4]*1000).toLocaleString():'');})():'');}
@@ -1789,8 +1793,14 @@ void printMapJson(Print& out, uint8_t m) {
   }
   out.printf("{\"m\":%u,\"run\":%s,\"cm\":%d,", static_cast<unsigned>(m),
              sampler::engineRunning() ? "true" : "false", cm);
-  if (cr >= 0) out.printf("\"cur\":[%d,%d],\"c\":[", cr, cc);
-  else out.print("\"cur\":null,\"c\":[");
+  if (cr >= 0) out.printf("\"cur\":[%d,%d],", cr, cc);
+  else out.print("\"cur\":null,");
+  {   // 4 комірки, які зараз використовуються (G19 з карти, онлайн-навчання): нижній вузол і частки
+    uint8_t r0, c0;
+    float fr, fc;
+    if (map16::currentPos(r0, c0, fr, fc)) out.printf("\"pos\":[%u,%u,%.3f,%.3f],\"c\":[", r0, c0, fr, fc);
+    else out.print("\"pos\":null,\"c\":[");
+  }
   for (uint8_t r = 0; r < MAP16_N; r++)
     for (uint8_t c = 0; c < MAP16_N; c++) {
       const map16::Cell& x = cells[r][c];

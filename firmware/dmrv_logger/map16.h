@@ -67,6 +67,10 @@ uint16_t workCell(uint8_t r, uint8_t c);
 // Ядро 1 (G19 з робочої карти): білінійна інтерполяція за напругою ДАД і обертами, мВ на вході ЕБУ.
 // false — хоч один з вузлів з ненульовою вагою не заданий (тоді — запасне значення).
 bool workLookup(float map_v, float rpm, uint16_t& mv);
+// Позиція двигуна в сітці так само, як для G19 і навчання: нижній вузол (r0, c0) і частки fr, fc (0..1) до
+// наступного рядка / стовпця — вага чотирьох комірок. false — двигун не працює (позиції немає).
+void cellPos(float map_v, float rpm, uint8_t& r0, uint8_t& c0, float& fr, float& fc);
+bool currentPos(uint8_t& r0, uint8_t& c0, float& fr, float& fc);
 void workSetCell(uint8_t r, uint8_t c, uint16_t mv);   // лише RAM; у NVS — workSave()
 bool workSave();                                      // у старіший слот A/B (лічильник + 1, CRC-32)
 uint32_t workVersion();

@@ -40,6 +40,7 @@ portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 float s_mean[MAP16_MAPS][MAP16_N][MAP16_N];   // точне середнє в RAM
 Cell s_cells[MAP16_MAPS][MAP16_N][MAP16_N];   // те, що бачить веб і що зберігається
 volatile int8_t s_cur_r = -1, s_cur_c = -1, s_cur_m = -1;
+volatile float s_cur_v = 0, s_cur_rpm = 0;   // медіани ДАД і обертів для поточної позиції (4 комірки, 21.12.2026)
 volatile bool s_dirty = false;
 uint32_t s_last_save_ms = 0;
 uint32_t s_saves = 0;
@@ -247,6 +248,8 @@ void onSample(float rpm, float map_v, float ref_v, bool ok, uint32_t now_ms) {
   constexpr int8_t m = COLLECTED_MAP;
   s_cur_r = nearestRow(m_map);
   s_cur_c = nearestCol(m_rpm);
+  s_cur_v = m_map;
+  s_cur_rpm = m_rpm;
   s_cur_m = m;
 
   s_h_map[s_h_head] = m_map;
@@ -343,10 +346,9 @@ uint32_t workCrc() {
 
 uint16_t workCell(uint8_t r, uint8_t c) { return s_work.mv[r][c]; }
 
-bool workLookup(float map_v, float rpm, uint16_t& mv) {
+void cellPos(float map_v, float rpm, uint8_t& r0, uint8_t& c0, float& fr, float& fc) {
   // Осі: s_row_v (наша напруга ДАД рядків, зростає) і MAP16_RPM; поза сіткою — крайній вузол.
-  uint8_t r0 = 0, c0 = 0;
-  float fr = 0, fc = 0;
+  r0 = 0; c0 = 0; fr = 0; fc = 0;
   if (map_v >= s_row_v[MAP16_N - 1]) { r0 = MAP16_N - 2; fr = 1; }
   else if (map_v > s_row_v[0]) {
     while (r0 < MAP16_N - 2 && map_v > s_row_v[r0 + 1]) r0++;
@@ -357,6 +359,18 @@ bool workLookup(float map_v, float rpm, uint16_t& mv) {
     while (c0 < MAP16_N - 2 && rpm > MAP16_RPM[c0 + 1]) c0++;
     fc = (rpm - MAP16_RPM[c0]) / static_cast<float>(MAP16_RPM[c0 + 1] - MAP16_RPM[c0]);
   }
+}
+
+bool currentPos(uint8_t& r0, uint8_t& c0, float& fr, float& fc) {
+  if (s_cur_r < 0) return false;
+  cellPos(s_cur_v, s_cur_rpm, r0, c0, fr, fc);
+  return true;
+}
+
+bool workLookup(float map_v, float rpm, uint16_t& mv) {
+  uint8_t r0, c0;
+  float fr, fc;
+  cellPos(map_v, rpm, r0, c0, fr, fc);
   float acc = 0;
   for (uint8_t dr = 0; dr < 2; dr++)
     for (uint8_t dc = 0; dc < 2; dc++) {
