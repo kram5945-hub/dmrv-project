@@ -1,11 +1,12 @@
 #include "sampler.h"
 #include "map16.h"
+#include "lambda_offset.h"
+#include "settings.h"
 #include "config.h"
 #include "rpm_counter.h"
 #include "capture_control.h"
 #include "g19_output.h"
 #include "settings.h"
-#include "engine_state.h"
 #include "esp_timer.h"
 
 namespace sampler {
@@ -105,9 +106,9 @@ void bypassLoop() {
       const rpm::Snapshot r = rpm::read();
       s.rpm_period_us = r.avg_period_us;
       if (!r.avg_period_us) s.flags |= FLAG_RPM_NO_SIGNAL;
-      const float rpm_now = r.avg_period_us ? rpm::periodToRpm(r.avg_period_us, RPM_PULSES_PER_REV) : 0.0f;
-      engine::update(rpm_now, -1.0f, -1.0f, static_cast<uint32_t>(now / 1000));
-      s.flags = static_cast<uint8_t>((s.flags & ~FLAG_ENGINE_MASK) | (engine::state() << FLAG_ENGINE_SHIFT));
+      s.g19_code = g19::lastCode();
+      s.ecu_src = settings::ecuSrc();
+      s.lambda_off_mv = lamoff::currentMv();
       portENTER_CRITICAL(&s_mux);
       s_latest = s;
       s_has_latest = true;
@@ -230,17 +231,18 @@ void taskFn(void*) {
     // Затримки через запис у flash видно окремо — як FLAG_LATE_SAMPLE у наступному записі.
     const uint32_t measure_us = static_cast<uint32_t>(esp_timer_get_time() - t_map);
 
-    // Стан двигуна (холодний/прогрітий) — лише для логів і вебу; кілька операцій з float.
     {
       const float rpm_now = r.avg_period_us ? rpm::periodToRpm(r.avg_period_us, RPM_PULSES_PER_REV) : 0.0f;
-      const float lam_v = (s.lambda_adc != LAMBDA_NONE) ? s.lambda_adc * (ADS_FSR_LAMBDA_V / 32768.0f) : -1.0f;
       const float map_v = (s.flags & FLAG_MAP_ADC_ERR) ? -1.0f : s.map_adc * (ADS_FSR_V / 32768.0f) * MAP_DIVIDER_RATIO;
-      engine::update(rpm_now, map_v, lam_v, static_cast<uint32_t>(t_map / 1000));
-      s.flags = static_cast<uint8_t>((s.flags & ~FLAG_ENGINE_MASK) | (engine::state() << FLAG_ENGINE_SHIFT));
+      // Поправка зсуву лямбди: шукає відсічку палива й оцінює зсув (лише пам'ять).
+      const float lam_v = (s.lambda_adc != LAMBDA_NONE && !(s.flags & FLAG_LAMBDA_ERR))
+                              ? s.lambda_adc * (ADS_FSR_LAMBDA_V / 32768.0f) : -10.0f;
+      lamoff::onSample(rpm_now, map_v >= 0 ? MAP_KPA_EST_OFFSET + MAP_KPA_EST_SLOPE * map_v : -1.0f, lam_v,
+                       static_cast<uint32_t>(t_map / 1000));
       // Карта 16×16 для сторінки /map (лише перегляд): медіана вікна й сталий режим — усередині.
       const float ref_v = s.ref_adc * (ADS_FSR_V / 32768.0f) * REF_DIVIDER_RATIO;
       map16::onSample(rpm_now, map_v, ref_v, !(s.flags & (FLAG_MAP_ADC_ERR | FLAG_REF_ADC_ERR)),
-                      static_cast<uint8_t>(engine::state()), static_cast<uint32_t>(t_map / 1000));
+                      static_cast<uint32_t>(t_map / 1000));
     }
 
     // ЦАП не знайшовся при старті — шукаємо знову; знайшовся — відновлюємо збережений байпас.
@@ -261,6 +263,10 @@ void taskFn(void*) {
     } else {
       consecutive_late = 0;
     }
+
+    s.g19_code = g19::lastCode();          // код, записаний у ЦАП у цьому циклі (g19::service вище)
+    s.ecu_src = settings::ecuSrc();
+    s.lambda_off_mv = lamoff::currentMv();
 
     portENTER_CRITICAL(&s_mux);
     s_latest = s;

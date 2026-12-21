@@ -48,13 +48,17 @@ bool probe(uint8_t addr) {
   return s_wire->endTransmission() == 0;
 }
 
+volatile uint16_t s_code = 0xFFFF;   // останній код, що точно лежить у регістрі ЦАП (для лога: g19_code)
+
 bool fastWrite(uint16_t code) {
   if (!s_wire || !s_addr) return false;
   if (code > 4095) code = 4095;
   s_wire->beginTransmission(s_addr);
   s_wire->write(static_cast<uint8_t>((PD_NORMAL << 4) | (code >> 8)));
   s_wire->write(static_cast<uint8_t>(code & 0xFF));
-  return s_wire->endTransmission() == 0;
+  const bool ok = s_wire->endTransmission() == 0;
+  if (ok) s_code = code;
+  return ok;
 }
 
 void request(uint16_t mv, bool test) {
@@ -115,7 +119,8 @@ bool begin(TwoWire& wire, uint16_t start_mv, bool keep_output) {
   // Issue #98, п. 1: програмний перезапуск у байпасі — ЦАП не втрачав живлення й тримає робочу напругу;
   // стартове значення НЕ пишемо (провал G19 на ходу). Перший запис зробить байпас після першого читання A1.
   if (keep_output && s_ee_read) {
-    s_mv = codeToMv(s_dac_code_read);   // періодичне оновлення регістра писатиме те саме, що вже на виході
+    s_mv = codeToMv(s_dac_code_read);
+    s_code = s_dac_code_read;   // періодичне оновлення регістра писатиме те саме, що вже на виході
     return true;
   }
   // Тут цикл двигуна ще не запущено — пишемо напряму (лише регістр ЦАП, не EEPROM).
@@ -204,6 +209,7 @@ void service() {
     if (eepromMatchesStart()) {
       s_ee_failed = false;
     } else if (writeDacAndEeprom(code)) {
+      s_code = code;
       uint16_t c = 0;
       uint8_t pd = 0;
       if (readEeprom(c, pd)) { s_ee_code = c; s_ee_pd = pd; s_ee_read = true; }
@@ -251,5 +257,6 @@ bool writeDirect(uint16_t mv) {
 
 bool active() { return s_active; }
 uint16_t lastMillivolts() { return s_mv; }
+uint16_t lastCode() { return s_addr ? s_code : 0xFFFF; }
 
 }  // namespace g19

@@ -5,7 +5,6 @@
 #include "sample_store.h"
 #include "rpm_counter.h"
 #include "g19_output.h"
-#include "engine_state.h"
 #include "capture_control.h"
 #include "map16.h"
 #include "settings.h"
@@ -58,8 +57,8 @@ size_t liveJson(char* buf, size_t n) {
   addV(buf, n, len, "lam", lam_ok, lam_v);
   if (len < n) {
     w = snprintf(buf + len, n - len,
-                 ",\"g19m\":%u,\"eng\":%u,\"run\":%s,\"byp\":%s,\"lamon\":%s,\"log\":%s,\"file\":%u,\"fl\":%u,\"mode\":%u}",
-                 g19m, static_cast<unsigned>((s.flags & FLAG_ENGINE_MASK) >> FLAG_ENGINE_SHIFT),
+                 ",\"g19m\":%u,\"run\":%s,\"byp\":%s,\"lamon\":%s,\"log\":%s,\"file\":%u,\"fl\":%u,\"mode\":%u}",
+                 g19m,
                  sampler::engineRunning() ? "true" : "false", byp ? "true" : "false",
                  settings::lambdaOn() ? "true" : "false", capture::active() ? "true" : "false",
                  capture::currentFileIndex(), static_cast<unsigned>(s.flags), static_cast<unsigned>(s.mode));
