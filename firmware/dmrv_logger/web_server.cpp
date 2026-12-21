@@ -28,8 +28,7 @@ namespace {
 
 WebServer server(WEB_PORT);
 bool g_started = false;
-bool g_wifi_off = false;          // вимкнено автоматично через відсутність підключень
-uint32_t g_last_client_ms = 0;    // коли востаннє був підключений хоч один клієнт
+uint32_t g_sta_lost_since = 0;    // режим домашньої мережі: з якого моменту немає підключення (0 — є)
 uint32_t g_last_check_ms = 0;
 
 // Статус ADS1115/flash передається один раз із setup() через setStatusRefs().
@@ -773,7 +772,8 @@ void handleSettings() {
   out.print("<h2>Мережа й NAS</h2>");
   out.print("<div class=card><b style='font-size:14px'>Домашня мережа Wi-Fi</b>");
   check(out, "son", "Підключатися до домашньої мережі", n.sta_on);
-  out.printf("<p class=muted style='margin:6px 0 0'>Паралельно зі своєю точкою доступу %s.</p>", AP_SSID);
+  out.printf("<p class=muted style='margin:6px 0 0'>Плата працює АБО своєю точкою доступу %s, АБО в домашній мережі — "
+             "перемикає кнопка BOOT. Домашньої мережі немає 5 хв — плата сама вмикає точку доступу.</p>", AP_SSID);
   field(out, "Назва мережі (SSID)", "ss", "text", n.sta_ssid, "");
   field(out, "Пароль", "sp", "password", "", n.sta_pass[0] ? "Збережено. Залиште порожнім, щоб не змінювати." : "");
   out.printf("<div style='margin-top:12px;display:flex;gap:16px'>"
@@ -1605,12 +1605,7 @@ void handleDeleteAll() {
 bool g_routes = false;   // маршрути реєструються один раз; точка доступу може вмикатися знову
 bool g_ap_on = false;    // точка доступу DigiMAP (веб може працювати й без неї — через домашню мережу)
 
-void startAp() {
-  // З домашньою мережею — точка доступу й клієнт одночасно. Увага: точка доступу
-  // переходить на канал домашньої мережі, тож телефон на DigiMAP на мить відключиться.
-  WiFi.mode(settings::staConfigured() ? WIFI_AP_STA : WIFI_AP);
-  WiFi.softAP(AP_SSID, AP_PASSWORD);
-  home_net::radioOn();
+void registerRoutes() {
   if (!g_routes) {
     server.on("/", handleRoot);
     server.on("/dl", handleDownload);
@@ -1646,27 +1641,34 @@ void startAp() {
   }
   if (!g_started) server.begin();
   g_started = true;
+}
+
+// Крок 5: радіо працює АБО точкою доступу, АБО клієнтом домашньої мережі (ніколи AP_STA).
+void startAp() {
+  WiFi.disconnect(false, true);
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP(AP_SSID, AP_PASSWORD);
+  registerRoutes();
   g_ap_on = true;
-  g_wifi_off = false;
-  g_last_client_ms = millis();   // відлік автовимкнення — заново
+  g_sta_lost_since = 0;
 }
 
-// Повне вимкнення радіо: точка доступу, домашня мережа й веб.
-void stopAp(bool automatic) {
-  server.stop();
-  WiFi.softAPdisconnect(true);
-  WiFi.mode(WIFI_OFF);
-  g_started = false;
-  g_ap_on = false;
-  g_wifi_off = automatic;
-}
-
-// Лише точка доступу DigiMAP; домашня мережа, digimap.local, веб і NAS лишаються (власник 16.12.2026:
-// кнопка BOOT відключала плату від домашньої мережі).
-void apOnlyOff() {
+void startSta() {
   WiFi.softAPdisconnect(true);
   WiFi.mode(WIFI_STA);
+  home_net::radioOn();
+  registerRoutes();
   g_ap_on = false;
+  g_sta_lost_since = millis();   // відлік до переходу на точку доступу — від початку пошуку
+}
+
+// Запам'ятати режим (рідкісна дія — запис у NVS лише при зміні).
+void saveMode() {
+  settings::Net n = settings::get();
+  if (n.ap_on != g_ap_on) {
+    n.ap_on = g_ap_on;
+    settings::set(n);
+  }
 }
 
 // JSON карти m (0 зібрана, 2 робоча; 1 більше немає) — для /map.json і для кабелю (команда "pc map N").
@@ -1735,29 +1737,17 @@ void printMapJson(Print& out, uint8_t m) {
 
 void begin() {
   if (!WEB_ENABLED) return;
-  startAp();
-  // Точка доступу, вимкнена кнопкою BOOT, лишається вимкненою після перезапуску (власник 16.12.2026,
-  // 21:02: і без домашньої мережі — увімкнути завжди можна кнопкою BOOT). З домашньою мережею — лише
-  // точка доступу; без неї — Wi-Fi повністю.
-  if (!settings::get().ap_on) {
-    if (settings::staConfigured()) apOnlyOff();
-    else stopAp(false);
-  }
+  // Режим з NVS (ap_on: true — точка доступу, false — домашня мережа). Мережу не задано — лише точка доступу.
+  if (!settings::get().ap_on && settings::staConfigured()) startSta();
+  else startAp();
 }
 
 bool setWifi(bool on) {
   if (!WEB_ENABLED) return false;
+  if (!on && !settings::staConfigured()) on = true;   // домашньої мережі немає — лишається точка доступу
   if (on && !g_ap_on) startAp();
-  else if (!on && g_ap_on) {
-    if (settings::staConfigured()) apOnlyOff();   // домашня мережа лишається
-    else stopAp(false);
-  }
-  // Запам'ятати стан точки доступу (рідкісна дія власника — запис у NVS лише при зміні).
-  settings::Net n = settings::get();
-  if (n.ap_on != g_ap_on) {
-    n.ap_on = g_ap_on;
-    settings::set(n);
-  }
+  else if (!on && g_ap_on) startSta();
+  saveMode();
   return g_ap_on;
 }
 
@@ -1783,22 +1773,23 @@ void loop() {
   }
   trendTick();
 
-  // Автовимкнення точки доступу, якщо ніхто не підключений WIFI_IDLE_OFF_MS поспіль.
-  if (WIFI_IDLE_OFF_MS == 0) return;
+  // Режим домашньої мережі: мережу прибрали в налаштуваннях або її немає STA_FALLBACK_MS поспіль —
+  // точка доступу (запам'ятовується до наступного натискання BOOT).
+  if (g_ap_on) return;
   const uint32_t now = millis();
-  if (now - g_last_check_ms < 1000) return;   // кількість клієнтів перевіряємо раз на секунду
+  if (now - g_last_check_ms < 1000) return;
   g_last_check_ms = now;
-  if (WiFi.softAPgetStationNum() > 0 || home_net::connected()) {
-    g_last_client_ms = now;   // вдома Wi-Fi не вимикаємо: потрібні digimap.local і відправка на NAS
-  } else if (now - g_last_client_ms >= WIFI_IDLE_OFF_MS) {
-    stopAp(true);
-    Serial.printf("# Wi-Fi off: %lu min without clients. Turn on - BOOT button or restart\n",
-                  static_cast<unsigned long>(WIFI_IDLE_OFF_MS / 60000UL));
+  if (home_net::connected()) { g_sta_lost_since = 0; return; }
+  if (!g_sta_lost_since) g_sta_lost_since = now;
+  if (!settings::staConfigured() || now - g_sta_lost_since >= STA_FALLBACK_MS) {
+    startAp();
+    saveMode();
+    Serial.printf("# home network not found for %lu min - access point %s on (BOOT - back to home network)\n",
+                  static_cast<unsigned long>(STA_FALLBACK_MS / 60000UL), AP_SSID);
   }
 }
 
 bool running() { return g_started; }
-bool autoOff() { return g_wifi_off; }
 
 bool hasProblems() {
   bool any = false;

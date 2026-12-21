@@ -120,9 +120,7 @@ void printStatus() {
   Serial.printf("# lambda (A2): %s, reads %lu, errors %lu\n", settings::lambdaOn() ? "connected" : "off",
                 static_cast<unsigned long>(cs.lambda_reads), static_cast<unsigned long>(cs.lambda_errors));
   if (web::running() && web::apOn()) Serial.printf("# web: http://%s/ (SSID %s)\n", web::apIp(), AP_SSID);
-  else if (web::running()) Serial.println("# access point off (BOOT button); web via home network (" NET_HOSTNAME_STR ".local)");
-  else if (web::autoOff()) Serial.println("# Wi-Fi off (no clients); turn on - BOOT button");
-  else if (WEB_ENABLED) Serial.println("# Wi-Fi off (BOOT button)");
+  else if (web::running()) Serial.println("# Wi-Fi: home network mode (BOOT - access point); web via " NET_HOSTNAME_STR ".local");
 }
 
 void dumpFile(uint16_t index) {
@@ -348,10 +346,11 @@ void pollBootButton() {
   if (raw == stable_pressed || now - changed_ms < BUTTON_DEBOUNCE_MS) return;
   stable_pressed = raw;
   if (!stable_pressed) return;   // дія — на натискання, не на відпускання
-  const bool on = web::setWifi(!web::apOn());
-  if (on) Serial.printf("# BOOT button: access point %s on\n", AP_SSID);
-  else if (web::running()) Serial.println("# BOOT button: access point off; home network and " NET_HOSTNAME_STR ".local keep working");
-  else Serial.println("# BOOT button: Wi-Fi off");
+  const bool was_ap = web::apOn();
+  const bool on = web::setWifi(!was_ap);
+  if (on && was_ap) Serial.println("# BOOT button: home network not set - access point stays on");
+  else if (on) Serial.printf("# BOOT button: access point %s on (home network off)\n", AP_SSID);
+  else Serial.println("# BOOT button: home network mode, access point off");
 }
 
 // Сервіси: Serial, кнопка BOOT, веб, домашня мережа, світлодіод, live.

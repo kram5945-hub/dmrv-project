@@ -19,6 +19,7 @@ bool g_synced = false;
 char g_ip[16] = "";
 char g_ssid[33] = "";
 uint32_t g_last_check_ms = 0;
+uint32_t g_last_begin_ms = 0;   // остання спроба підключення (повтор не частіше STA_RETRY_MS)
 
 }  // namespace
 
@@ -42,8 +43,9 @@ void radioOn() {
   } else {
     WiFi.config(IPAddress(0, 0, 0, 0), IPAddress(0, 0, 0, 0), IPAddress(0, 0, 0, 0));
   }
-  WiFi.setAutoReconnect(true);
+  WiFi.setAutoReconnect(false);   // повтори робимо самі, не частіше STA_RETRY_MS (крок 5)
   WiFi.begin(n.sta_ssid, n.sta_pass);
+  g_last_begin_ms = millis();
 }
 
 void apply() {
@@ -55,12 +57,9 @@ void apply() {
   const wifi_mode_t m = WiFi.getMode();
   if (m == WIFI_OFF) return;               // радіо вимкнене — застосується при ввімкненні
   if (g_mdns) { MDNS.end(); g_mdns = false; }
+  if (m != WIFI_STA) return;               // режим точки доступу — домашня мережа не потрібна
   WiFi.disconnect(false, true);
-  const bool sta = settings::staConfigured();
-  // Точку доступу, вимкнену кнопкою BOOT, не вмикаємо назад (без домашньої мережі — лише точка доступу).
-  const bool ap = (m & WIFI_AP) || !sta;
-  WiFi.mode(sta ? (ap ? WIFI_AP_STA : WIFI_STA) : WIFI_AP);
-  if (sta) radioOn();
+  if (settings::staConfigured()) radioOn();   // мережу прибрали — web сам перейде на точку доступу
 }
 
 void loop() {
@@ -89,6 +88,11 @@ void loop() {
     Serial.println("# home network: disconnected");
   }
   g_connected = c;
+  // Режим домашньої мережі без підключення: нова спроба не частіше STA_RETRY_MS (крок 5).
+  if (!c && WiFi.getMode() == WIFI_STA && settings::staConfigured() && now - g_last_begin_ms >= STA_RETRY_MS) {
+    WiFi.disconnect(false, false);
+    radioOn();
+  }
 
   // Перша синхронізація часу: дописати час початку для файлу, що пишеться зараз
   // (наступні файли отримають час уже при відкритті — flash::openNewCapture).
