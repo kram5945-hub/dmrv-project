@@ -111,6 +111,10 @@ void printStatus() {
                 static_cast<unsigned long>(cs.cycles), static_cast<unsigned long>(cs.max_cycle_us),
                 static_cast<unsigned long>(cs.max_late_us), static_cast<unsigned long>(SAMPLER_LATE_US),
                 static_cast<unsigned long>(cs.late_cycles));
+  Serial.printf("# NVS writes %lu; cycles during them %lu: max work %lu us, max lateness %lu us, late %lu\n",
+                static_cast<unsigned long>(cs.nvs_writes), static_cast<unsigned long>(cs.nvs_cycles),
+                static_cast<unsigned long>(cs.nvs_max_cycle_us), static_cast<unsigned long>(cs.nvs_max_late_us),
+                static_cast<unsigned long>(cs.nvs_late_cycles));
   if (g19::bypassActive())
     Serial.printf("# BYPASS: G19 = MAF input; loops %lu, max gap between DAC writes %lu us, "
                   "A1 read errors %lu, ADS1115 lost continuous mode %lu\n", static_cast<unsigned long>(cs.bypass_loops),
@@ -396,7 +400,7 @@ void svcTask(void*) {
     // Синій світлодіод — стан ТОЧКИ ДОСТУПУ DigiMAP (баг 17.12.2026: після #73 BOOT вимикає лише точку
     // доступу, плата лишається в домашній мережі, а світлодіод слідкував за Wi-Fi загалом і далі горів).
     status_led::update(web::running() && web::apOn(), led_err, g19::bypassActive());
-    map16::service(millis(), !g19::bypassActive());   // у байпасі у flash не пишемо
+    map16::service(millis(), !g19::bypassActive(), sampler::engineRunning());   // у байпасі у flash не пишемо
     netdiag::tick(millis());
     boot_info::tick(millis());
     lamoff::service(millis());

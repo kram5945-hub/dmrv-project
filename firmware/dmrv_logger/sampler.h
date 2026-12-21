@@ -37,8 +37,20 @@ struct Stats {
   uint32_t bypass_max_gap_us = 0;  // найбільший проміжок між записами в ЦАП
   uint32_t bypass_read_errors = 0; // A1 не прочитався
   uint32_t bypass_cfg_lost = 0;    // ADS1115 вийшов із безперервного режиму (скидання) — перезапущено (#98)
+  // Цикли, що збіглися із записом у NVS (запис у flash зупиняє кеш обох ядер; 21.12.2026):
+  uint32_t nvs_cycles = 0;         // скільки таких циклів
+  uint32_t nvs_max_cycle_us = 0;   // найдовша робоча частина серед них
+  uint32_t nvs_max_late_us = 0;    // найбільше запізнення серед них
+  uint32_t nvs_late_cycles = 0;    // з них запізнилися понад SAMPLER_LATE_US
+  uint32_t nvs_writes = 0;         // записів у NVS з моменту старту/скидання
 };
 Stats stats();
+// Позначка «зараз іде запис у NVS» (будь-яка задача): sampler::NvsMark m; перед Preferences на запис.
+void nvsBusy(bool on);
+struct NvsMark {
+  NvsMark() { nvsBusy(true); }
+  ~NvsMark() { nvsBusy(false); }
+};
 bool bypassStale();
 bool engineRunning();   // є імпульси обертів (останній запис)
 

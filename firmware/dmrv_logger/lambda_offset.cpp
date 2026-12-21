@@ -1,5 +1,6 @@
 // lambda_offset.cpp — див. lambda_offset.h.
 #include "lambda_offset.h"
+#include "sampler.h"
 #include "config.h"
 #include <Preferences.h>
 
@@ -69,6 +70,7 @@ void service(uint32_t now_ms) {
   const int16_t v = s_off_mv;
   if (abs(v - s_saved_mv) < 2) return;   // практично без змін — flash не чіпаємо
   s_last_save = now_ms;
+  sampler::NvsMark nvs_mark;   // запис у flash зупиняє кеш обох ядер — рахуємо вплив на цикл G19
   Preferences p;
   if (p.begin("dmrv", false)) {
     p.putShort("lamoff", v);

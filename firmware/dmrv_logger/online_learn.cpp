@@ -98,15 +98,23 @@ uint32_t epochS() {
   return t >= 1700000000 ? static_cast<uint32_t>(t) : 0;
 }
 
+bool s_stat_dirty = false;
+
+// Лічильники вузлів (2 КБ) — лише коли двигун стоїть або навчання вимкнули: менше записів у flash на ходу.
+void saveStats() {
+  if (!s_stat_dirty || !s_stat) return;
+  sampler::NvsMark nvs_mark;   // запис у flash зупиняє кеш обох ядер — рахуємо вплив на цикл G19
+  Preferences p;
+  if (p.begin("dmrvmap", false)) {
+    if (p.putBytes("ls", s_stat, sizeof(StatBlob)) == sizeof(StatBlob)) s_stat_dirty = false;
+    p.end();
+  }
+}
+
 void save() {
   if (!s_dirty) return;
   if (map16::workSave()) {
     s_dirty = false;
-    Preferences p;
-    if (p.begin("dmrvmap", false)) {
-      p.putBytes("ls", s_stat, sizeof(StatBlob));
-      p.end();
-    }
   }
 }
 
@@ -166,6 +174,7 @@ void tryUpdate(uint8_t r, uint8_t c) {
   if (st.upd < 65535) st.upd++;
   st.total_mv = static_cast<int16_t>(constrain(st.total_mv + (nv - old), -32000, 32000));
   st.time_s = epochS();
+  s_stat_dirty = true;
   if (s_trip_upd[i] < 65535) s_trip_upd[i]++;
 }
 
@@ -273,6 +282,7 @@ void service(uint32_t now_ms) {
   if (!settings::onlineLearnOn()) {
     while (xQueueReceive(s_q, &f, 0) == pdTRUE) {}
     save();   // зміни, зроблені до вимкнення
+    saveStats();
     return;
   }
   if (!alloc()) { while (xQueueReceive(s_q, &f, 0) == pdTRUE) {} return; }
@@ -286,6 +296,7 @@ void service(uint32_t now_ms) {
     s_last_save = now_ms;
     save();
   }
+  if (stopped || !running) saveStats();   // лічильники — лише на зупиненому двигуні
 }
 
 bool setOn(bool v) {
@@ -311,6 +322,7 @@ bool setMaskHex(const char* hex) {
   }
   if (!memcmp(m, s_mask, sizeof(m))) return true;   // без змін — flash не чіпаємо
   memcpy(s_mask, m, sizeof(m));
+  sampler::NvsMark nvs_mark;   // запис у flash зупиняє кеш обох ядер — рахуємо вплив на цикл G19
   Preferences p;
   if (!p.begin("dmrvmap", false)) return false;
   const bool ok = p.putBytes("om", s_mask, sizeof(s_mask)) == sizeof(s_mask);
@@ -325,6 +337,7 @@ void maskHex(char out[65]) {
 void resetCounters() {
   if (!alloc()) return;
   memset(s_stat->c, 0, sizeof(s_stat->c));
+  sampler::NvsMark nvs_mark;   // запис у flash зупиняє кеш обох ядер — рахуємо вплив на цикл G19
   Preferences p;
   if (p.begin("dmrvmap", false)) {
     p.putBytes("ls", s_stat, sizeof(StatBlob));

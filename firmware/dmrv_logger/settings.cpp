@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "sampler.h"
 #include "g19_output.h"
 #include "config.h"
 #include <Preferences.h>
@@ -88,6 +89,7 @@ Net get() {
 }
 
 void set(const Net& n) {
+  sampler::NvsMark nvs_mark;   // запис у flash зупиняє кеш обох ядер — рахуємо вплив на цикл G19
   Preferences p;
   if (p.begin("dmrv", false)) {
     p.putString("sta_ssid", n.sta_ssid);

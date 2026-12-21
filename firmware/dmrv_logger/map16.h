@@ -31,7 +31,7 @@ bool resetNotice();
 void resetNoticeShown();
 
 // Ядро 0 (svc): зберегти в NVS, якщо були зміни і минуло MAP16_SAVE_MS. allow_save=false — не писати.
-void service(uint32_t now_ms, bool allow_save);
+void service(uint32_t now_ms, bool allow_save, bool engine_running = false);
 
 // Копія карти m для вебу. cur_r/cur_c — комірка, в якій двигун зараз (-1 — немає);
 // cur_map — 0, коли кадри зараз пишуться (є оберти), інакше -1.
@@ -69,7 +69,8 @@ uint16_t workCell(uint8_t r, uint8_t c);
 bool workLookup(float map_v, float rpm, uint16_t& mv);
 void workSetCell(uint8_t r, uint8_t c, uint16_t mv);   // лише RAM; у NVS — workSave()
 bool workSave();                                      // у старіший слот A/B (лічильник + 1, CRC-32)
-uint32_t workVersion();                               // лічильник версії останнього збереженого слота
+uint32_t workVersion();
+uint32_t workSavedCrc();                              // CRC карти, збереженої в NVS (у лозі — саме вона)                               // лічильник версії останнього збереженого слота
 uint32_t workSaveCount();                             // скільки разів збережено з моменту старту
 bool workBackup(uint32_t epoch_s);                    // поточну карту — у резервні (тримаємо OL_BACKUPS)
 bool workRestorePrevious();                           // найновішу резервну — у робочу (і прибрати з резервних)
