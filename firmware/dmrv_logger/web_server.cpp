@@ -634,11 +634,18 @@ void handleSettings() {
     out.printf("<div class=card style='margin-bottom:10px'><span class='pill bad'>Не збережено: %s</span></div>",
                server.arg("err") == "2" ? "стартове значення G19 поза межами" : "перевірте IP-адресу, шлюз і маску");
 
+  // Підрозділи «Мережа / Файли / Плата» (власник 21.12.2026): кожен розділ — <section data-g=…>, вкладки
+  // показують одну групу; вибір пам'ятається в адресі (#net, #files, #board).
+  out.print("<style>.tabs{display:flex;gap:6px;margin:4px 0 6px}.tabs .btn.on{background:var(--accent);color:#fff}"
+            "section[data-g]{display:none}section[data-g].on{display:block}</style>"
+            "<div class=tabs><button class='btn sec sm' data-t=net>Мережа</button>"
+            "<button class='btn sec sm' data-t=files>Файли</button><button class='btn sec sm' data-t=board>Плата</button></div>");
+
   // --- Програма на ПК: галочка «зв'язок» і перемикач каналу (власник 17.12.2026) ---
   {
     const bool on = n.pc_on, wifi = n.pc_ch_wifi;
     out.printf(
-        "<h2 id=pc>Програма на ПК</h2><div class=card>"
+        "<section data-g=net><h2 id=pc>Програма на ПК</h2><div class=card>"
         "<form method=post action=/pclink style='margin:0'>"
         "<div style='display:flex;align-items:center;gap:14px;flex-wrap:wrap'>"
         "<label style='display:flex;gap:6px;align-items:center;font-size:15px;color:var(--text)'>"
@@ -652,7 +659,7 @@ void handleSettings() {
         "<p class=muted style='margin:8px 0 0'>Працює один канал — той, що вибрано. Запам'ятовується. "
         "Без галочки плата програмі не відповідає, пам'яті й часу на це не витрачає. По Wi-Fi програма опитує "
         "плату ~10 разів за секунду: веб і NAS тоді повільніші — вмикайте лише на час роботи з програмою. "
-        "Якщо веб чи NAS почали збоїти — зніміть галочку й подивіться, чи минуло.</p></div>",
+        "Якщо веб чи NAS почали збоїти — зніміть галочку й подивіться, чи минуло.</p></div></section>",
         on ? " checked" : "",
         wifi ? "" : "background:var(--accent);color:#fff", wifi ? "" : " checked",
         wifi ? "background:var(--accent);color:#fff" : "", wifi ? " checked" : "",
@@ -662,7 +669,7 @@ void handleSettings() {
   // --- Стан мережі й NAS ---
   {
     const nas::Status ns = nas::status();
-    out.print("<h2>Стан</h2><div class=card>");
+    out.print("<section data-g=net><h2>Стан мережі</h2><div class=card>");
     if (!settings::staConfigured())
       out.print("<div class=row><span>Домашня мережа</span><span class=muted>вимкнено / не задано</span></div>");
     else if (home_net::connected())
@@ -686,7 +693,8 @@ void handleSettings() {
     {
       const netdiag::Info c = netdiag::current(), pk = netdiag::peak();
       const uint32_t up = millis() / 60000UL;
-      out.printf("<div class=row><span>Без перезапуску</span><span>%lu год %lu хв</span></div>"
+      out.printf("</div></section><section data-g=board><h2>Стан плати</h2><div class=card>"
+                 "<div class=row><span>Без перезапуску</span><span>%lu год %lu хв</span></div>"
                  "<div class=row><span>Причина перезапуску</span><span>%s",
                  static_cast<unsigned long>(up / 60), static_cast<unsigned long>(up % 60), netdiag::resetReason());
       if (boot_info::wdtTasks()[0]) out.printf(" (%s)", boot_info::wdtTasks());
@@ -695,6 +703,10 @@ void handleSettings() {
                    static_cast<unsigned long>(boot_info::prevUptimeS() / 60),
                    static_cast<unsigned long>(boot_info::bootCount()));
       out.print("</span></div>");
+      out.printf("<div class=row><span>Пам'ять</span><span>вільно %lu КБ · мінімум %lu КБ · шматок %lu КБ</span></div>"
+                 "</div></section><section data-g=net><div class=card style='margin-top:10px'>",
+                 static_cast<unsigned long>(c.heap / 1024), static_cast<unsigned long>(c.heap_min / 1024),
+                 static_cast<unsigned long>(c.heap_big / 1024));
       out.printf("<div class=row><span>Wi-Fi</span><span>%s</span></div>",   // крок 5, п. 5 (лише показ)
                  apOn() ? (settings::get().ap_fallback ? "Точка доступу: домашню мережу не знайдено"
                                                         : "Точка доступу")
@@ -707,12 +719,9 @@ void handleSettings() {
       const bool tcp_near = c.tcp_active + NETDIAG_WARN_LEFT >= netdiag::tcpMax();
       const bool so_near = c.sockets + NETDIAG_WARN_LEFT >= netdiag::socketsMax();
       out.printf("<div class=row><span>З'єднання TCP</span><span%s>зараз %u з %u (закриваються %u) · найбільше %u</span></div>"
-                 "<div class=row><span>Сокети</span><span%s>зараз %u з %u · найбільше %u</span></div>"
-                 "<div class=row><span>Пам'ять</span><span>вільно %lu КБ · мінімум %lu КБ · шматок %lu КБ</span></div>",
+                 "<div class=row><span>Сокети</span><span%s>зараз %u з %u · найбільше %u</span></div>",
                  tcp_near ? " class=bad" : "", c.tcp_active, netdiag::tcpMax(), c.tcp_closing, pk.tcp_active,
-                 so_near ? " class=bad" : "", c.sockets, netdiag::socketsMax(), pk.sockets,
-                 static_cast<unsigned long>(c.heap / 1024), static_cast<unsigned long>(c.heap_min / 1024),
-                 static_cast<unsigned long>(c.heap_big / 1024));
+                 so_near ? " class=bad" : "", c.sockets, netdiag::socketsMax(), pk.sockets);
     }
     out.printf("<div class=row><span>NAS</span><span>%s</span></div>", n.upload_on ? ns.state : "вимкнено");
     if (ns.sent_count) {
@@ -737,7 +746,7 @@ void handleSettings() {
       out.print("<form method=post action=/nas/clear style='margin:0' "
                 "onsubmit=\"return confirm('Видалити ВСІ логи dmrv_*.csv на NAS? Відновити їх буде неможливо.')\">"
                 "<input class='btn danger full' type=submit value='Видалити всі логи на NAS'></form>");
-    out.print("</div>");
+    out.print("</div></section>");
   }
 
   // Порядок розділів (прохання власника 16.12.2026): запис логів → G19 → датчики → мережа й NAS → пам'ять.
@@ -747,17 +756,17 @@ void handleSettings() {
   {
     const bool on = n.log_on;
     out.printf(
-        "<h2>Запис логів</h2><div class=card><div class=row style='border:0;padding:0 0 10px'>"
+        "<section data-g=files><h2>Запис логів</h2><div class=card><div class=row style='border:0;padding:0 0 10px'>"
         "<span>Запис у пам'ять плати</span><span class='pill %s'>%s</span></div>"
         "<form method=post action=/log style='margin:0'><input type=hidden name=on value=%d>"
         "<input class='btn %s full' type=submit value='%s'></form>"
         "<p class=muted style='margin:8px 0 0'>Запам'ятовується: після ввімкнення плати запис %s. "
-        "Вимірювання, вихід G19, веб і карта працюють незалежно від цього.</p></div>",
+        "Вимірювання, вихід G19, веб і карта працюють незалежно від цього.</p></div></section>",
         on ? "ok" : "warn", on ? "увімкнено" : "вимкнено", on ? 0 : 1, on ? "danger" : "",
         on ? "Вимкнути запис логів" : "Увімкнути запис логів", on ? "почнеться сам" : "не почнеться");
   }
   // Стартове значення виходу G19 (п. 9): поле тут, запис у EEPROM ЦАП — окремою кнопкою нижче.
-  out.print("<h2>Вихід G19</h2><div class=card>");
+  out.print("<section data-g=board><h2>Вихід G19</h2><div class=card>");
   char g19mv[8];
   snprintf(g19mv, sizeof(g19mv), "%u", n.g19_start_mv);
   char g19hint[320];
@@ -806,7 +815,7 @@ void handleSettings() {
              "<p class=muted style='margin:6px 0 0'>Лише якщо карта змінилась; ще — коли двигун заглух, а плата живлена. "
              "Вимкнули запалення — втрачається навчене за останній проміжок.</p>"
              "<button class='btn full' form=cfg>Зберегти</button></div>", n.ol_save_min);
-  out.print("<h2>Мережа й NAS</h2>");
+  out.print("</section><section data-g=net><h2>Мережа й NAS</h2>");
   out.print("<div class=card><b style='font-size:14px'>Домашня мережа Wi-Fi</b>");
   check(out, "son", "Підключатися до домашньої мережі", n.sta_on);
   out.printf("<p class=muted style='margin:6px 0 0'>Плата працює АБО своєю точкою доступу %s, АБО в домашній мережі — "
@@ -843,6 +852,7 @@ void handleSettings() {
   check(out, "on", "Відправляти логи на NAS", n.upload_on);
   out.print("<button class='btn full' form=cfg>Зберегти</button>");
   out.print("</div>");
+  out.print("</section><section data-g=files>");
   // Картка microSD: стан і вільне місце (прохання власника 16.12.2026).
   if (flash::isSd()) {
     const flash::SdInfo si = flash::sdInfo();
@@ -928,7 +938,7 @@ r.readAsText(f);}
 )JS" "</script>");
 
   // --- Оновлення прошивки файлом .bin (перенесено з головної сторінки) ---
-  out.print("<h2>Оновлення прошивки</h2><div class=card>");
+  out.print("</section><section data-g=board><h2>Оновлення прошивки</h2><div class=card>");
   out.print(flash::isSd()
                 ? "<p class=muted style='margin:0 0 10px'>Лише при заглушеному двигуні. Логування стане на паузу, "
                   "логи на картці лишаються, після оновлення плата перезапуститься. "
@@ -956,7 +966,14 @@ r.readAsText(f);}
   // Назва прошивки, що стоїть, — у самому кінці сторінки налаштувань (прохання власника 16.12.2026).
   out.printf("<div class=card style='margin-top:18px'><div class=row style='border:0;padding:0'>"
              "<span>Прошивка, що стоїть</span><b style='font-size:13px;word-break:break-all;text-align:right'>%s</b>"
-             "</div></div>", fwFull());
+             "</div></div></section>", fwFull());
+  // Вкладки: група з адреси (#net / #files / #board), інакше остання вибрана, інакше «Мережа».
+  out.print(R"JS(<script>(()=>{const G=['net','files','board'];let g=location.hash.slice(1);if(g==='pc')g='net';
+if(G.indexOf(g)<0){try{g=localStorage.getItem('stab')||'';}catch(e){}}if(G.indexOf(g)<0)g='net';
+function show(x){g=x;document.querySelectorAll('section[data-g]').forEach(e=>e.classList.toggle('on',e.dataset.g===x));
+document.querySelectorAll('.tabs .btn').forEach(b=>b.classList.toggle('on',b.dataset.t===x));
+try{localStorage.setItem('stab',x);}catch(e){}history.replaceState(null,'','#'+x);}
+document.querySelectorAll('.tabs .btn').forEach(b=>b.onclick=()=>show(b.dataset.t));show(g);})();</script>)JS");
   out.print("<footer class=muted>Паролі зберігаються лише в пам'яті плати й на сторінці не показуються.</footer>"
             "</body></html>");
   out.finish();
