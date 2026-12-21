@@ -1197,14 +1197,13 @@ void handleMap() {
             "<button class='btn sec sm' data-m=2>Робоча</button>"
             "<span class=muted id=me style='align-self:center;margin-left:4px'></span></div>"
             "<div class=vb id=vb><button class='btn sec sm on' data-v=0>ДМРВ</button>"
-            "<button class='btn sec sm' data-v=1>VanKo</button><button class='btn sec sm' data-v=2>Різниця</button>"
-            "<button class='btn sec sm' data-v=3>Кадри</button><button class='btn sec sm' data-v=4>Онлайн</button></div>"
+            "<button class='btn sec sm' data-v=4>Онлайн</button></div>"
             "<div class=card style='padding:8px;overflow-x:auto'><table id=mt></table></div>"
             "<div class=card id=mi style='margin-top:10px;font-size:14px'>Торкніться комірки — покажу подробиці.</div>"
             "<p class=muted>Рядки — тиск ДАД (сітка VanKo, кПа за орієнтовною шкалою), стовпці — оберти. "
             "Комірки заповнює сама плата: напруга штатного ДМРВ у сталих режимах (медіана 0,2 с, ДАД не змінюється), "
-            "у програмному байпасі не заповнюються. Жовта рамка — де двигун зараз. «VanKo» — базова карта VanKo Flow 3.6 "
-            "(ABK/2E), «Різниця» — ДМРВ мінус VanKo. Карта зберігається в пам'яті плати раз на хвилину. "
+            "у програмному байпасі не заповнюються. Жовта рамка — де двигун зараз. Сірим — базова карта VanKo Flow 3.6 "
+            "(ABK/2E) там, де даних ще немає. Карта зберігається в пам'яті плати раз на хвилину. "
             "«Робоча» — окрема карта для правок (імпорт таблиці нижче): плата змінює її лише онлайн-навчанням (якщо ввімкнено); "
             "згодом саме вона стане таблицею для виходу G19. "
             "На вихід G19 впливає лише робоча карта і лише в режимі «G19 з робочої карти» (головна сторінка).</p>"
@@ -1310,11 +1309,8 @@ function cell(i){const c=D?D.c[i]:[0,0,0,0];return{mv:c[0],n:c[1],mn:c[2],mx:c[3
 function draw(){for(let i=0;i<N*N;i++){const e=td[i],x=cell(i);let t='',bg='',cls='';
 if(V===1||(V===0&&!x.n)){t=f2(x.vk);if(V===0){cls='e';}else bg='rgba(59,130,246,'+(0.08+0.6*x.vk/5000).toFixed(2)+')';}
 if(V===0&&x.n){t=f2(x.mv);bg='rgba(59,130,246,'+(0.12+0.68*x.mv/5000).toFixed(2)+')';}
-if(V===2){if(x.n){const d=(x.mv-x.vk)/1000,a=Math.min(Math.abs(d)/0.6,1);t=(d>0?'+':'')+d.toFixed(2);
-bg=Math.abs(d)<0.08?'var(--line)':(d>0?'rgba(239,68,68,':'rgba(59,130,246,')+(0.15+0.6*a).toFixed(2)+')';}else{t='·';cls='e';}}
 if(V===4){const L=D&&D.learn&&D.learn.cells?D.learn.cells[i]:null;if(L&&(L[0]||L[2])){const d=L[1],a=Math.min(Math.abs(d)/150,1);t=(d>0?'+':'')+d;
 bg=d===0?'var(--line)':(d>0?'rgba(239,68,68,':'rgba(59,130,246,')+(0.15+0.6*a).toFixed(2)+')';}else{t='·';cls='e';}}
-if(V===3){if(x.n){t=x.n>9999?Math.round(x.n/1000)+'k':x.n;bg='rgba(34,197,94,'+(0.1+0.7*Math.min(Math.log10(x.n+1)/4,1)).toFixed(2)+')';}else{t='·';cls='e';}}
 e.textContent=t;e.style.background=bg;e.className=cls+(D&&D.cur&&(MP===2||D.cm===MP)&&D.cur[0]*N+D.cur[1]===i?' cur':'')+(sel===i?' sel':'');}
 document.querySelector('#vb [data-v="0"]').textContent=MP===2?'Робоча':'ДМРВ';
 document.getElementById('me').textContent=D?('двигун зараз: '+(D.run?'працює':'не працює')):'';
