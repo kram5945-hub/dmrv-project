@@ -97,8 +97,9 @@ void printStatus() {
                 static_cast<unsigned long long>(flash::freeBytes() / 1024),
                 static_cast<unsigned long long>(flash::totalBytes() / 1024), flash::fileCount());
   const rpm::Snapshot r = rpm::read();
-  Serial.printf("# RPM: pulses %lu, rejected as noise %lu\n",
-                static_cast<unsigned long>(r.total_pulses), static_cast<unsigned long>(r.rejected_pulses));
+  Serial.printf("# RPM: pulses %lu, rejected as noise %lu, filter resyncs %lu\n",
+                static_cast<unsigned long>(r.total_pulses), static_cast<unsigned long>(r.rejected_pulses),
+                static_cast<unsigned long>(r.resyncs));
   Serial.printf("# free heap: %u bytes\n", static_cast<unsigned>(ESP.getFreeHeap()));
   if (g19::active()) Serial.printf("# DAC test: %u mV (nominal)\n", g19::lastMillivolts());
   if (g19::present() && g19::lastWriteFailed()) Serial.println("# WARNING: last DAC write - I2C error");

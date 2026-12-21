@@ -1,6 +1,7 @@
 #include "capture_control.h"
 #include "config.h"
 #include "flash_store.h"
+#include "rpm_counter.h"
 #include "pc_link.h"
 
 // Дві задачі:
@@ -48,12 +49,15 @@ struct Lock {
   ~Lock() { xSemaphoreGive(g_lock); }
 };
 
+uint32_t g_rej_base = 0;   // лічильник відкинутих імпульсів на момент відкриття файлу (п. 14)
+
 void openNewFileLocked() {
   batch::clear();
   g_file_records = 0;
   g_overruns = 0;
   g_ads_errors = 0;
   g_max_cycle_us = 0;
+  g_rej_base = rpm::read().rejected_pulses;
   g_file_index = flash::openNewCapture(currentFixedMeta());
   g_file_open_ms = millis();
   g_last_flush_ms = g_file_open_ms;
@@ -93,6 +97,8 @@ void closeFileLocked() {
   st.ads_errors = g_ads_errors;
   st.max_cycle_us = g_max_cycle_us;
   st.stats_known = true;
+  st.rejected_pulses = rpm::read().rejected_pulses - g_rej_base;
+  st.rejected_known = true;
   flash::closeCurrent(st);
   g_file_index = 0;
   g_active = false;
