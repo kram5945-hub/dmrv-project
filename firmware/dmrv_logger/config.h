@@ -95,6 +95,12 @@ constexpr int      RPM_EDGE             = RISING;   // НЕ ВИМІРЯНО: ф
 constexpr uint8_t  RPM_AVG_INTERVALS    = 8;
 constexpr uint32_t RPM_TIMEOUT_US       = 300000;   // без імпульсів довше => сигналу немає
 constexpr uint32_t RPM_MIN_PULSE_GAP_US = 3800;     // ближчі імпульси вважаються завадою (як у VanKo; 2 імп/об => межа ~7900 об/хв; ПРОПОЗИЦІЯ)
+// Фаза двигуна в лозі (власник 21.12.2026; рахується з обертів, не з прогріву). ПРОПОЗИЦІЯ:
+// STOP — немає обертів; CRANK — оберти нижче PHASE_RUN_RPM (стартер) або впали нижче PHASE_STALL_RPM;
+// TRANS — перші PHASE_TRANS_MS після виходу за PHASE_RUN_RPM; RUN — далі.
+constexpr float    PHASE_RUN_RPM   = 400.0f;
+constexpr float    PHASE_STALL_RPM = 250.0f;
+constexpr uint32_t PHASE_TRANS_MS  = 2000;
 // Відсів зайвих імпульсів (власник 21.12.2026, крок 2 п. 16б): імпульс раніше ніж через цю частку медіани
 // останніх 5 прийнятих інтервалів — відкидається (rejected_pulses). RPM_MIN_PULSE_GAP_US лишається нижньою межею.
 constexpr uint32_t RPM_REJECT_NUM       = 3;   // 3/5 = 0,6 (ціле: у перериванні без плаваючої коми; ПРОПОЗИЦІЯ)

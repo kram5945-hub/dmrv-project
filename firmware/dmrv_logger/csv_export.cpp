@@ -81,10 +81,12 @@ void printBegin(Print& out, const CaptureFixedMeta& m, const CaptureStats& st, c
               "(set by hand in the web, the board does not read SA1)");
   out.println("# lambda_offset_mv - lambda offset correction now in use (estimated on fuel cut-off); "
               "empty in old files");
-  out.println("# csv_format=2 (19 columns; format 1 had engine_state)");
+  out.println("# phase - engine phase from RPM: STOP, CRANK (starter or below 250 rpm), TRANS (first 2 s above "
+              "400 rpm), RUN; empty in old files");
+  out.println("# csv_format=3 (20 columns; format 2 had 19 without phase, format 1 had engine_state)");
   out.println("timestamp_ms,rpm,pulse_hz,map_adc,map_voltage_v,map_kpa,reference_adc,"
               "reference_voltage_v,mode,flags,rpm_period_us,ref_dt_us,lambda_adc,lambda_v,lambda_rich,bypass,"
-              "g19_code,ecu_src,lambda_offset_mv");
+              "g19_code,ecu_src,lambda_offset_mv,phase");
 }
 
 void printRow(Print& out, const CaptureFixedMeta& m, const Sample& s, int64_t t_us) {
@@ -110,12 +112,14 @@ void printRow(Print& out, const CaptureFixedMeta& m, const Sample& s, int64_t t_
   if (s.g19_code != G19_CODE_NONE) snprintf(g19c, sizeof(g19c), "%u", static_cast<unsigned>(s.g19_code));
   if (s.lambda_off_mv != LAMOFF_NONE) snprintf(lamoff, sizeof(lamoff), "%d", s.lambda_off_mv);
 
-  const int n = snprintf(buf, sizeof(buf), "%.3f,%.1f,%.2f,%s,%s,,%d,%s,%u,%u,%lu,%u,%s,%d,%s,%u,%s\n",
+  static const char* const PH[] = {"STOP", "CRANK", "TRANS", "RUN"};
+  const char* ph = s.phase < 4 ? PH[s.phase] : "";
+  const int n = snprintf(buf, sizeof(buf), "%.3f,%.1f,%.2f,%s,%s,,%d,%s,%u,%u,%lu,%u,%s,%d,%s,%u,%s,%s\n",
                          t_us / 1000.0, rpm::periodToRpm(s.rpm_period_us, m.rpm_pulses_per_rev),
                          rpm::periodToHz(s.rpm_period_us), map_adc, map_v, s.ref_adc, ref_v,
                          s.mode, static_cast<unsigned>(s.flags),
                          static_cast<unsigned long>(s.rpm_period_us), static_cast<unsigned>(s.ref_dt_us), lam,
-                         bypass ? 1 : 0, g19c, static_cast<unsigned>(s.ecu_src), lamoff);
+                         bypass ? 1 : 0, g19c, static_cast<unsigned>(s.ecu_src), lamoff, ph);
   if (n > 0) out.write(reinterpret_cast<const uint8_t*>(buf), static_cast<size_t>(n));
 }
 

@@ -30,7 +30,7 @@ uint32_t s_sd_last_try_ms = 0;
 
 constexpr uint32_t HEADER_MAGIC   = 0x56524D44;   // "DMRV" у little-endian
 constexpr uint32_t FOOTER_MAGIC   = 0x444E4546;   // "FEND" у little-endian
-constexpr uint16_t FORMAT_VERSION = 5;   // 5: запис 18 байт (лямбда), у заголовку параметри лямбди; з 21.12.2026 — 23 байти (g19_code, ecu_src, lambda_off_mv; 18 теж читається)
+constexpr uint16_t FORMAT_VERSION = 5;   // 5: запис 18 байт (лямбда), у заголовку параметри лямбди; з 21.12.2026 — 24 байти (g19_code, ecu_src, lambda_off_mv, phase; 18 і 23 теж читаються)
 constexpr uint16_t FORMAT_V4      = 4;   // 4: у заголовку 64-бітний час відкриття файлу; запис 16 байт
 constexpr uint16_t FORMAT_V3      = 3;   // 3: запис 16 байт (додано ref_dt_us)
 // Формати 3 і 4 читаються й далі (лямбда в них порожня).
@@ -702,7 +702,8 @@ bool Reader::open(uint16_t index) {
   bool has_crc = false, has_boot = false;
   bool hdr_ok = f->read(reinterpret_cast<uint8_t*>(&h), sizeof(h)) == sizeof(h) && h.magic == HEADER_MAGIC;
   if (hdr_ok && h.version == FORMAT_VERSION) {
-    hdr_ok = (h.sample_size == sizeof(Sample) || h.sample_size == SAMPLE_SIZE_V5_18) &&
+    hdr_ok = (h.sample_size == sizeof(Sample) || h.sample_size == SAMPLE_SIZE_V5_23 ||
+              h.sample_size == SAMPLE_SIZE_V5_18) &&
              h.header_size >= sizeof(h) + sizeof(ext) + sizeof(ext5) &&
              f->read(reinterpret_cast<uint8_t*>(&ext), sizeof(ext)) == sizeof(ext) &&
              f->read(reinterpret_cast<uint8_t*>(&ext5), sizeof(ext5)) == sizeof(ext5);
@@ -803,11 +804,12 @@ bool Reader::next(Sample& out) {
   out = Sample{};
   if (f->read(reinterpret_cast<uint8_t*>(&out), rec_size_) != rec_size_) return false;
   if (rec_size_ < SAMPLE_SIZE_V5_18) out.lambda_adc = LAMBDA_NONE;   // формати 3–4: лямбди немає
-  if (rec_size_ < sizeof(Sample)) {   // запис до 21.12.2026: нових полів немає
+  if (rec_size_ < SAMPLE_SIZE_V5_23) {   // запис до 21.12.2026: нових полів немає
     out.g19_code = G19_CODE_NONE;
     out.ecu_src = 0;
     out.lambda_off_mv = LAMOFF_NONE;
   }
+  if (rec_size_ < sizeof(Sample)) out.phase = PHASE_NONE;
   read_++;
   last_us_ = unwrapTimeUs(ref_us_, out.t_us);
   ref_us_ = last_us_;
