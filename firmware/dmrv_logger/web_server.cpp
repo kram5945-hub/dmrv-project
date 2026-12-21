@@ -797,8 +797,6 @@ void handleSettings() {
   out.print("</div>");
   out.print("<h2>Датчики</h2><div class=card>");
   check(out, "lam", "Лямбда-зонд підключено (A2: опитування, колонки в лозі, плитка наживо)", n.lambda_on);
-  out.print("<p class=muted style='margin:8px 0 0'>Що бачить ЕБУ (колонка ecu_src у лозі) плата пише сама: 3, коли "
-            "увімкнено «G19 з робочої карти» (тоді SA1 завжди в положенні 3), інакше 1.</p>");
   out.print("<button class='btn full' form=cfg>Зберегти</button>");
   out.print("</div>");
   // Крок 4: онлайн-навчання робочої карти (типово вимкнено).
