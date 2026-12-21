@@ -168,6 +168,14 @@ void handleCommand(char* line) {
     printHelp();
   } else if (!strcmp(cmd, "status")) {
     printStatus();
+  } else if (!strcmp(cmd, "g19map")) {   // G19 з робочої карти: g19map on|off
+    if (arg && (!strcmp(arg, "on") || !strcmp(arg, "off"))) {
+      const char* why = nullptr;
+      if (!sampler::setG19Map(!strcmp(arg, "on"), &why)) { Serial.printf("# g19map not changed: %s\n", why); return; }
+    }
+    Serial.printf("# g19map %s (saved); cycles from map %lu, fallback (MAF input) %lu\n",
+                  g19::mapRequested() ? "on: G19 = work map, fallback = MAF input" : "off",
+                  static_cast<unsigned long>(g19::mapCycles()), static_cast<unsigned long>(g19::mapFallbackCycles()));
   } else if (!strcmp(cmd, "bypass")) {
     if (!g19::present()) { Serial.println("# MCP4725 not found"); return; }
     if (arg && (!strcmp(arg, "on") || !strcmp(arg, "off"))) {
@@ -431,11 +439,13 @@ void setup() {
   // Issue #98, п. 1: після програмного перезапуску (сторожовий таймер, panic, оновлення) з увімкненим
   // байпасом ЦАП живлення не втрачав і видає робочу напругу — стартову не пишемо, інакше провал G19.
   // Після ввімкнення живлення ЦАП і так стартує зі своєї EEPROM — тоді пишемо, як раніше.
-  const bool keep_g19 = settings::get().bypass_on && boot_info::reason() != ESP_RST_POWERON;
+  const bool keep_g19 = (settings::get().bypass_on || settings::get().g19_map_on) &&
+                        boot_info::reason() != ESP_RST_POWERON;
   const bool dac_ok = g19::begin(Wire, settings::get().g19_start_mv, keep_g19);
   // Байпас (заводська схема) зберігається: якщо був увімкнений — цикл одразу стартує в ньому.
   // Якщо ЦАП при старті не відповів, цикл двигуна шукатиме його знову й увімкне байпас, щойно знайде.
   if (g19::present() && settings::get().bypass_on) g19::setBypass(true);
+  if (settings::get().g19_map_on) g19::setMapMode(true);   // G19 з робочої карти — запам'ятований стан
   g_ads_ok = g_ads.begin(Wire, ADS1115_ADDR);
   rpm::begin(PIN_RPM, RPM_EDGE);
   map16::begin();   // збережена карта /map (NVS, кілька мс) — до старту циклу, що її заповнює

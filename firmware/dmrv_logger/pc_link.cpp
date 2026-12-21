@@ -42,8 +42,10 @@ size_t liveJson(char* buf, size_t n) {
   const float lam_v = lam_ok ? lam_raw * (ADS_FSR_LAMBDA_V / 32768.0f) : 0.0f;
 
   const bool dac = g19::present();
-  // g19m: 0 — ЦАП не знайдено, 1 — стартове значення, 2 — тест (dac), 3 — байпас
-  const unsigned g19m = !dac ? 0u : byp ? 3u : g19::active() ? 2u : 1u;
+  // g19m: 0 — ЦАП не знайдено, 1 — стартове значення, 2 — тест (dac), 3 — байпас, 4 — з робочої карти,
+  // 5 — режим карти, але зараз запасний (вхід ДМРВ)
+  const unsigned g19m = !dac ? 0u : byp ? 3u : g19::mapActive() ? ((s.flags & FLAG_G19_MAP) ? 4u : 5u)
+                      : g19::active() ? 2u : 1u;
 
   size_t len = 0;
   int w = snprintf(buf, n, "{\"t\":%lu,\"rpm\":%.0f,\"hz\":%.2f",

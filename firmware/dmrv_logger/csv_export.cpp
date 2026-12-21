@@ -67,6 +67,7 @@ void printBegin(Print& out, const CaptureFixedMeta& m, const CaptureStats& st, c
     out.println("# lambda: not recorded (lambda sensor disabled in settings or old file format)");
   out.println("# flags: 1=MAP ADC err, 2=REF ADC err, 4=RPM no signal, 8=late sample, "
               "16=rows dropped before this one (queue full), 32=lambda read error, "
+              "64=G19 output from the work map (g19 map mode; without it in map mode - MAF input fallback), "
               "128=a frame taken by online map learning ends in this row");
   out.println("# bypass: 1 - software bypass (G19 output follows the MAF input): MAP and lambda not measured, "
               "columns empty; time - moment of the MAF read");

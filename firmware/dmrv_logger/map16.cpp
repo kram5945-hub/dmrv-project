@@ -336,6 +336,33 @@ uint32_t workCrc() {
 }
 
 uint16_t workCell(uint8_t r, uint8_t c) { return s_work.mv[r][c]; }
+
+bool workLookup(float map_v, float rpm, uint16_t& mv) {
+  // Осі: s_row_v (наша напруга ДАД рядків, зростає) і MAP16_RPM; поза сіткою — крайній вузол.
+  uint8_t r0 = 0, c0 = 0;
+  float fr = 0, fc = 0;
+  if (map_v >= s_row_v[MAP16_N - 1]) { r0 = MAP16_N - 2; fr = 1; }
+  else if (map_v > s_row_v[0]) {
+    while (r0 < MAP16_N - 2 && map_v > s_row_v[r0 + 1]) r0++;
+    fr = (map_v - s_row_v[r0]) / (s_row_v[r0 + 1] - s_row_v[r0]);
+  }
+  if (rpm >= MAP16_RPM[MAP16_N - 1]) { c0 = MAP16_N - 2; fc = 1; }
+  else if (rpm > MAP16_RPM[0]) {
+    while (c0 < MAP16_N - 2 && rpm > MAP16_RPM[c0 + 1]) c0++;
+    fc = (rpm - MAP16_RPM[c0]) / static_cast<float>(MAP16_RPM[c0 + 1] - MAP16_RPM[c0]);
+  }
+  float acc = 0;
+  for (uint8_t dr = 0; dr < 2; dr++)
+    for (uint8_t dc = 0; dc < 2; dc++) {
+      const float w = (dr ? fr : 1 - fr) * (dc ? fc : 1 - fc);
+      if (w <= 0) continue;
+      const uint16_t v = s_work.mv[r0 + dr][c0 + dc];   // uint16 — читання атомарне
+      if (v == WORK_EMPTY) return false;
+      acc += w * v;
+    }
+  mv = static_cast<uint16_t>(acc + 0.5f);
+  return true;
+}
 void workSetCell(uint8_t r, uint8_t c, uint16_t mv) { s_work.mv[r][c] = mv; }   // uint16 — запис атомарний
 bool workSave() { return saveWork(); }
 uint32_t workVersion() { return s_work_ver; }

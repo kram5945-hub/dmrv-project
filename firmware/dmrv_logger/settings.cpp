@@ -59,6 +59,7 @@ void begin() {
     n.lambda_on = p.getBool("lambda_on", false);
     n.g19_start_mv = p.getUShort("g19_start", G19_SAFE_MV);
     n.bypass_on = p.getBool("bypass_on", false);
+    n.g19_map_on = p.getBool("g19map", false);
     n.log_on = p.getBool("log_on", true);
     n.ap_on = p.getBool("ap_on", true);
     n.ecu_src = p.getUChar("ecu_src", 0);
@@ -110,6 +111,7 @@ void set(const Net& n) {
     p.putBool("lambda_on", n.lambda_on);
     p.putUShort("g19_start", n.g19_start_mv);
     p.putBool("bypass_on", n.bypass_on);
+    p.putBool("g19map", n.g19_map_on);
     p.putBool("log_on", n.log_on);
     p.putBool("ap_on", n.ap_on);
     p.putUChar("ecu_src", n.ecu_src);

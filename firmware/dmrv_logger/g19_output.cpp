@@ -169,7 +169,7 @@ bool eepromMatchesStart() {
 
 void requestEepromWrite() {
   if (!s_addr) return;
-  if (s_bypass_req || s_bypass_active) { s_ee_failed = true; return; }   // стоп циклу на 50 мс у байпасі — ні
+  if (s_bypass_req || s_bypass_active || mapRequested() || mapActive()) { s_ee_failed = true; return; }   // стоп циклу на 50 мс у байпасі чи режимі карти — ні
   s_ee_failed = false;
   s_ee_req = true;
 }
@@ -178,7 +178,7 @@ bool eepromBusy() { return s_ee_req; }
 bool eepromLastFailed() { return s_ee_failed; }
 
 bool setTestMillivolts(uint16_t mv) {
-  if (!DAC_TEST_ENABLED || !s_addr || s_bypass_req || s_bypass_active) return false;
+  if (!DAC_TEST_ENABLED || !s_addr || s_bypass_req || s_bypass_active || mapRequested() || mapActive()) return false;
   if (mv > MCP4725_VREF_MV) mv = MCP4725_VREF_MV;
   request(mv, true);
   return true;
@@ -196,7 +196,7 @@ uint32_t s_last_refresh_ms = 0;
 
 void service() {
   // Періодичне оновлення регістра ЦАП тим самим значенням (лише fast write, EEPROM не чіпаємо).
-  if (s_addr && !s_pending && !s_ee_req && !s_bypass_active) {
+  if (s_addr && !s_pending && !s_ee_req && !s_bypass_active && !mapActive()) {
     const uint32_t now = millis();
     if (now - s_last_refresh_ms >= G19_REFRESH_MS) {
       s_last_refresh_ms = now;
@@ -222,6 +222,7 @@ void service() {
     s_ee_req = false;
   }
   if (!s_pending || !s_addr) return;
+  if (mapActive()) { s_pending = false; return; }   // вихід веде карта; запити (dac off тощо) не застосовуються
   portENTER_CRITICAL(&s_mux);
   const uint16_t mv = s_req_mv;
   const bool test = s_req_test;
@@ -237,6 +238,18 @@ void service() {
 }
 
 bool lastWriteFailed() { return s_write_failed; }
+
+namespace {
+volatile bool s_map_req = false, s_map_active = false;
+volatile uint32_t s_map_n = 0, s_map_fb = 0;
+}
+void setMapMode(bool on) { s_map_req = on; }
+bool mapRequested() { return s_map_req; }
+bool mapActive() { return s_map_active; }
+void setMapActive(bool on) { s_map_active = on; if (on) s_active = false; }
+void countMap(bool from_map) { if (from_map) s_map_n = s_map_n + 1; else s_map_fb = s_map_fb + 1; }
+uint32_t mapCycles() { return s_map_n; }
+uint32_t mapFallbackCycles() { return s_map_fb; }
 
 void setBypass(bool on) { s_bypass_req = on; }
 bool bypassRequested() { return s_bypass_req; }
