@@ -366,6 +366,10 @@ void handleRoot() {
             "<form method=post action=/bypass style='display:block;margin:0'><input type=hidden name=on value=1>"
             "<input class='btn sec full' type=submit value='Увімкнути байпас'></form>"
             "<div class=muted style='margin-top:6px'>Увімкнений байпас: G19 повторює вхід ДМРВ (заводська схема).</div>");
+  // Крок 5, п. 5: поточний режим Wi-Fi (лише показ; перемикає кнопка BOOT).
+  out.printf("<div class=muted style='margin-top:10px'>Wi-Fi: %s · перемикає кнопка BOOT</div>",
+             apOn() ? (settings::get().ap_fallback ? "точка доступу (домашню мережу не знайдено)" : "точка доступу")
+                    : "домашня мережа");
   out.print(
       "<script>"
       "function u(){fetch('/live').then(r=>r.json()).then(d=>{"
@@ -671,6 +675,10 @@ void handleSettings() {
                    static_cast<unsigned long>(boot_info::prevUptimeS() / 60),
                    static_cast<unsigned long>(boot_info::bootCount()));
       out.print("</span></div>");
+      out.printf("<div class=row><span>Wi-Fi</span><span>%s</span></div>",   // крок 5, п. 5 (лише показ)
+                 apOn() ? (settings::get().ap_fallback ? "Точка доступу: домашню мережу не знайдено"
+                                                        : "Точка доступу")
+                         : "Домашня мережа");
       if (home_net::connected()) {
         const int rssi = WiFi.RSSI();
         out.printf("<div class=row><span>Сигнал Wi-Fi</span><span%s>%d dBm · %s</span></div>",
@@ -1704,7 +1712,9 @@ void registerRoutes() {
 
 // Крок 5: радіо працює АБО точкою доступу, АБО клієнтом домашньої мережі (ніколи AP_STA).
 void startAp() {
+  // Крок 5, п. 3: спершу повністю зупинити поточний режим (WIFI_OFF), потім запустити інший.
   WiFi.disconnect(false, true);
+  WiFi.mode(WIFI_OFF);
   WiFi.mode(WIFI_AP);
   WiFi.softAP(AP_SSID, AP_PASSWORD);
   registerRoutes();
@@ -1714,6 +1724,7 @@ void startAp() {
 
 void startSta() {
   WiFi.softAPdisconnect(true);
+  WiFi.mode(WIFI_OFF);
   WiFi.mode(WIFI_STA);
   home_net::radioOn();
   registerRoutes();
@@ -1721,11 +1732,13 @@ void startSta() {
   g_sta_lost_since = millis();   // відлік до переходу на точку доступу — від початку пошуку
 }
 
-// Запам'ятати режим (рідкісна дія — запис у NVS лише при зміні).
-void saveMode() {
+// Запам'ятати режим (рідкісна дія — запис у NVS лише при зміні). fallback — точку доступу ввімкнено, бо
+// домашню мережу не знайдено (п. 5: підпис у «Стані»); будь-яке натискання BOOT цю ознаку скидає.
+void saveMode(bool fallback = false) {
   settings::Net n = settings::get();
-  if (n.ap_on != g_ap_on) {
+  if (n.ap_on != g_ap_on || n.ap_fallback != fallback) {
     n.ap_on = g_ap_on;
+    n.ap_fallback = fallback;
     settings::set(n);
   }
 }
@@ -1847,7 +1860,7 @@ void loop() {
   if (!g_sta_lost_since) g_sta_lost_since = now;
   if (!settings::staConfigured() || now - g_sta_lost_since >= STA_FALLBACK_MS) {
     startAp();
-    saveMode();
+    saveMode(true);
     Serial.printf("# home network not found for %lu min - access point %s on (BOOT - back to home network)\n",
                   static_cast<unsigned long>(STA_FALLBACK_MS / 60000UL), AP_SSID);
   }

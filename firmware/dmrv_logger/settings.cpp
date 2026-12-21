@@ -61,6 +61,7 @@ void begin() {
     n.bypass_on = p.getBool("bypass_on", false);
     n.log_on = p.getBool("log_on", true);
     n.ap_on = p.getBool("ap_on", true);
+    n.ap_fallback = p.getBool("ap_fb", false);
     n.ecu_src = p.getUChar("ecu_src", 0);
     if (n.ecu_src != 1 && n.ecu_src != 3) n.ecu_src = 0;
     n.ol_on = p.getBool("ol_on", false);
@@ -112,6 +113,7 @@ void set(const Net& n) {
     p.putBool("bypass_on", n.bypass_on);
     p.putBool("log_on", n.log_on);
     p.putBool("ap_on", n.ap_on);
+    p.putBool("ap_fb", n.ap_fallback);
     p.putUChar("ecu_src", n.ecu_src);
     p.putBool("ol_on", n.ol_on);
     p.putUChar("ol_save", n.ol_save_min);
