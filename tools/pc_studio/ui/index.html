@@ -1,0 +1,1671 @@
+<!doctype html>
+<html lang="uk"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; object-src 'none'; base-uri 'none'">
+<title>Digifant MAP Studio</title>
+<style>
+:root{--bg:#111214;--panel:#1a1b1f;--panel2:#222328;--line:#303238;--line2:#27282d;--ink:#ededee;--muted:#9c9ea6;--dim:#676973;
+--aqua:#ff8a3d;--blue:#45c4e6;--amber:#f2b54b;--purple:#b4dc5a;--pink:#ffd24a;--rose:#f0607a;--red:#ff7676;--green:#7ee08a;--head:58px;
+--mono:ui-monospace,"SF Mono",Menlo,Consolas,monospace}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.42 -apple-system,"SF Pro Text","Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums;user-select:none;display:flex;flex-direction:column;min-height:100vh}
+button,select,input{font:inherit;color:inherit}
+button,select{height:32px;border-radius:7px;border:1px solid var(--line);background:var(--panel2);padding:0 12px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;gap:7px}
+button:hover:not(:disabled){border-color:#45474f;background:#2a2b31}
+button:disabled,select:disabled,input:disabled{opacity:.42;cursor:default}
+button.primary{background:var(--aqua);border-color:var(--aqua);color:#2a1200;font-weight:600}
+button.primary:hover:not(:disabled){background:#ffa063}
+button.danger{border-color:#5a2c33;color:#ffb3b3}
+button.sel,.seg button.sel{background:#3a2618;border-color:#8a4a1f;color:var(--aqua)}
+button.info{width:22px;height:22px;padding:0;justify-content:center;border-radius:50%;font:600 12px var(--mono);color:var(--muted)}
+input[type=text],input[type=number],input[type=password]{height:32px;border-radius:7px;border:1px solid var(--line);background:#16171a;padding:0 10px;width:100%}
+input:focus,select:focus,button:focus-visible{outline:2px solid #8a4a1f;outline-offset:1px}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.seg button{border:0;border-radius:0;height:30px;background:transparent}
+.seg button+button{border-left:1px solid var(--line)}
+header{height:var(--head);display:flex;align-items:center;gap:26px;padding:0 22px;background:#16171a;border-bottom:1px solid var(--line);flex-shrink:0}
+.brand{display:flex;align-items:center;gap:9px;font-size:19px;letter-spacing:-.5px;white-space:nowrap}
+.brand svg{width:30px;color:var(--aqua)}
+.brand b{font:600 11px var(--mono);background:#3a2618;color:var(--aqua);border-radius:5px;padding:2px 6px;letter-spacing:0}
+nav{display:flex;gap:18px;align-self:stretch;margin-right:auto}
+nav button{border:0;border-bottom:2px solid transparent;border-radius:0;background:none;height:auto;padding:3px 2px 0;color:var(--muted)}
+nav button.on,nav button:hover:not(:disabled){background:none;color:var(--aqua);border-color:var(--aqua)}
+#recDot{width:8px;height:8px;border-radius:50%;background:var(--red);display:inline-block}
+.portbar{display:flex;align-items:center;gap:8px}
+#target{width:190px}
+#port,#host{flex:1;min-width:0;width:auto;overflow:hidden;text-overflow:ellipsis}
+header{min-width:0}.portbar{min-width:0;flex-shrink:1}
+.msgs{display:flex;flex-direction:column;gap:4px;font:12px/1.45 var(--mono);max-height:170px;overflow:auto;user-select:text}
+.msgs div{display:grid;grid-template-columns:auto 1fr;gap:8px}.msgs span{color:var(--dim)}
+.msgs .err b{color:#ffb3b3;font-weight:500}.msgs .warn b{color:#ffe2a8;font-weight:500}.msgs .info b{color:var(--ink);font-weight:400}.msgs .board b{color:var(--muted);font-weight:400}
+#msgBadge{background:#5a2c33;color:#ffd0d0;border-radius:9px;padding:0 7px;font:600 11px var(--mono)}
+#mode{display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:13px;min-width:92px}
+#mode::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--dim)}
+#mode.online{color:var(--aqua)}#mode.online::before{background:var(--aqua)}
+#mode.demo{color:var(--amber)}#mode.demo::before{background:var(--amber)}
+#mode.busy::before{background:var(--blue)}
+.toggle{display:inline-flex;align-items:center;gap:8px}
+.toggle i{width:34px;height:18px;border-radius:9px;background:#34363c;position:relative;display:inline-block}
+.toggle i::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#9c9ea6;transition:.15s}
+.toggle[aria-checked=true]{border-color:#6a5a2c;color:var(--amber)}
+.toggle[aria-checked=true] i{background:#5b4a22}.toggle[aria-checked=true] i::after{left:18px;background:var(--amber)}
+main{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:18px;padding:18px 22px;align-items:start}
+.content{display:flex;flex-direction:column;gap:14px;min-width:0}
+.heading{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.heading h1{margin:0;font-size:24px;font-weight:650;letter-spacing:-.5px;margin-right:auto}
+.heading h1 em{color:var(--dim);font-style:normal;margin:0 4px}
+.heading h1 small{font:500 12px var(--mono);color:var(--muted);margin-left:10px;letter-spacing:0}
+article,aside .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+h2{font-size:15px;margin:0;font-weight:620;display:flex;align-items:center;gap:9px}
+h2 small{font:500 12px var(--mono);color:var(--muted)}
+.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.row.between{justify-content:space-between}
+.subtle{color:var(--muted);font-size:13px}
+#notice{background:#2c1c20;border:1px solid #5a2c33;color:#ffc4c4;border-radius:10px;padding:9px 14px;font-size:13px}
+#notice.warn{background:#2b2617;border-color:#5b4a22;color:#ffe2a8}
+.meters{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px}
+.metric{padding:12px 14px}
+.metric label{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:13px}
+.metric label i{width:8px;height:8px;border-radius:2px;background:var(--color)}
+.metric strong{display:block;font-size:30px;font-weight:600;letter-spacing:-1px;margin:4px 0 0;white-space:nowrap}
+.metric strong small{font-size:13px;color:var(--muted);font-weight:500;margin-left:5px;letter-spacing:0}
+.metric .sub{color:var(--muted);font-size:12px;min-height:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.meter{height:5px;background:#34363c;border-radius:3px;overflow:hidden;margin-top:8px}
+.meter div{height:100%;width:0;background:var(--color);transition:width .12s}
+.metric.off strong{color:var(--dim)}
+.scope{display:flex;flex-direction:column;gap:10px}
+.legend{display:flex;gap:6px;flex-wrap:wrap}
+.legend button{height:26px;font-size:12px;padding:0 10px}
+.legend button::before{content:"";width:14px;height:3px;border-radius:2px;background:var(--lineColor)}
+.legend button.off{opacity:.45}
+.plot{position:relative;height:300px}
+.plot.small{height:86px}
+canvas{width:100%;height:100%;display:block}
+.waiting{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--muted);pointer-events:none}
+.waiting strong{color:var(--ink);font-size:16px}
+.tip{position:absolute;top:8px;background:#16171aee;border:1px solid var(--line);border-radius:8px;padding:7px 10px;font:12px/1.5 var(--mono);white-space:pre;pointer-events:none;z-index:2}
+.diag{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px;border-top:1px solid var(--line2);padding-top:10px}
+.diag div{display:flex;flex-direction:column;gap:2px;min-width:0}
+.diag span{color:var(--muted);font-size:12px}
+.diag strong{font:600 13px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.grid{overflow:auto;border:1px solid var(--line2);border-radius:9px}
+table.map{border-collapse:separate;border-spacing:2px;font:12px var(--mono);width:100%;min-width:900px}
+table.map th{color:var(--muted);font-weight:500;padding:4px 3px;position:sticky;top:0;background:var(--panel);z-index:1}
+table.map tbody th{position:sticky;left:0;text-align:right;padding-right:8px;white-space:nowrap}
+table.map td{background:var(--heat,#202126);text-align:center;padding:6px 2px;border-radius:4px;cursor:pointer;outline:1px solid transparent;min-width:44px;color:#f2f2f3}
+table.map td.none{color:#4a4c53;background:#18191c}
+table.map td.changed{box-shadow:inset 0 0 0 1px #c7a65d}
+table.map td.hot{outline:2px solid var(--blue);outline-offset:-1px}
+table.map td.sel{outline:2px solid #fff;outline-offset:-1px}
+.editLine{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.editLine input{width:110px}
+.cellInfo{font:13px var(--mono);color:var(--ink);min-height:20px}
+.legendNote{color:var(--muted);font-size:12px}
+.empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;color:var(--muted);padding:50px 10px;text-align:center}
+.empty h3{color:var(--ink);margin:0;font-size:17px}
+table.frames{border-collapse:collapse;width:100%;font:12px var(--mono)}
+table.frames th{color:var(--muted);text-align:right;font-weight:500;padding:5px 8px;border-bottom:1px solid var(--line);position:sticky;top:0;background:var(--panel)}
+table.frames td{text-align:right;padding:4px 8px;border-bottom:1px solid var(--line2)}
+table.frames tr:hover td{background:#25262b;cursor:pointer}
+.scroll{overflow:auto;max-height:460px}
+.scrub{display:flex;align-items:center;gap:8px}
+.scrub input[type=range]{flex:1;accent-color:var(--aqua)}
+.scrub output{font:12px var(--mono);min-width:84px;text-align:right}
+#frameValues{font:12px var(--mono);color:var(--muted);min-height:18px}
+aside{display:flex;flex-direction:column;gap:14px;min-width:0}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;font-size:13px}
+.kv span{color:var(--muted)}
+.kv b{font:600 12.5px var(--mono);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}
+.flags{display:flex;flex-direction:column;gap:6px;font-size:13px}
+.flag{display:flex;gap:8px;align-items:flex-start}
+.flag i{width:8px;height:8px;border-radius:50%;margin-top:6px;flex-shrink:0;background:var(--green)}
+.flag.warn i{background:var(--amber)}.flag.err i{background:var(--red)}.flag.off i{background:var(--dim)}
+.readonly{border:1px dashed #45474f;border-radius:9px;padding:9px 11px;color:var(--muted);font-size:12.5px}
+footer{height:44px;display:flex;align-items:center;gap:12px;padding:0 22px;border-top:1px solid var(--line);background:#16171a;color:var(--muted);font-size:13px;flex-shrink:0}
+footer #liveLine{margin-right:auto}
+footer #liveLine.on{color:var(--aqua)}
+#toast{position:fixed;left:50%;bottom:60px;transform:translateX(-50%);background:#26272c;border:1px solid var(--line);border-radius:9px;padding:10px 16px;z-index:20;max-width:80vw}
+#toast.error{background:#3a1d22;border-color:#6a2c35;color:#ffd0d0}
+dialog{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:0;width:min(560px,92vw)}
+dialog::backdrop{background:#000a}
+dialog .dhead{display:flex;align-items:center;justify-content:space-between;padding:14px 18px;border-bottom:1px solid var(--line)}
+dialog .dbody{padding:16px 18px;white-space:pre-wrap;max-height:60vh;overflow:auto;user-select:text}
+dialog .dfoot{display:flex;justify-content:flex-end;gap:8px;padding:12px 18px;border-top:1px solid var(--line)}
+.page[hidden]{display:none!important}
+.syncbox{border:1px solid var(--line);border-radius:10px;padding:10px 14px;display:flex;flex-direction:column;gap:8px}
+.olbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid var(--line2);border-radius:10px;padding:8px 12px}
+.legendrow{gap:12px;font-size:12px;color:var(--muted)}.legendrow span{display:inline-flex;align-items:center;gap:5px}
+i.st{width:12px;height:12px;border-radius:3px;display:inline-block;background:#26272c;box-shadow:inset 0 0 0 2px var(--c)}
+i.st.learned,td.s-learned{--c:#7ee08a}i.st.computed,td.s-computed{--c:#b48cff}i.st.vanko,td.s-vanko{--c:#55575f}i.st.manual,td.s-manual{--c:#c7a65d}i.st.mask{--c:#ff7676}
+table.map td.s-learned,table.map td.s-computed,table.map td.s-manual{box-shadow:inset 0 0 0 1px var(--c)}
+table.map td.masked{background-image:repeating-linear-gradient(135deg,transparent 0 5px,#ff767633 5px 7px)}
+table.map td.flagd{outline:2px solid var(--red);outline-offset:-2px}
+label.chk{display:inline-flex;align-items:center;gap:7px;font-size:13px}
+.vlist td,.vlist th{text-align:left!important}
+.setgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 14px;border-top:1px solid var(--line2);padding-top:12px;align-items:end}
+.setgrid h3{grid-column:1/-1;margin:0;font-size:14px;font-weight:620}
+.setgrid label{display:flex;flex-direction:column;gap:4px;color:var(--muted);font-size:12.5px}
+.setgrid label.chk{flex-direction:row;align-items:center;gap:8px;color:var(--ink);font-size:13px}
+.setgrid .wide{grid-column:1/-1}
+@media (max-width:1250px){.meters{grid-template-columns:repeat(3,minmax(0,1fr))}.diag{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media (max-width:1050px){main{grid-template-columns:1fr}}
+</style></head>
+<body>
+<header>
+ <div class="brand"><svg viewBox="0 0 42 37" fill="none"><path fill="currentColor" d="M2 30 14 6l7 14 5-9 14 19h-8l-6-8-5 9-7-14-5 13z"/></svg><strong>Digifant MAP</strong><b id="appVer">Studio</b></div>
+ <nav>
+  <button data-tab="monitor" class="on">Монітор</button>
+  <button data-tab="map">Карта</button>
+  <button data-tab="ve" title="Наповнення циліндрів">VE</button>
+  <button data-tab="analysis">Аналіз</button>
+  <button data-tab="log">Журнал <span id="recDot" hidden></span></button>
+  <button data-tab="settings">Налаштування</button>
+ </nav>
+ <button id="demoToggle" class="toggle" role="switch" aria-checked="false" title="Деморежим: змодельовані сигнали без плати">Демо <i></i></button>
+ <span id="mode">Офлайн</span>
+ <button id="help" class="info" title="Довідка">?</button>
+</header>
+<main>
+ <div class="content">
+  <div class="heading">
+   <h1>Audi 80 <em>/</em> ABK · Digifant <small id="fwLine">прошивка —</small></h1>
+   <button id="pause" title="Заморозити графік; дані надходять далі">❚❚ Пауза</button>
+   <button id="record" title="Записувати кадри в журнал програми">● Запис</button>
+  </div>
+  <div id="notice" hidden></div>
+
+  <!-- ===================== МОНІТОР ===================== -->
+  <section class="page" id="monitor">
+   <div class="content">
+    <div class="meters">
+     <article class="metric" style="--color:var(--aqua)"><label><i></i>Оберти</label><strong><span id="vRpm">—</span><small>об/хв</small></strong><div class="sub" id="sRpm">&nbsp;</div><div class="meter"><div id="bRpm"></div></div></article>
+     <article class="metric" style="--color:var(--blue)"><label><i></i>ДАД <button class="info" id="mapInfo">i</button></label><strong><span id="vKpa">—</span><small>кПа ≈</small></strong><div class="sub" id="sMap">&nbsp;</div><div class="meter"><div id="bMap"></div></div></article>
+     <article class="metric" style="--color:var(--purple)"><label><i></i>Рідний ДМРВ</label><strong><span id="vMaf">—</span><small>В</small></strong><div class="sub" id="sMaf">&nbsp;</div><div class="meter"><div id="bMaf"></div></div></article>
+     <article class="metric" style="--color:var(--rose)"><label><i></i>Вихід G19</label><strong><span id="vG19">—</span><small>В</small></strong><div class="sub" id="sG19">&nbsp;</div><div class="meter"><div id="bG19"></div></div></article>
+     <article class="metric" id="lamCard" style="--color:var(--pink)"><label><i></i>Лямбда</label><strong><span id="vLam">—</span><small>В</small></strong><div class="sub" id="sLam">&nbsp;</div><div class="meter"><div id="bLam"></div></div></article>
+    </div>
+    <article class="scope">
+     <div class="row between">
+      <h2>Сигнали <small id="engLine">—</small></h2>
+      <div class="row"><div class="legend" id="legend"></div><div class="seg" id="spans"><button data-sec="10">10 с</button><button data-sec="30" class="sel">30 с</button><button data-sec="60">60 с</button><button data-sec="120">2 хв</button></div></div>
+     </div>
+     <div class="plot" id="plotBox"><canvas id="chart"></canvas><div class="waiting" id="waiting"><strong>Очікування даних</strong><span id="waitText">Під’єднайте плату або ввімкніть деморежим.</span></div><div class="tip" id="tip" hidden></div></div>
+     <div class="plot small" id="lamBox"><canvas id="lamChart"></canvas></div>
+     <div class="diag">
+      <div><span>ДАД, В</span><strong id="dMap">—</strong></div>
+      <div><span>Імпульси RPM</span><strong id="dHz">—</strong></div>
+      <div><span>Δ ДМРВ − G19</span><strong id="dDelta">—</strong></div>
+      <div><span>Δ ДМРВ − VanKo</span><strong id="dVanko">—</strong></div>
+      <div><span>Комірка карти</span><strong id="dCell">—</strong></div>
+      <div><span>Кадрів за с</span><strong id="dFps">—</strong></div>
+      <div><span>Режим плати</span><strong id="dMode">—</strong></div>
+     </div>
+    </article>
+   </div>
+  </section>
+
+  <!-- ===================== КАРТА ===================== -->
+  <section class="page" id="map" hidden>
+   <article class="content">
+    <div class="row between">
+     <h2>Карта <small>16 × 16 · сітка VanKo</small> <button class="info" id="mapHelp">i</button></h2>
+     <div class="row">
+      <input id="profFile" type="file" accept=".json" hidden>
+      <button id="mapOpen" title="Профіль VanKo Flow (.json) або версія карти програми">Відкрити карту</button>
+      <button id="mapSave" title="Профіль VanKo Flow (.json): той самий файл відкривають VanKo Flow, плата і ця програма">Зберегти карту</button>
+      <button id="mapVersions">Версії</button>
+      <button id="syncBtn" class="primary" title="Узяти з NAS нові логи, позначки чату перевірки й ідеальну карту, розібрати й навчити карту">Отримати логи з FTP</button>
+     </div>
+    </div>
+    <div id="syncBox" class="syncbox" hidden>
+     <div class="row between"><b id="syncStage">—</b><div class="row"><button id="syncStop" class="danger">Зупинити</button><button id="syncClose" class="info" title="Сховати">×</button></div></div>
+     <div class="meter" style="--color:var(--aqua)"><div id="syncBar"></div></div>
+     <div class="subtle" id="syncText"></div>
+    </div>
+    <div class="row between">
+     <div class="seg" id="mapPick"><button data-m="d" class="sel" title="Карта на ПК: сюди застосовується навчене, її можна редагувати">Чернетка ПК</button><button data-m="l" title="Навчена з логів (ще не застосована)">Навчена</button><button data-m="0" title="Зібрана платою: напруга рідного ДМРВ у сталих режимах">Зібрана</button><button data-m="2" title="Робоча карта в пам’яті плати">Робоча</button><button data-m="i" title="Ідеальна карта чату перевірки з NAS (з усіх поїздок)">Ідеальна</button></div>
+     <div class="row"><span class="subtle">Рядки</span><div class="seg" id="rowAxis"><button data-a="kpa" class="sel">кПа</button><button data-a="v">ДАД, В</button></div></div>
+    </div>
+    <div class="row between">
+     <div class="seg" id="mapView"><button data-v="val" class="sel">Дані</button><button data-v="conf" title="Впевненість навченого з логів">Впевненість</button><button data-v="chg" title="Було → стане, якщо застосувати навчене">Зміна</button><button data-v="vk" title="Значення мінус VanKo">− VanKo</button><button data-v="ideal" title="Значення мінус ідеальна карта">− Ідеальна</button><button data-v="online" title="Що плата вивчила онлайн (лічильники з плати)">Онлайн</button></div>
+     <div class="row legendrow" id="stateLegend"><span><i class="st learned"></i>навчена</span><span><i class="st computed"></i>розрахована</span><span><i class="st vanko"></i>VanKo</span><span><i class="st manual"></i>вручну</span><span><i class="st mask"></i>не змінювати</span></div>
+    </div>
+    <div class="grid"><table class="map" id="grid"></table></div>
+    <div class="row between"><span class="cellInfo" id="cellInfo">Виберіть комірку.</span><span class="legendNote" id="mapNote"></span></div>
+    <div class="row between" id="cellActs">
+     <label class="chk"><input type="checkbox" id="cellMask"> не змінювати цю комірку <span class="subtle">(ні навчання з логів, ні онлайн на платі)</span></label>
+     <div class="row"><button id="applyCell" disabled>Застосувати цю</button><button id="applyAll" disabled>Застосувати навчене</button><label class="chk subtle" title="Дозволити зміни понад межу за одне застосування"><input type="checkbox" id="applyBig"> понад ±<span id="capMv">150</span> мВ</label></div>
+    </div>
+    <div class="olbar" id="olBar">
+     <div class="row">
+      <b>Онлайн-навчання на платі</b>
+      <button id="olToggle" class="toggle" role="switch" aria-checked="false" disabled>вимкнено <i></i></button>
+      <span class="subtle" id="olState">стан невідомий — плата не під’єднана</span>
+     </div>
+     <div class="row"><button id="olMask" disabled title="Передати на плату галочки «не змінювати»">Маску на плату</button><button id="olRestore" disabled title="Плата повертає попередню версію робочої карти">Повернути попередню на платі</button><button id="olReset" disabled title="Скинути лічильники «від скидання»">Скинути лічильники</button></div>
+    </div>
+    <div id="draftTools" class="content">
+     <div class="editLine">
+      <b id="selCell">Комірка</b>
+      <button id="minus" title="−10 мВ">−</button><input id="cellInput" type="number" step="0.01" min="0" max="5"><button id="plus" title="+10 мВ">+</button><span class="subtle">В</span>
+      <button id="clearCell" title="Прибрати значення з комірки">Порожня</button>
+      <span style="flex:1"></span>
+      <button id="undo" title="Скасувати останню зміну">↶ Скасувати</button>
+      <label class="subtle">Зсув усієї карти, мВ <input id="shift" type="number" step="10" value="0" style="width:90px"></label><button id="applyShift">Застосувати зсув</button>
+     </div>
+     <div class="editLine">
+      <span class="subtle">Заповнити:</span>
+      <button id="fillVanko">VanKo</button><button id="fillColl" title="Комірки зібраної карти від 5 кадрів, решта — VanKo">Зібрана + VanKo</button><button id="fillWork">Робоча з плати</button><button id="fillIdeal" title="Ідеальна карта чату перевірки з NAS">Ідеальна з NAS</button><button id="fillClear" class="danger">Очистити</button>
+      <span style="flex:1"></span>
+      <button id="calcCells" title="Порожні й недосяжні комірки — з кривої «кПа × об/хв → мВ» і сусідніх навчених">Перерахувати розраховані</button><button id="saveVer" title="Зберегти чернетку новою версією в maps/">Зберегти версію</button><button id="boardWrite" title="Записати чернетку робочою картою на плату (лише Wi-Fi)">Записати на плату</button>
+     </div>
+    </div>
+   </article>
+  </section>
+
+  <!-- ===================== VE ===================== -->
+  <section class="page" id="ve" hidden>
+   <article class="content">
+    <div class="row between">
+     <h2>VE, % <small>наповнення циліндрів</small> <button class="info" id="veHelp">i</button></h2>
+     <div class="row">
+      <label class="subtle">Повітря, °C <input id="veT" type="number" min="-40" max="110" step="1" style="width:74px"></label>
+      <label class="subtle">Об’єм, л <input id="veDisp" type="number" min="0.5" max="5" step="0.001" style="width:84px"></label>
+     </div>
+    </div>
+    <div class="row between">
+     <div class="seg" id="veSrc"><button data-s="0" title="Зібрана платою карта">Зібрана</button><button data-s="2" title="Робоча карта з плати">Робоча</button><button data-s="d" class="sel" title="Чернетка на ПК — тут VE можна редагувати">Чернетка ПК</button><button data-s="a" title="Сеанс журналу з вкладки «Аналіз»">Аналіз</button></div>
+     <div class="row"><span class="subtle">Рядки</span><div class="seg" id="veAxis"><button data-a="kpa" class="sel">кПа ≈</button><button data-a="v">ДАД, В</button></div></div>
+    </div>
+    <div class="grid"><table class="map" id="veGrid"></table></div>
+    <div class="row between"><span class="cellInfo" id="veInfo"></span><span class="legendNote" id="veNote"></span></div>
+    <div id="veTools" class="content">
+     <div class="editLine">
+      <b id="veSelCell">Комірка</b>
+      <button id="veMinus" title="−1 відсотковий пункт">−</button><input id="veInput" type="number" step="1" min="1" max="200"><button id="vePlus" title="+1 відсотковий пункт">+</button><span class="subtle">%</span>
+      <span style="flex:1"></span>
+      <button id="veUndo" title="Скасувати останню зміну чернетки">↶ Скасувати</button>
+      <button id="veFill" title="Порожні комірки чернетки — за VE сусідніх комірок рядка (або стовпця)">Заповнити порожні через VE</button>
+     </div>
+     <div class="readonly">Редагуються відсотки VE, а в чернетку записується напруга G19, яка їм відповідає при заданій температурі. Чернетка та сама, що на вкладці «Карта»; на плату програма нічого не пише.</div>
+    </div>
+   </article>
+  </section>
+
+  <!-- ===================== АНАЛІЗ ===================== -->
+  <section class="page" id="analysis" hidden>
+   <article class="content">
+    <div class="row between">
+     <h2>Аналіз по комірках <small>ДАД × оберти → рідний ДМРВ</small> <button class="info" id="anHelp">i</button></h2>
+     <div class="row"><select id="anSession" title="Сеанс журналу"></select><button id="anCsv">CSV зведення</button></div>
+    </div>
+    <div id="anEmpty" class="empty"><h3>Немає даних для аналізу</h3><span>Натисніть «Запис» на моніторі або відкрийте лог плати на вкладці «Журнал».</span><div class="row"><button id="anToMon">До монітора</button><button id="anImport">Відкрити лог</button></div></div>
+    <div id="anArea" class="content" hidden>
+     <div class="row between">
+      <div class="seg" id="anMetric"><button data-x="mean" class="sel">ДМРВ, В</button><button data-x="dv" title="ДМРВ мінус базова карта VanKo">− VanKo</button><button data-x="dd" title="ДМРВ мінус чернетка ПК">− Чернетка</button><button data-x="n">Кадри</button><button data-x="rich" title="Частка кадрів «багата» за лямбдою">Лямбда %</button><button data-x="ve" title="Середнє VE за кадрами (температура — з вкладки VE)">VE %</button></div>
+      <div class="row">
+       <button id="anStable" class="sel" title="Брати лише сталі режими: ДАД за ±0,5 с змінився менше ніж на 0,15 В">Лише сталі</button>
+       <button id="anLamOk" title="Відкидати кадри з лямбдою поза 0,1–0,9 В">Лямбда 0,1–0,9 В</button>
+      </div>
+     </div>
+     <div class="grid"><table class="map" id="anGrid"></table></div>
+     <div class="row between"><span class="cellInfo" id="anInfo"></span><span class="legendNote" id="anTotal"></span></div>
+     <div class="row"><button id="anToDraft" disabled>У чернетку: ця комірка</button><button id="anAllDraft" title="Усі комірки, де кадрів не менше порогу">У чернетку: усі від <input id="anMinN" type="number" value="10" min="1" style="width:64px;height:24px"> кадрів</button></div>
+    </div>
+   </article>
+  </section>
+
+  <!-- ===================== ЖУРНАЛ ===================== -->
+  <section class="page" id="log" hidden>
+   <article class="content">
+    <div class="row between">
+     <h2>Журнал <small id="logCount"></small></h2>
+     <div class="row"><input id="csvFile" type="file" accept=".csv,.txt" multiple hidden><button id="logNas">Архів логів</button><button id="logImport">Відкрити лог / CSV</button><button id="logExport">Експорт CSV</button><button id="logClear" class="danger">Очистити</button></div>
+    </div>
+    <div id="nasBox" class="content" hidden style="border:1px solid var(--line);border-radius:10px;padding:12px 14px">
+     <div class="row between"><h2>Архів логів <small id="arcFolder"></small></h2><div class="row"><button id="arcSync" class="primary" title="Нові логи, позначки й ідеальна карта з NAS">Отримати логи з FTP</button><button id="nasClose" class="info" title="Закрити">×</button></div></div>
+     <div class="row between"><span class="subtle" id="arcSum"></span><div class="row"><span class="subtle" id="nasSel"></span><button id="nasAll">Вибрати всі</button><button id="nasGet" disabled>Відкрити вибрані</button><button id="vkSave" disabled title="Журнал і / або профіль карти для VanKo Flow (налаштування → «Зберегти для VanKo»)">Зберегти для VanKo</button></div></div>
+     <div class="scroll" style="max-height:300px"><table class="frames" id="nasTable"><thead><tr><th style="width:28px"></th><th style="text-align:left">Лог</th><th>Розмір</th><th>Стан</th><th>Перевірка</th><th>У карті</th><th>Прийнято</th><th>Лямбда</th><th title="Не брати в навчання">Не брати</th></tr></thead><tbody></tbody></table></div>
+     <div class="subtle" id="nasHint">Архів — «Документи / Digifant MAP / logs / РРРР-ММ». Сюди ж можна скопіювати логи вручну. На NAS програма нічого не змінює.</div>
+    </div>
+    <div id="logEmpty" class="empty"><h3>Журнал порожній</h3><span>Відкрийте лог плати з NAS («З NAS») або з картки, запис цієї програми, або почніть «Запис».</span><button id="logImport2">Вибрати файли</button></div>
+    <div id="logArea" class="content" hidden>
+     <div class="row between"><select id="logSession" style="max-width:520px"></select>
+      <div class="row"><div class="seg" id="logView"><button data-view="graph" class="sel">Графіки</button><button data-view="table">Кадри</button></div><button id="logToAn">Аналіз</button></div></div>
+     <div class="subtle" id="logHint"></div>
+     <div id="logGraph" class="content">
+      <div class="row between"><div class="legend" id="logLegend"></div><div class="seg" id="logSpans"><button data-span="10">10 с</button><button data-span="30">30 с</button><button data-span="60">60 с</button><button data-span="0" class="sel">Увесь</button></div></div>
+      <div class="plot" id="logBox"><canvas id="logChart"></canvas><div class="tip" id="logTip" hidden></div></div>
+      <div class="plot small" id="logLamBox"><canvas id="logLam"></canvas></div>
+      <div class="scrub"><button id="earlier">‹</button><input id="timeRange" type="range" min="0" max="0" value="0"><button id="later">›</button><output id="stamp">00:00,000</output></div>
+      <div id="frameValues"></div>
+     </div>
+     <div id="logTable" hidden class="content">
+      <div class="row between"><span class="subtle" id="pageStatus"></span><div class="row"><button id="prevPage">‹ Назад</button><button id="nextPage">Далі ›</button></div></div>
+      <div class="scroll"><table class="frames" id="frames"><thead></thead><tbody></tbody></table></div>
+     </div>
+    </div>
+   </article>
+  </section>
+
+  <!-- ===================== НАЛАШТУВАННЯ ===================== -->
+  <section class="page" id="settings" hidden>
+   <article class="content">
+    <h2>Налаштування <small>зберігаються самі після кожної зміни</small></h2>
+    <div class="setgrid" id="setScale">
+     <h3>Шкала ДАД</h3>
+     <label>кПа при 0 В<input id="sKpaOff" type="number" step="0.01" data-k="kpa_off"></label>
+     <label>кПа на 1 В<input id="sKpaSlope" type="number" step="0.01" data-k="kpa_slope"></label>
+     <span class="subtle wide">кПа = зсув + нахил × U. Типово 10,67 + 18,28 × U — калібрування прошивки з 17.12.2026 (те саме, що у VanKo). Лог із рядком «# map_kpa_est=…» рахується за власною шкалою; ця — для старих логів, записів без плати й демо. Рядок карти береться за кПа, тож зміна калібрування — лише перерахунок.</span>
+    </div>
+    <div class="setgrid">
+     <h3>NAS (FTP)</h3>
+     <label>Адреса<input type="text" data-k="nas.host" placeholder="IP або ім’я"></label>
+     <label>Порт<input type="number" data-k="nas.port" min="1" max="65535"></label>
+     <label>Користувач<input type="text" data-k="nas.user"></label>
+     <label>Пароль<input type="password" id="sNasPass" placeholder="збережеться після вдалого підключення" autocomplete="off"></label>
+     <label>Папка логів<input type="text" data-k="nas.dir" placeholder="напр. dmrv"></label>
+     <label>Папка перевірки<input type="text" data-k="nas.review_dir" placeholder="review"></label>
+     <div class="row" style="align-self:end"><button id="nasFromBoard2" title="Адреса, користувач і папка з налаштувань плати (Wi-Fi). Пароль плата не віддає.">Взяти з плати</button><button id="nasForget">Забути пароль</button></div>
+     <span class="subtle" id="nasPwState"></span>
+     <span class="subtle wide">Пароль зберігається в сховищі паролів системи (Keychain на Mac), щойно з ним вдало підключились; якщо сховище недоступне — в окремому файлі з доступом лише для вас. У логи, повідомлення й експорт він не потрапляє. Папка перевірки — де чат перевірки кладе marks/ і maps/: з «/» — від кореня FTP, інакше програма шукає її як є, поруч із папкою логів і всередині неї.</span>
+    </div>
+    <div class="setgrid">
+     <h3>Навчання з логів</h3>
+     <label class="chk"><input type="checkbox" data-k="learn.only_checked"> Брати лише перевірені логи</label>
+     <label class="chk"><input type="checkbox" data-k="learn.auto_apply"> Самонавчання після кожної синхронізації</label>
+     <label>Не брати логи, старші за<input type="text" data-k="learn.cutoff" placeholder="РРРР-ММ-ДД"></label>
+     <label>Значення вузла<select data-k="learn.method"><option value="fit">підбір вузлів (найменші квадрати)</option><option value="mean">середнє з білінійними вагами</option></select></label>
+     <label>Згладжування підбору<input type="number" step="0.01" min="0" max="10" data-k="learn.smooth"></label>
+     <label>Не більше за раз, мВ<input type="number" min="10" max="2000" data-k="learn.step_cap"></label>
+     <label>Порядок за тиском, допуск мВ<input type="number" min="0" max="500" data-k="learn.order_tol"></label>
+     <label class="chk"><input type="checkbox" data-k="learn.vanko_limit_on"> Межа відхилення від VanKo</label>
+     <label>Межа від VanKo, мВ<input type="number" min="50" max="3000" data-k="learn.vanko_limit_mv"></label>
+     <label>Висока: с / заходів / поїздок<input type="text" data-k="learn.highTriple" data-tri="high_s,high_visits,high_trips" placeholder="10 / 3 / 2"></label>
+     <label>Висока: σ не більше, мВ<input type="number" min="1" max="500" data-k="learn.high_sigma"></label>
+     <label>Середня: с / заходів<input type="text" data-k="learn.midPair" data-tri="mid_s,mid_visits" placeholder="3 / 2"></label>
+     <label>Середня: σ, мВ / крок k<input type="text" data-k="learn.midSk" data-tri="mid_sigma,mid_k" placeholder="80 / 0,5"></label>
+     <span class="subtle wide">Самонавчання застосовує в чернетку лише комірки з високою впевненістю і зміною до межі «за раз»; решта чекає на «Застосувати навчене». Поки на платі ввімкнене онлайн-навчання, самонавчання нічого не застосовує само. Головний запобіжник — позначки чату перевірки.</span>
+    </div>
+    <div class="setgrid">
+     <h3>Фільтри кадрів</h3>
+     <label>Оберти від<input type="number" min="0" max="3000" data-k="filters.rpm_min"></label>
+     <label>Після пуску не брати, с<input type="number" step="0.5" min="0" max="60" data-k="filters.rpm_settle_s"></label>
+     <label>Розрив понад, мс<input type="number" min="20" max="5000" data-k="filters.gap_ms"></label>
+     <label>Кадр (медіани), с<input type="number" step="0.05" min="0.05" max="2" data-k="filters.frame_s"></label>
+     <label>Сталий режим: ДАД ±0,5 с менше, В<input type="number" step="0.01" min="0.01" max="2" data-k="filters.steady_map_v"></label>
+     <label>Сталий режим: оберти менше, %<input type="number" step="0.5" min="0.5" max="50" data-k="filters.steady_rpm_pct"></label>
+     <label>Різка зміна ДАД, В/с<input type="number" step="0.1" min="0.1" max="20" data-k="filters.dudt_v_s"></label>
+     <label>Після неї не брати, с<input type="number" step="0.1" min="0" max="10" data-k="filters.dudt_hold_s"></label>
+     <label>ДМРВ від, В<input type="number" step="0.01" min="0" max="5" data-k="filters.maf_lo"></label>
+     <label>ДМРВ до, В<input type="number" step="0.01" min="0" max="5" data-k="filters.maf_hi"></label>
+     <label>Викид: × MAD<input type="number" step="0.5" min="1" max="20" data-k="filters.mad_k"></label>
+     <label>Хибні оберти: × 40-го процентиля<input type="number" step="0.05" min="1.01" max="3" data-k="filters.rpm_false_k"></label>
+     <span class="subtle wide">Хибні оберти — прошивка 20261217-1913 (логи до 21.12.2026 включно): кадр не береться, якщо оберти більші за поріг × 40-й процентиль за ±0,5 с і різниця понад 200 об/хв.</span>
+    </div>
+    <div class="setgrid">
+     <h3>Лямбда</h3>
+     <label>Випуск відремонтовано (лямбда з цієї дати)<input type="text" data-k="lambda.leak_fixed" placeholder="2026-12-20"></label>
+     <label>Зсув за замовчуванням, В<input type="number" step="0.01" min="-0.3" max="0.3" data-k="lambda.offset_default"></label>
+     <label>Пороги бідна / багата, В<input type="text" data-k="lambda.pair" data-tri="lo,hi" placeholder="0,30 / 0,60"></label>
+     <label>Затримка: об/хв → с<input type="text" data-k="lambda.lag" data-json="1" placeholder="[[800,0.8],[1500,0.5],[2500,0.3],[4000,0.2]]"></label>
+     <span class="subtle wide">Лямбда скрізь виправлена: lambda_v + lambda_offset_mv / 1000; у логах без цієї колонки зсув рахується по поїздці на відсічці (медіана має бути 0,075 В), без відсічки — зсув за замовчуванням. З логів до дати ремонту випуску лямбда не береться ніде (тиск, оберти й ДМРВ — як звичайно). Лямбда-фільтр навчання діє лише при ecu_src = 1 і коли лямбда перемикається.</span>
+    </div>
+    <div class="setgrid">
+     <h3>Розраховані комірки</h3>
+     <label class="chk"><input type="checkbox" data-k="computed.on"> Рахувати порожні й недосяжні</label>
+     <label>Не далі від навчених, комірок<input type="number" min="1" max="15" data-k="computed.reach"></label>
+     <label>Запас у багату сторону, %<input type="number" step="0.5" min="0" max="20" data-k="computed.margin_pct"></label>
+     <label class="wide">Крива «кПа × об/хв → мВ рідного ДМРВ»<input type="text" data-k="computed.curve" data-json="1"></label>
+     <span class="subtle wide">Напруга рідного ДМРВ майже повністю залежить від добутку тиск × оберти (чат ідеальної карти, 20 поїздок 18–21.12.2026, типова похибка 2,1 %). Порожня комірка = крива в точці (1 + запас) × кПа × об/хв з поправкою за найближчими навченими. Стовпці 0 і 468 об/хв і рядок 10,7 кПа — завжди VanKo (працюють на пуску). Поза кривою й далі від навчених — VanKo.</span>
+    </div>
+    <div class="setgrid">
+     <h3>VanKo Flow і плата</h3>
+     <label>Опорна напруга ЦАП VanKo, мВ<input type="number" min="4000" max="5500" data-k="vanko.vref_mv"></label>
+     <label>«Зберегти для VanKo» в журналі<select data-k="vanko.save"><option value="log">журнал (CSV)</option><option value="profile">профіль карти (JSON)</option><option value="both">обидва</option></select></label>
+     <label class="chk"><input type="checkbox" data-k="vanko.joint_log"> ДМРВ і лямбда в одному файлі журналу</label>
+     <label>Онлайн проти ідеальної: позначати понад, мВ<input type="number" min="10" max="1000" data-k="online.diff_mv"></label>
+     <span class="subtle wide">VanKo Flow читає з журналу лише вхід A3 (одна роль на сеанс), тож типово ДМРВ і лямбда йдуть у два файли …_maf.csv і …_lambda.csv. Галочка — один файл з обома (лямбда в a3_*, ДМРВ у maf_u8 і ref_minus_dac_*): перевірте, чи VanKo його відкриє.</span>
+    </div>
+
+   </article>
+  </section>
+ </div>
+
+ <aside>
+  <div class="card" id="connCard">
+   <div class="row between"><h2>Підключення</h2><div class="seg" id="linkKind"><button data-kind="serial" class="sel" title="Кабель USB">Кабель</button><button data-kind="wifi" title="Wi-Fi: точка доступу DigiMAP або домашня мережа">Wi-Fi</button></div></div>
+   <div class="row" style="margin-top:10px;flex-wrap:nowrap">
+    <select id="port" title="Послідовний порт"></select>
+    <input id="host" type="text" list="hosts" placeholder="192.168.4.1" hidden title="Адреса плати">
+    <datalist id="hosts"><option value="192.168.4.1"><option value="digimap.local"><option value="127.0.0.1:8080"></datalist>
+    <button id="refresh" title="Оновити список портів">↻</button>
+   </div>
+   <button id="connect" class="primary" style="width:100%;justify-content:center;margin-top:8px">Під’єднати</button>
+  </div>
+  <div class="card">
+   <div class="row between"><h2>Плата</h2><small class="subtle" id="boardName">—</small></div>
+   <div class="kv" style="margin-top:10px">
+    <span>Зв’язок</span><b id="kLink">—</b>
+    <span>Прошивка</span><b id="kFw">—</b>
+    <span>Двигун</span><b id="kEng">—</b>
+    <span>Вихід G19</span><b id="kG19">—</b>
+    <span>Байпас</span><b id="kByp">—</b>
+    <span>Лямбда-зонд</span><b id="kLam">—</b>
+    <span>Лог плати</span><b id="kLog">—</b>
+    <span>Робоча карта</span><b id="kCrc">—</b>
+    <span>Кадрів / помилок</span><b id="kFrames">—</b>
+    <span>Втрачено записів</span><b id="kLost">—</b>
+    <span>Обриви зв’язку</span><b id="kDrops">—</b>
+   </div>
+  </div>
+  <div class="card">
+   <div class="row between"><h2>Помилки на платі</h2><small class="subtle" id="probAge"></small></div>
+   <div class="flags" id="problems" style="margin-top:10px"></div>
+  </div>
+  <div class="card">
+   <h2>Стан сигналів</h2>
+   <div class="flags" id="flags" style="margin-top:10px"></div>
+  </div>
+  <div class="card">
+   <h2>Аналіз наживо</h2>
+   <div class="subtle" style="margin:6px 0 10px">Поки йде «Запис», кадри розкладаються по комірках карти.</div>
+   <div class="kv"><span>Сеанс</span><b id="kSess">—</b><span>Кадрів у журналі</span><b id="kRec">0</b><span>Комірок заповнено</span><b id="kCells">—</b></div>
+  </div>
+  <div class="card">
+   <div class="row between"><h2>Повідомлення <span id="msgBadge" hidden></span></h2><div class="row"><button id="msgAll" style="height:26px;font-size:12px">Усі</button></div></div>
+   <div class="msgs" id="msgs" style="margin-top:10px"></div>
+  </div>
+  <div class="readonly">Плату програма змінює лише на вашу дію і з підтвердженням: онлайн-навчання (вкладка «Карта») і запис карти на плату (Wi-Fi). Вихід G19, байпас і налаштування плати — лише через веб-сторінку плати.</div>
+ </aside>
+</main>
+<footer><span id="liveLine">Плата від’єднана · дані не надходять</span><span id="appInfo"></span></footer>
+<div id="toast" hidden></div>
+<dialog id="dialog"><div class="dhead"><b id="dTitle"></b><button id="dClose" class="info">×</button></div><div class="dbody" id="dBody"></div><div class="dfoot"><button id="dCancel">Скасувати</button><button id="dOk" class="primary">Зрозуміло</button></div></dialog>
+<dialog id="verDlg" style="width:min(820px,94vw)"><div class="dhead"><b>Версії карти</b><button id="verClose" class="info">×</button></div>
+<div class="dbody" style="white-space:normal"><div class="subtle" style="margin-bottom:8px">Кожна версія — окремий файл, старі не перезаписуються. Папка: <span id="verFolder"></span></div>
+<div class="scroll" style="max-height:52vh"><table class="frames vlist" id="verTable"><thead><tr><th></th><th>Версія</th><th>Створено</th><th>Джерело</th><th>CRC</th><th>Примітка</th></tr></thead><tbody></tbody></table></div></div>
+<div class="dfoot"><button id="verVanko">Зберегти для VanKo</button><button id="verBoard" title="Лише Wi-Fi">Записати на плату</button><button id="verRestore" class="primary">У чернетку</button></div></dialog>
+
+<script>
+'use strict';
+/* ============================================================
+   Digifant MAP Studio — інтерфейс. Лише читання з плати.
+   Ідеї взято з розбору VanKo Flow 3.6; код написано заново.
+   ============================================================ */
+const $=id=>document.getElementById(id), qa=s=>[...document.querySelectorAll(s)];
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x));
+const fmt=(v,n=3)=>v==null||!Number.isFinite(v)?'—':v.toFixed(n).replace('.',',');
+const fint=v=>v==null||!Number.isFinite(v)?'—':Math.round(v).toLocaleString('uk-UA');
+const sgn=(v,n=0)=>v==null||!Number.isFinite(v)?'—':(v>0?'+':v<0?'−':'')+Math.abs(v).toFixed(n).replace('.',',');
+const txt=(id,s)=>{const e=$(id);if(e&&e.textContent!==s)e.textContent=s;};
+const store={get(k,d){try{const v=localStorage.getItem('dms.'+k);return v==null?d:JSON.parse(v);}catch{return d;}},set(k,v){try{localStorage.setItem('dms.'+k,JSON.stringify(v));}catch{}}};
+
+/* ---------- Сітка і базова карта (як на платі: map16, сітка VanKo Flow 3.6) ---------- */
+const RPM_AXIS=[0,468,702,936,1404,1872,2340,2808,3276,3744,4212,4680,5148,5616,6084,7000];
+const VK_ADC=[0,85,170,204,255,289,340,374,425,510,595,680,765,850,935,1020];
+const VK_BASE=[[10,15,9,3,4,5,6,1,1,1,10,11,12,13,14,14],[10,27,29.5,32,33,35,35,20,10,10,10,10,10,10,10,10],[10,30,33.5,37,50,55,65,70,80,90,100,100,100,105,110,110],[10,30.8,35.5,40.2,56,59,83,90,100,108,116,118,120,129,134,134],[10,32,38.5,45,65,65,110,120,130,135,140,145,150,165,170,170],[10,37.2,42.1,47,69,83,114,124,132,137,142,147,152,167,172,172],[10,45,47.5,50,75,110,120,130,135,140,145,150,155,170,175,175],[10,47,50.5,54,79,112,122,136,141,146,151,156,161,172,177,177],[10,50,55,60,85,115,125,145,150,155,160,165,170,175,180,180],[12,65,68.5,72,105,125,135,150,155,160,165,170,175,180,185,185],[15,80,90,100,120,140,145,155,160,165,170,175,180,185,190,190],[15,85,102.5,120,130,145,155,160,165,170,175,180,185,190,195,195],[20,85,107.5,130,145,155,160,165,170,175,180,185,190,195,200,200],[20,85,117.5,150,155,160,165,170,175,180,185,190,195,200,210,210],[20,90,127.5,165,165,170,175,180,190,195,205,210,225,235,240,240],[20,90,130,170,170,175,180,185,195,205,215,225,235,240,240,240]];
+// Шкала ДАД програми (крок 1): кПа = off + slope × U. Типово — як у прошивці з 17.12.2026 (MAP_KPA_EST_*):
+// 10,67 + 18,28 × U. Лог з рядком «# map_kpa_est=…» рахується за своєю шкалою, решта — за цією.
+let scale={off:10.67,slope:18.28};
+const kpaScaled=(v,sc=scale)=>v==null?null:sc.off+sc.slope*v;
+// За замовчуванням (до /pc/info або в демо): ті самі формули, що в прошивці (map16.cpp: rowKpa, vankoMv).
+function defaultInfo(){
+ const kpa=VK_ADC.map(a=>10.67+a*0.091146);
+ return {name:'Digifant MAP',fw:'—',n:16,maps:2,rpm:RPM_AXIS,kpa:kpa.map(k=>+k.toFixed(1)),
+  map_v:kpa.map(k=>+((k-scale.off)/scale.slope).toFixed(3)),
+  vanko:VK_BASE.flat().map(v=>Math.trunc((v*10+30)*16*5000/40960)),
+  kpa_est:[scale.off,scale.slope],lam_rich:0.45,work_crc:'00000000',_default:true};
+}
+let info=defaultInfo();
+const vankoMv=(r,c)=>info.vanko[r*16+c];
+function nearest(axis,v){let b=0;for(let i=1;i<axis.length;i++)if(Math.abs(axis[i]-v)<Math.abs(axis[b]-v))b=i;return b;}
+function lower(axis,v){let lo=0;for(let i=0;i<axis.length-1;i++)if(v>=axis[i])lo=i;return lo;}
+// Рядок карти шукається за кПа (не за вольтами): зміна калібрування — лише перерахунок.
+const kpaOf=v=>v==null?null:info.kpa_est[0]+info.kpa_est[1]*v;
+const rowOf=f=>{const k=f.kpa??kpaOf(f.map);return k==null?null:nearest(info.kpa,k);};
+
+/* ---------- Діалоги й повідомлення ---------- */
+let toastTimer;
+function toast(s,err=false){if(err)addMsg('err',s);const t=$('toast');t.textContent=s;t.className=err?'error':'';t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>t.hidden=true,err?6500:3200);}
+function ask(title,body,ok=''){
+ const d=$('dialog');if(d.open)return Promise.resolve(false);
+ txt('dTitle',title);txt('dBody',body);txt('dOk',ok||'Зрозуміло');$('dCancel').hidden=!ok;d.showModal();
+ return new Promise(res=>{const fin=v=>{d.close();res(v);};d.oncancel=e=>{e.preventDefault();fin(false);};$('dClose').onclick=$('dCancel').onclick=()=>fin(false);$('dOk').onclick=()=>fin(true);});
+}
+async function saveFile(name,content){
+ try{const r=await fetch('/api/save',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,content})});const j=await r.json();if(!r.ok)throw Error(j.error);toast('Збережено: '+j.path);}
+ catch(e){toast('Не вдалося зберегти файл: '+e.message,true);}
+}
+const stamp=()=>new Date().toISOString().slice(0,19).replace('T','_').replaceAll(':','-');
+
+/* ---------- Повідомлення: помилки й події, щоб їх можна було переглянути пізніше ---------- */
+const msgs=[];let unseen=0;
+function addMsg(kind,text){
+ const last=msgs.at(-1);const now=new Date();
+ if(last&&last.text===text&&now-last.at<5000){last.n++;last.at=now;}else msgs.push({kind,text,at:now,n:1});
+ if(msgs.length>500)msgs.splice(0,msgs.length-500);
+ if(kind==='err')unseen++;renderMsgs();
+}
+const hms=d=>d.toTimeString().slice(0,8);
+function renderMsgs(){
+ const box=$('msgs');if(!box)return;box.replaceChildren();
+ const list=msgs.slice(-8);
+ if(!list.length){const d=document.createElement('div');d.className='subtle';d.textContent='Немає повідомлень.';box.append(d);}
+ for(const m of list){const d=document.createElement('div');d.className=m.kind;d.innerHTML='<span></span><b></b>';d.firstChild.textContent=hms(m.at);d.lastChild.textContent=m.text+(m.n>1?' ×'+m.n:'');box.append(d);}
+ box.scrollTop=box.scrollHeight;
+ const b=$('msgBadge');b.hidden=!unseen;b.textContent=unseen+(unseen===1?' помилка':' помилок');
+}
+
+/* ---------- Помилки на платі: той самий перелік, що на головній сторінці плати (PR #85) ---------- */
+let boardProblems=null,problemsAt=0,prevProblemTexts=new Set();
+function onProblems(d){
+ boardProblems=d;problemsAt=performance.now();
+ if(d.supported){
+  const now=new Set(d.p.map(x=>x.t));
+  for(const x of d.p)if(!prevProblemTexts.has(x.t)&&x.l!=='muted')addMsg(x.l==='bad'?'err':'warn','Плата: '+x.t);
+  for(const t of prevProblemTexts)if(!now.has(t))addMsg('info','Плата: зникло — '+t);
+  prevProblemTexts=now;
+ }
+ renderProblems();
+}
+function renderProblems(){
+ const box=$('problems');if(!box)return;box.replaceChildren();
+ const add=(k,t)=>{const d=document.createElement('div');d.className='flag '+k;d.innerHTML='<i></i><span></span>';d.lastChild.textContent=t;box.append(d);};
+ const on=link.status==='online'&&!demo;
+ if(demo)add('off','У демо перелік не формується.');
+ else if(link.status==='waiting'||link.status==='reconnecting')add('off','Чекаю зв’язку з платою…');
+ else if(!on)add('off','Плата не під’єднана.');
+ else if(!boardProblems)add('off','Чекаю перелік з плати…');
+ else if(!boardProblems.supported)add('warn','Прошивка не віддає перелік помилок. Потрібна прошивка з PR #85 (/pc/problems).');
+ else if(!boardProblems.p.length)add('ok','Помилок і попереджень немає.');
+ else for(const x of boardProblems.p)add(x.l==='bad'?'err':x.l==='warn'?'warn':'off',x.t);
+ txt('probAge',on&&boardProblems?.supported?Math.round((performance.now()-problemsAt)/1000)+' с тому':'');
+}
+
+/* ---------- Стан ---------- */
+let link={status:'offline'},demo=false,paused=false,recording=false,tab='monitor';
+let live=null,lastLiveAt=0,history=[],frozen=[];
+let fpsCount=0,fps=0;
+const boardMaps={};           // m -> {c:[[mean,n,min,max]],cur,cm,eng,run}
+let sessions=[],sessionId=0,recSession=null; // сесії журналу
+
+/* ---------- Події від сервера ---------- */
+let es=null;
+function openStream(){
+ es=new EventSource('/api/stream');
+ es.addEventListener('state',e=>{link=JSON.parse(e.data);onLinkState();});
+ es.addEventListener('info',e=>{const d=JSON.parse(e.data);if(Array.isArray(d.rpm)&&d.rpm.length===16&&Array.isArray(d.vanko)&&d.vanko.length===256)info=d;else toast('Плата надіслала неочікувану довідку /pc/info.',true);refreshAll();});
+ es.addEventListener('live',e=>{if(demo)return;onLive(JSON.parse(e.data));});
+ es.addEventListener('problems',e=>{if(demo)return;onProblems(JSON.parse(e.data));});
+ es.addEventListener('console',e=>{const l=JSON.parse(e.data);if(/error|fail|not found|missing|no |lost|reset|warn/i.test(l))addMsg('board',l.replace(/^#\s*/,''));});
+ es.addEventListener('frames',e=>{if(demo)return;for(const f of JSON.parse(e.data))onLive(f);});
+ es.addEventListener('map',e=>{if(demo)return;const d=JSON.parse(e.data);if(Array.isArray(d.c)&&d.c.length===256){boardMaps[d.m]=d;if(d.m===2&&d.learn)olearn={supported:true,...d.learn};if(tab==='map')drawMap();}});
+ es.addEventListener('olearn',e=>{const d=JSON.parse(e.data);const prev=olearn;olearn=d;if(!d.cells&&prev?.cells)olearn.cells=prev.cells;if(prev&&prev.supported&&d.supported&&prev.on!==d.on)addMsg('info','Онлайн-навчання на платі: '+(d.on?'увімкнено':'вимкнено'));learnInfo.online=!!d.on;if(tab==='map')drawMap();});
+ es.addEventListener('learn_stage',e=>onLearnStage(JSON.parse(e.data)));
+ es.addEventListener('learn_done',e=>onLearnDone(JSON.parse(e.data)));
+ es.addEventListener('learn_msg',e=>{const d=JSON.parse(e.data);addMsg(d.kind==='warn'?'warn':d.kind==='err'?'err':'info',d.text);});
+ es.addEventListener('learn_map',e=>{const d=JSON.parse(e.data);learnInfo={...learnInfo,...d,busy:learnInfo.busy};if(tab==='map'||tab==='log')refreshAll();});
+ es.addEventListener('draft',e=>{setDraft(JSON.parse(e.data));if(tab==='map'||tab==='ve')refreshAll();});
+ es.addEventListener('versions',()=>{});
+ es.onerror=()=>{if(link.status==='online'){link={status:'offline',error:'Програма втратила зв’язок зі своїм сервером. Перезапустіть її.'};onLinkState();}};
+}
+let lastLinkStatus='offline',downAt=0;
+function onLinkState(){
+ if(link.status!=='online'){boardProblems=null;prevProblemTexts=new Set();}
+ if(link.status!==lastLinkStatus||link.stream){
+  const via=(link.link==='serial'?'кабель ':'Wi-Fi ')+(link.target||'');
+  if(link.status==='connecting')addMsg('info','Під’єднання: '+via);
+  else if(link.status==='waiting'&&lastLinkStatus!=='waiting')addMsg('info','Чекаю плату ('+via+'): '+(link.error||'')+'. Програма пробуватиме, доки не натиснете «Від’єднати».');
+  else if(link.status==='reconnecting'&&lastLinkStatus!=='reconnecting'){addMsg('warn','Зв’язок обірвався ('+via+'): '+(link.error||'')+'. Відновлюю…');downAt=performance.now();}
+  else if(link.status==='online'&&lastLinkStatus==='reconnecting')addMsg('info','Зв’язок відновлено'+(downAt?' за '+fmt((performance.now()-downAt)/1000,1)+' с':'')+(link.reconnects?' · обривів за сеанс: '+link.reconnects:''));
+  else if(link.status==='online'&&lastLinkStatus!=='online')addMsg('info','На зв’язку: '+via);
+  else if(link.status==='online'&&link.stream)addMsg('info',link.stream==='fast'?'Швидкий потік: кожен запис циклу'+(link.period_ms?' ('+link.period_ms+' мс)':''):'Звичайний потік 10 за секунду (прошивка без «pc fast»)');
+  else if(link.status==='offline'&&lastLinkStatus!=='offline'&&!link.error)addMsg('info','Від’єднано');
+ }
+ lastLinkStatus=link.status;
+ if(link.error&&link.status==='offline')toast('Зв’язок: '+link.error,true);
+ if(link.status!=='online'){live=null;}
+ refreshAll();
+}
+
+/* ---------- Кадр ---------- */
+function onLive(d){
+ if(d.none){lastLiveAt=performance.now();return;}
+ for(const k of ['map','kpa','maf','g19','lam'])if(d[k]!=null&&!Number.isFinite(d[k]))d[k]=null;
+ d.rpm=Number.isFinite(d.rpm)?d.rpm:0;
+ live=d;lastLiveAt=performance.now();fpsCount++;
+ const prev=history.at(-1);
+ if(prev&&(d.t<prev.t||d.t-prev.t>65000))history=[];
+ history.push(d);
+ if(history.length>4096&&d.t-history[0].t>125000){let k=0;while(k<history.length&&d.t-history[k].t>125000)k++;history.splice(0,k);}
+ if(recording)recordFrame(d);
+}
+setInterval(()=>{fps=fpsCount;fpsCount=0;},1000);
+
+/* ---------- Монітор ---------- */
+const chans=[
+ {key:'rpm',label:'Оберти',color:'#ff8a3d',max:7000,unit:'об/хв',val:f=>f.rpm},
+ {key:'map',label:'ДАД',color:'#45c4e6',max:5,unit:'В',val:f=>f.map},
+ {key:'maf',label:'ДМРВ',color:'#b4dc5a',max:5,unit:'В',val:f=>f.maf},
+ {key:'g19',label:'G19',color:'#f0607a',max:5,unit:'В',val:f=>f.g19},
+];
+const lamChan={key:'lam',label:'Лямбда',color:'#ffd24a',max:1,unit:'В',val:f=>f.lam,sparse:true};
+function makeLegend(box,list,onchange){
+ box.replaceChildren();
+ for(const ch of list){const b=document.createElement('button');b.textContent=ch.label;b.style.setProperty('--lineColor',ch.color);b.title='100 % = '+ch.max+' '+ch.unit;b.onclick=()=>{ch.off=!ch.off;b.classList.toggle('off',!!ch.off);onchange();};box.append(b);}
+}
+let span=30,hoverX=null;
+const g19Names=['ЦАП не знайдено','стартове значення','тест (команда dac)','байпас','з робочої карти','режим карти, запасний (рідний ДМРВ)'];
+function drawScope(cv,rows,t0,t1,list,opt){
+ const box=cv.parentElement,w=box.clientWidth,h=box.clientHeight;if(w<60||h<30)return null;
+ const s=devicePixelRatio||1;if(cv.width!==Math.round(w*s)||cv.height!==Math.round(h*s)){cv.width=Math.round(w*s);cv.height=Math.round(h*s);}
+ const g=cv.getContext('2d');g.setTransform(s,0,0,s,0,0);g.clearRect(0,0,w,h);
+ const L=46,R=12,T=8,B=opt.small?8:22,W=w-L-R,H=h-T-B;if(H<10)return null;
+ g.font='11px -apple-system,"Segoe UI",Arial';g.fillStyle='#9c9ea6';g.textBaseline='middle';g.textAlign='right';g.lineWidth=1;
+ const line=(x1,y1,x2,y2,c)=>{g.strokeStyle=c;g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke();};
+ const div=opt.small?2:4;
+ for(let i=0;i<=div;i++){const v=1-i/div,y=Math.round(T+H*(1-v))+.5;line(L,y,L+W,y,'#2a2c31');g.fillText(opt.small?fmt(v*list[0].max,1):Math.round(v*100)+' %',L-8,y);}
+ const ticks=W<460?4:6;
+ for(let i=0;i<=ticks;i++){const x=L+W*i/ticks;line(x,T,x,T+H,'#232428');if(opt.small)continue;g.textAlign=i===ticks?'right':i?'center':'left';const ms=t0+(t1-t0)*i/ticks;g.fillText(opt.label(ms),x,T+H+13);}
+ const X=t=>L+W*(t-t0)/(t1-t0);
+ if(opt.shade)for(const [a,b] of opt.shade){if(b<t0||a>t1)continue;const x0=X(Math.max(a,t0)),x1=X(Math.min(b,t1));g.fillStyle='#ff767626';g.fillRect(x0,T,Math.max(1.5,x1-x0),H);}
+ if(opt.ticks){g.fillStyle='#7ee08a';for(const a of opt.ticks){if(a<t0||a>t1)continue;g.fillRect(X(a)-0.5,T+H-5,1.5,5);}}
+ let pick=null;
+ if(opt.hover!=null&&rows.length){const goal=t0+(t1-t0)*opt.hover;let best=Infinity;for(const r of rows){const d=Math.abs(r.at-goal);if(d<best){best=d;pick=r;}}}
+ else if(opt.pick!=null)pick=rows.find(r=>r.i===opt.pick)||null;
+ const gap=opt.gap||400;
+ for(const ch of list){
+  if(ch.off)continue;
+  g.beginPath();g.strokeStyle=ch.color;g.lineWidth=opt.small?1.5:1.8;g.lineJoin='round';
+  let prev=null;
+  for(let k=0;k<rows.length;k++){const r=rows[k],v=ch.val(r.f);if(v==null){if(!ch.sparse)prev=null;continue;}
+   const x=X(r.at),y=T+H*(1-clamp(v/ch.max,0,1));
+   if(!prev||r.at-prev.at>gap){g.moveTo(x,y);const nx=rows[k+1];if(!ch.sparse&&(!nx||nx.at-r.at>gap||ch.val(nx.f)==null)){g.fillStyle=ch.color;g.fillRect(x-1.5,y-1.5,3,3);}}else g.lineTo(x,y);
+   prev=r;}
+  g.stroke();
+ }
+ if(pick){const x=X(pick.at);g.setLineDash([3,3]);line(x,T,x,T+H,'#c9c9cc');g.setLineDash([]);
+  for(const ch of list){if(ch.off)continue;const v=ch.val(pick.f);if(v==null)continue;g.beginPath();g.fillStyle=ch.color;g.arc(x,T+H*(1-clamp(v/ch.max,0,1)),3.4,0,7);g.fill();g.strokeStyle='#111214';g.stroke();}}
+ return pick?{pick,x:X(pick.at),w}:null;
+}
+function frameText(f){
+ const out=[fint(f.rpm)+' об/хв','ДАД  '+fmt(f.map)+' В  ≈ '+fmt(f.kpa??kpaOf(f.map),1)+' кПа','ДМРВ '+fmt(f.maf)+' В'];
+ if(f.g19!=null)out.push('G19  '+fmt(f.g19)+' В');
+ if(f.lam!=null)out.push('λ    '+fmt(f.lam)+' В'+(f.lam>=info.lam_rich?' · багата':' · бідна'));
+ if(f.maf!=null&&f.g19!=null)out.push('Δ    '+sgn((f.maf-f.g19)*1000)+' мВ');
+ if(f.phase)out.push('фаза '+f.phase+(f.ecu?' · ЕБУ бачить '+(f.ecu===3?'G19 (SA1 = 3)':'рідний ДМРВ'):''));
+ return out.join('\n');
+}
+function drawLive(){
+ if(tab!=='monitor')return;
+ const buf=paused?frozen:history;const end=buf.at(-1)?.t??0,t0=-span*1000;
+ let rows=[];for(let i=buf.length-1;i>=0;i--){const at=buf[i].t-end;if(at<t0)break;rows.push({f:buf[i],at,i});}rows.reverse();
+ if(rows.length>3000){const k=Math.ceil(rows.length/3000);rows=rows.filter((r,j)=>j%k===0||j===rows.length-1);}
+ const lab=ms=>ms>=-1?'0 с':'−'+Math.round(-ms/1000)+' с';
+ const hit=drawScope($('chart'),rows,t0,0,chans,{label:lab,hover:hoverX,gap:450});
+ const showLam=(live?.lamon||demo)&&!lamChan.off;$('lamBox').hidden=!showLam;
+ if(showLam)drawScope($('lamChart'),rows,t0,0,[lamChan],{small:true,hover:hoverX,gap:450});
+ const tip=$('tip');
+ if(hit&&hoverX!=null){tip.hidden=false;tip.textContent=(fmt(hit.pick.at/1000,1)+' с\n')+frameText(hit.pick.f);tip.style.left=clamp(hit.x+(hit.x>hit.w/2?-tip.offsetWidth-14:14),2,hit.w-tip.offsetWidth-2)+'px';}else tip.hidden=true;
+ $('waiting').hidden=!!buf.length;
+ txt('waitText',link.status==='online'?'Очікуємо перший кадр із плати.':link.status==='waiting'?'Чекаю, поки плата увімкнеться (запалення) і відповість. Спроба '+(link.attempt||1)+'.':link.status==='reconnecting'?'Зв’язок обірвався — відновлюю.':link.status==='connecting'?'Під’єднання…':'Під’єднайте плату або ввімкніть деморежим.');
+}
+function bar(id,v,max){$(id).style.width=v==null?'0%':clamp(v/max*100,0,100)+'%';}
+function renderLive(){
+ const f=paused?frozen.at(-1):live;
+ const has=!!f;
+ txt('vRpm',has?fint(f.rpm):'—');bar('bRpm',has?f.rpm:null,7000);txt('sRpm',has&&f.hz!=null?fmt(f.hz,1)+' Гц імпульсів':' ');
+ const kp=has?(f.kpa??kpaOf(f.map)):null;
+ txt('vKpa',fmt(kp,1));bar('bMap',has?f.map:null,5);txt('sMap',has?fmt(f.map)+' В · орієнтовно':' ');
+ txt('vMaf',fmt(has?f.maf:null));bar('bMaf',has?f.maf:null,5);
+ txt('sMaf',has&&f.maf!=null&&f.g19!=null?'Δ до G19 '+sgn((f.maf-f.g19)*1000)+' мВ':' ');
+ txt('vG19',fmt(has?f.g19:null));bar('bG19',has?f.g19:null,5);txt('sG19',has?(g19Names[f.g19m]??'—'):' ');
+ const lamOn=has&&(f.lamon||demo);$('lamCard').classList.toggle('off',!lamOn);
+ txt('vLam',lamOn?fmt(f.lam):'вимк.');bar('bLam',lamOn?f.lam:null,1);
+ txt('sLam',!lamOn?'зонд не підключено в налаштуваннях':f.lam==null?'немає виміру':f.lam>=info.lam_rich?'багата':'бідна');
+ txt('engLine',has?(f.run?'працює':'стоїть')+(f.byp?' · байпас':'')+(f.ol?' · онлайн-навчання':''):'—');
+ txt('dMap',has?fmt(f.map):'—');txt('dHz',has&&f.hz!=null?fmt(f.hz,2)+' Гц':'—');
+ txt('dDelta',has&&f.maf!=null&&f.g19!=null?sgn((f.maf-f.g19)*1000)+' мВ':'—');
+ let cell='—',dv='—';
+ if(has&&f.map!=null){const r=nearest(info.kpa,kp),c=nearest(info.rpm,f.rpm);cell=info.rpm[c]+' · '+fmt(info.kpa[r],0)+' кПа';if(f.maf!=null)dv=sgn(f.maf*1000-vankoMv(r,c))+' мВ';}
+ txt('dCell',cell);txt('dVanko',dv);txt('dFps',has?String(demo?10:fps):'—');txt('dMode',has?'mode '+f.mode+(f.log?' · лог #'+f.file:''):'—');
+ renderAside(f);
+ drawLive();
+}
+function renderAside(f){
+ const on=link.status==='online';
+ txt('kLink',demo?'демо':on?(link.link==='serial'?(link.stream==='fast'?'кабель · кожен запис':'кабель · 10 за с'):'Wi-Fi · 10 за с'):link.status==='connecting'?'під’єднання…':'немає');
+ txt('kFw',info._default?'—':info.fw);txt('boardName',info._default?'—':info.name);txt('fwLine',info._default?(demo?'демо':'прошивка —'):'прошивка '+info.fw);
+ txt('kEng',f?(f.run?'працює':'стоїть'):'—');
+ txt('kG19',f?(g19Names[f.g19m]??'—')+(f.g19!=null?' · '+fmt(f.g19)+' В':''):'—');
+ txt('kByp',f?(f.byp?'увімкнено':'вимкнено'):'—');txt('kLam',f?(f.lamon?'підключено':'вимкнено'):'—');
+ txt('kLog',!f||f.log==null?'—':f.log?'пише, файл #'+f.file:'не пише');txt('kCrc',info._default?'—':info.work_crc==='00000000'?'порожня':info.work_crc);
+ const flags=[];
+ if(f){
+  const fl=f.fl|0;
+  flags.push(fl&1?['err','ДАД: АЦП не відповів']:f.byp?['off','ДАД не опитується (байпас)']:['ok','ДАД читається']);
+  flags.push(fl&2?['err','ДМРВ: АЦП не відповів']:['ok','ДМРВ читається']);
+  flags.push(fl&4?['off','Немає імпульсів RPM (двигун стоїть)']:['ok','Імпульси RPM є']);
+  if(f.lamon)flags.push(fl&32?['err','Лямбда: АЦП не відповів']:['ok','Лямбда читається']);
+  if(f.log!=null||demo)flags.push(f.g19m===0?['err','MCP4725 не знайдено']:['ok','ЦАП відповідає']);
+  if(fl&8)flags.push(['warn','Запізнення циклу']);if(fl&16)flags.push(['warn','Частину записів відкинуто (черга)']);
+ }
+ const box=$('flags');box.replaceChildren();
+ if(!flags.length){const d=document.createElement('div');d.className='subtle';d.textContent='Немає даних.';box.append(d);}
+ for(const [k,t] of flags){const d=document.createElement('div');d.className='flag '+k;d.innerHTML='<i></i><span></span>';d.lastChild.textContent=t;box.append(d);}
+ // Попередження зверху — лише коли є проблеми
+ const warn=[],soft=[];
+ if(f){const fl=f.fl|0;if(fl&1)warn.push('ДАД не читається (АЦП).');if(fl&2)warn.push('ДМРВ не читається (АЦП).');if(f.lamon&&fl&32)warn.push('Лямбда не читається (АЦП).');if(f.g19m===0)warn.push('MCP4725 не знайдено — вихід G19 не формується.');if(fl&16)soft.push('Частину записів на платі відкинуто.');}
+ if(on&&!demo&&lastLiveAt&&performance.now()-lastLiveAt>1500)soft.push('Кадри з плати затримуються'+(link.link==='wifi'?' (Wi-Fi)':'')+'.');
+ if(!demo&&link.status==='reconnecting')soft.push('Зв’язок обірвався — відновлюю'+(link.down_s?' ('+fmt(link.down_s,0)+' с)':'')+'. Запис у журнал продовжиться сам.');
+ if(!demo&&link.status==='waiting')soft.push('Чекаю плату: '+(link.error||'немає відповіді')+'. Увімкніть запалення.');
+ if(on&&!demo&&boardProblems?.supported)for(const x of boardProblems.p)if(x.l==='bad')warn.push('Плата: '+x.t);
+ const ntext=[...warn,...soft].join('  ');if(ntext&&ntext!==lastNotice)for(const w of warn)if(!w.startsWith('Плата: '))addMsg('warn',w);lastNotice=ntext;
+ const n=$('notice');n.hidden=!warn.length&&!soft.length;n.className=warn.length?'':'warn';n.textContent=[...warn,...soft].join('  ');
+ txt('kFrames',demo||link.status!=='online'?'—':(statFrames|0).toLocaleString('uk-UA')+' / '+(statErrors|0));
+ txt('kDrops',demo||link.status==='offline'?'—':statReconn?statReconn+' · без зв’язку '+fmt(statDown,0)+' с':'немає');
+ txt('kLost',link.stream!=='fast'||link.status!=='online'||demo?'—':String(statLost));
+ txt('kRec',fint(recSession?recSession.frames.length:0));txt('kSess',recSession?'#'+recSession.id:'—');
+ txt('kCells',recSession?String(cellCount(recSession)):'—');
+}
+let statReconn=0,statDown=0,statFrames=0,statErrors=0,statLost=0,lastNotice='',lastLostMsg=0;
+setInterval(async()=>{if(link.status==='offline'||demo)return;try{const r=await fetch('/api/stats');const j=await r.json();statFrames=j.frames;statErrors=j.errors;statLost=j.lost||0;statReconn=j.reconnects||0;statDown=j.down_s||0;if(statLost>lastLostMsg){addMsg('warn','Втрачено записів швидкого потоку: '+statLost+' (черга на платі переповнилась)');lastLostMsg=statLost;}}catch{}},2000);
+
+$('plotBox').addEventListener('pointermove',e=>{const b=$('chart').getBoundingClientRect();hoverX=clamp((e.clientX-b.left-46)/(b.width-58),0,1);drawLive();});
+$('plotBox').addEventListener('pointerleave',()=>{hoverX=null;drawLive();});
+$('lamBox').addEventListener('pointermove',e=>{const b=$('lamChart').getBoundingClientRect();hoverX=clamp((e.clientX-b.left-46)/(b.width-58),0,1);drawLive();});
+$('lamBox').addEventListener('pointerleave',()=>{hoverX=null;drawLive();});
+qa('#spans button').forEach(b=>b.onclick=()=>{span=+b.dataset.sec;qa('#spans button').forEach(x=>x.classList.toggle('sel',x===b));drawLive();});
+makeLegend($('legend'),[...chans,lamChan],drawLive);
+new ResizeObserver(()=>{drawLive();drawLog();}).observe(document.body);
+
+/* ---------- Карта ----------
+   Чернетка ПК — одна карта на ПК (крок 3): її тримає програма (maps/draft.json), сюди самонавчання
+   застосовує навчене з логів, тут її можна редагувати. Стан комірки: навчена / розрахована / VanKo /
+   вручну / порожня; «не змінювати» — маска (діє і для навчання з логів, і для онлайн-навчання на платі). */
+let mapM=store.get('mapM2','d'),mapView='val',rowAxis='kpa',sel=[8,6];
+let draft=Array.from({length:16},()=>Array(16).fill(null));
+let dState=Array.from({length:16},()=>Array(16).fill('empty')),dMask=new Set(),dFrom={},draftCrc='';
+let learnInfo={learned:null,plan:[],ideal:null,online:false},olearn=null;
+let undos=[],pushTimer=null;
+const STATE_NAMES={learned:'навчена',computed:'розрахована',vanko:'VanKo',manual:'вручну',empty:'порожня',online:'з плати'};
+function setDraft(d){
+ if(!d||!Array.isArray(d.mv))return;
+ draft=d.mv.map(r=>r.slice());dState=(d.state||draft.map(r=>r.map(v=>v==null?'empty':'manual'))).map(r=>r.slice());
+ dMask=new Set(d.mask||[]);dFrom=d.from||{};draftCrc=d.crc||'';
+}
+async function loadDraft(){
+ try{const d=await (await fetch('/api/draft')).json();
+  // Перехід з 0.6.x: чернетка жила в localStorage сторінки — переносимо в програму один раз.
+  const old=store.get('draft',null);
+  if(Array.isArray(old)&&old.length===16&&d.mv.every(r=>r.every(v=>v==null))&&old.some(r=>r.some(v=>v!=null))){
+   setDraft({mv:old,state:old.map(r=>r.map(v=>v==null?'empty':'manual')),mask:[]});await pushDraft(true);store.set('draft',null);addMsg('info','Чернетку з попередньої версії перенесено в програму.');}
+  else setDraft(d);
+ }catch{}
+ drawMap();
+}
+async function pushDraft(now=false){
+ clearTimeout(pushTimer);
+ const go=async()=>{try{const r=await fetch('/api/draft',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mv:draft,state:dState,mask:[...dMask]})});const j=await r.json();if(!r.ok)throw Error(j.error);draftCrc=j.crc;dFrom=j.from||dFrom;}catch(e){toast('Чернетку не збережено: '+e.message,true);}};
+ if(now)return go();pushTimer=setTimeout(go,350);
+}
+const saveDraft=()=>pushDraft();
+function remember(){undos.push(JSON.stringify({mv:draft,state:dState}));if(undos.length>50)undos.shift();}
+function undo(){if(!undos.length)return;const u=JSON.parse(undos.pop());draft=u.mv;dState=u.state;pushDraft();refreshAll();}
+function rowLabel(r){return rowAxis==='kpa'?fmt(info.kpa[r],1):fmt(info.map_v[r],2);}
+function heat(z,hue){z=clamp(z,0,1);return hue==null?'hsl('+(250-225*z)+' '+(32+34*z)+'% '+(15+19*z)+'%)':'hsl('+hue+' '+(28+30*z)+'% '+(14+18*z)+'%)';}
+function diffHeat(d,scale){const z=clamp(Math.abs(d)/scale,0,1);return d>=0?'hsl(16 '+(25+40*z)+'% '+(16+16*z)+'%)':'hsl(192 '+(25+40*z)+'% '+(16+16*z)+'%)';}
+function buildGrid(t,id){
+ let h='<thead><tr><th id="'+id+'Corner"></th>'+info.rpm.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>';
+ for(let r=0;r<16;r++){h+='<tr><th data-r="'+r+'"></th>';for(let c=0;c<16;c++)h+='<td data-r="'+r+'" data-c="'+c+'"></td>';h+='</tr>';}
+ t.innerHTML=h+'</tbody>';
+}
+function mapSource(m){return demo?demoBoardMap(m):boardMaps[m];}
+const learnedCell=(r,c)=>learnInfo.learned?.cells?.[r]?.[c]||null;
+const planOf=(r,c)=>learnInfo.plan?.find(p=>p.r===r&&p.c===c)||null;
+const idealMv=(r,c)=>learnInfo.ideal?.mv?.[r]?.[c]??null;
+// Значення комірки вибраної карти: {mv, n, st}
+function cellOf(m,r,c){
+ if(m==='d')return {mv:draft[r][c],st:dState[r][c]};
+ if(m==='l'){const x=learnedCell(r,c);return x&&x.level!=='low'?{mv:learnInfo.learned.mv[r][c],st:'learned',x}:{mv:null,x};}
+ if(m==='i'){const v=idealMv(r,c);return {mv:v,x:learnInfo.ideal?.cells?.[r]?.[c]};}
+ const src=mapSource(+m);const x=src?.c?.[r*16+c];return x&&x[1]?{mv:x[0],n:x[1],min:x[2],max:x[3]}:{mv:null};
+}
+function hotCells(){
+ const f=live;if(!f||f.map==null)return [];
+ const b=boardMaps[2];if(!demo&&Array.isArray(b?.pos)){const [r0,c0]=b.pos;return [[r0,c0],[r0+1,c0],[r0,c0+1],[r0+1,c0+1]];}
+ const r=lower(info.kpa,f.kpa??kpaOf(f.map)),c=lower(info.rpm,f.rpm);return [[r,c],[r+1,c],[r,c+1],[r+1,c+1]];
+}
+const olCell=i=>olearn?.cells?.[i]||null;     // [оновлень за поїздку, мВ за поїздку, оновлень від скидання, мВ від скидання, с]
+function drawMap(){
+ if(tab!=='map')return;
+ const t=$('grid');if(!t.rows.length)buildGrid(t,'g');
+ txt('gCorner',rowAxis==='kpa'?'кПа':'ДАД, В');
+ for(let r=0;r<16;r++)t.tBodies[0].rows[r].cells[0].textContent=rowLabel(r);
+ qa('#mapPick button').forEach(b=>b.classList.toggle('sel',b.dataset.m===mapM));
+ qa('#mapView button').forEach(b=>b.classList.toggle('sel',b.dataset.v===mapView));
+ const isDraft=mapM==='d';$('draftTools').hidden=!isDraft;$('stateLegend').style.visibility=isDraft?'visible':'hidden';
+ const hot=hotCells();const diffMv=cfg.online?.diff_mv||80;
+ let filled=0,flagged=[];
+ for(let r=0;r<16;r++)for(let c=0;c<16;c++){
+  const td=t.tBodies[0].rows[r].cells[c+1],i=r*16+c,x=cellOf(mapM,r,c),vk=vankoMv(r,c);
+  let text='·',bg='',empty=false,flag=false;
+  if(x.mv!=null)filled++;
+  if(mapView==='val'){if(x.mv!=null){text=fmt(x.mv/1000,2);bg=heat(x.mv/4800);}else empty=true;}
+  else if(mapView==='vk'){if(x.mv!=null){const d=x.mv-vk;text=sgn(d);bg=diffHeat(d,600);}else empty=true;}
+  else if(mapView==='ideal'){const im=idealMv(r,c);if(x.mv!=null&&im!=null){const d=x.mv-im;text=sgn(d);bg=diffHeat(d,300);const dataCell=(learnInfo.ideal?.cells?.[r]?.[c]?.source||'data')==='data';if(Math.abs(d)>diffMv&&dataCell){flag=true;flagged.push([r,c,d]);}}else empty=true;}
+  else if(mapView==='conf'){const lc=learnedCell(r,c);if(lc){text=lc.level==='high'?'●':lc.level==='mid'?'◐':'○';bg=lc.level==='high'?'hsl(130 35% 22%)':lc.level==='mid'?'hsl(45 40% 22%)':'#202126';}else empty=true;}
+  else if(mapView==='chg'){const p=planOf(r,c);if(p){const old=p.old??vk,d=p.new-old;text=sgn(d);bg=diffHeat(d,150);flag=p.capped;}else empty=true;}
+  else if(mapView==='online'){const o=olCell(i);if(o&&(o[2]||o[0])){text=sgn(o[3]);bg=heat(Math.sqrt(Math.min(1,o[2]/60)),140);}else empty=true;}
+  if(td.textContent!==text)td.textContent=text;
+  td.style.setProperty('--heat',bg||'');td.classList.toggle('none',empty);
+  td.classList.toggle('hot',hot.some(([a,b])=>a===r&&b===c));
+  td.classList.toggle('sel',sel[0]===r&&sel[1]===c);
+  td.classList.toggle('flagd',flag);
+  for(const s of ['learned','computed','vanko','manual'])td.classList.toggle('s-'+s,isDraft&&dState[r][c]===s&&mapView==='val');
+  td.classList.toggle('masked',dMask.has(i));
+ }
+ const name={d:'Чернетка ПК',l:'Навчена з логів',0:'Зібрана (плата)',2:'Робоча (плата)',i:'Ідеальна'+(learnInfo.ideal?.file?' · '+learnInfo.ideal.file:'')}[mapM];
+ const cnt=s=>dState.flat().filter(v=>v===s).length;
+ const notes=[name+' · '+filled+' із 256'];
+ if(isDraft)notes.push('навчених '+cnt('learned')+', розрахованих '+cnt('computed')+', VanKo '+cnt('vanko')+(draftCrc?' · CRC '+draftCrc:''));
+ if((mapM==='0'||mapM==='2')&&!mapSource(+mapM))notes.push('немає даних з плати');
+ if(mapM==='i'&&!learnInfo.ideal?.mv)notes.push('ідеальну карту бере «Отримати логи з FTP» з NAS (review/maps/)');
+ if(mapView==='chg')notes.push('чекає застосування: '+(learnInfo.plan?.length||0));
+ if(mapView==='ideal')notes.push('понад '+diffMv+' мВ: '+flagged.length);
+ if(mapView==='online')notes.push(olearn?.supported?'лічильники з плати · оновлень '+fint(olearn.updates):'немає даних онлайн-навчання з плати');
+ txt('mapNote',notes.join(' · '));
+ if(mapView==='ideal'&&flagged.length){const key=mapM+flagged.map(x=>x.join(':')).join();if(key!==lastIdealFlag){lastIdealFlag=key;addMsg('warn',name+' проти ідеальної: понад '+diffMv+' мВ у '+flagged.length+' комірках — '+flagged.slice(0,12).map(([r,c,d])=>info.rpm[c]+'/'+fmt(info.kpa[r],0)+' '+sgn(d)).join(', ')+(flagged.length>12?' …':''));}}
+ const plan=learnInfo.plan||[];$('applyAll').disabled=!plan.length||learnInfo.busy;$('applyAll').textContent='Застосувати навчене'+(plan.length?' ('+plan.length+')':'');
+ txt('capMv',String(cfg.learn?.step_cap??150));
+ drawCellInfo();drawOnline();
+}
+let lastIdealFlag='';
+function drawCellInfo(){
+ const [r,c]=sel,i=r*16+c,vk=vankoMv(r,c),isDraft=mapM==='d';
+ const s=[info.rpm[c]+' об/хв · '+fmt(info.kpa[r],1)+' кПа · ДАД '+fmt(info.map_v[r],2)+' В · VanKo '+fmt(vk/1000)+' В'];
+ const x=cellOf(mapM,r,c);
+ if(isDraft){s.push('чернетка '+(x.mv==null?'порожньо':fmt(x.mv/1000)+' В')+' · '+(STATE_NAMES[dState[r][c]]||dState[r][c]));
+  const fr=dFrom[r+','+c];if(dState[r][c]==='computed'&&fr)s.push('з кривої і навчених '+fr.map(([a,b])=>info.rpm[b]+'/'+fmt(info.kpa[a],0)).join(', '));
+  $('cellInput').value=x.mv==null?'':(x.mv/1000).toFixed(3);txt('selCell',info.rpm[c]+' об/хв · '+fmt(info.kpa[r],0)+' кПа');}
+ else if(mapM==='0'||mapM==='2'){if(x.mv!=null)s.push((mapM==='2'?'робоча ':'ДМРВ ')+fmt(x.mv/1000)+' В'+(mapM==='0'?' ('+fmt(x.min/1000,2)+'–'+fmt(x.max/1000,2)+') · '+x.n+' кадрів':''));else s.push('немає даних');}
+ else if(mapM==='i'){if(x.mv!=null)s.push('ідеальна '+fmt(x.mv/1000)+' В'+(x.x?' · '+({data:'з поїздок',computed:'розрахована',floor:'нижня межа',vanko:'VanKo',vanko_raised:'VanKo, піднята'}[x.x.source]||x.x.source)+' · знімків '+fint(x.x.snapshots)+' · поїздок '+x.x.trips:''));}
+ const lc=learnedCell(r,c);
+ if(lc&&lc.t_s>=0.5)s.push('з логів: '+fmt(lc.t_s,0)+' с, заходів '+lc.visits+', поїздок '+lc.trips+', σ '+fmt(lc.sigma,0)+' мВ → '+({high:'висока',mid:'середня',low:'низька'}[lc.level])+' впевненість'+(learnInfo.learned?' · підбір '+fmt(learnInfo.learned.fit[r][c]/1000)+' В, середнє '+fmt(learnInfo.learned.mean[r][c]/1000)+' В':'')+(lc.rich!=null?' · багата '+Math.round(lc.rich*100)+' %':''));
+ const p=planOf(r,c);if(p)s.push('застосування: '+(p.old==null?'порожньо':fmt(p.old/1000))+' → '+fmt(p.new/1000)+' В'+(p.capped?' (обмежено ±'+(cfg.learn?.step_cap??150)+' мВ, повністю — '+fmt(p.full/1000)+' В)':''));
+ const im=idealMv(r,c);if(im!=null&&mapM!=='i')s.push('ідеальна '+fmt(im/1000)+' В');
+ const o=olCell(i);if(o)s.push('онлайн: за поїздку '+o[0]+' онов. '+sgn(o[1])+' мВ, від скидання '+o[2]+' онов. '+sgn(o[3])+' мВ, '+fint(o[4])+' с');
+ txt('cellInfo',s.join(' · '));
+ $('cellMask').checked=dMask.has(i);$('applyCell').disabled=!p||learnInfo.busy;$('undo').disabled=!undos.length;
+}
+$('grid').addEventListener('click',e=>{const td=e.target.closest('td[data-r]');if(!td)return;sel=[+td.dataset.r,+td.dataset.c];drawMap();if(mapM==='d'){$('cellInput').focus();$('cellInput').select();}});
+qa('#mapPick button').forEach(b=>b.onclick=()=>{mapM=b.dataset.m;store.set('mapM2',mapM);wantMaps();drawMap();});
+qa('#mapView button').forEach(b=>b.onclick=()=>{mapView=b.dataset.v;wantMaps();drawMap();});
+qa('#rowAxis button').forEach(b=>b.onclick=()=>{rowAxis=b.dataset.a;qa('#rowAxis button').forEach(x=>x.classList.toggle('sel',x===b));drawMap();drawAnalysis();});
+function setCell(mv){
+ const [r,c]=sel;
+ if(mv!=null&&(!Number.isFinite(mv)||mv<0||mv>5000)){toast('Значення 0–5 В.',true);drawMap();return;}
+ if(mv!=null)mv=Math.round(mv);
+ if(draft[r][c]===mv)return;remember();draft[r][c]=mv;dState[r][c]=mv==null?'empty':'manual';saveDraft();drawMap();
+}
+$('cellInput').onkeydown=e=>{
+ let [r,c]=sel;
+ if(e.key==='Escape'){e.preventDefault();drawMap();e.target.blur();return;}
+ if(e.key==='Enter'||e.key.startsWith('Arrow')){
+  e.preventDefault();const v=e.target.value.trim().replace(',','.');setCell(v===''?draft[r][c]:Number(v)*1000);
+  if(e.key==='ArrowLeft')c--;if(e.key==='ArrowRight'||e.key==='Enter')c++;if(e.key==='ArrowUp')r--;if(e.key==='ArrowDown')r++;
+  sel=[clamp(r,0,15),clamp(c,0,15)];drawMap();e.target.select();
+  const td=$('grid').tBodies[0].rows[sel[0]].cells[sel[1]+1];td.scrollIntoView({block:'nearest',inline:'nearest'});
+ }
+};
+$('cellInput').onchange=e=>{const v=e.target.value.trim().replace(',','.');if(v!=='')setCell(Number(v)*1000);};
+$('plus').onclick=()=>{const v=draft[sel[0]][sel[1]]??vankoMv(...sel);setCell(Math.min(5000,v+10));};
+$('minus').onclick=()=>{const v=draft[sel[0]][sel[1]]??vankoMv(...sel);setCell(Math.max(0,v-10));};
+$('clearCell').onclick=()=>setCell(null);
+$('undo').onclick=undo;
+$('applyShift').onclick=async()=>{const d=Math.round(Number($('shift').value));if(!Number.isFinite(d)||!d||Math.abs(d)>1000){toast('Зсув — ціле число мВ від −1000 до +1000.',true);return;}
+ if(!await ask('Зсунути всю чернетку?','До кожної заданої комірки (крім «не змінювати») буде додано '+sgn(d)+' мВ (межі 0–5 В). Порожні комірки не зміняться.','Зсунути'))return;
+ remember();draft=draft.map((row,r)=>row.map((v,c)=>v==null||dMask.has(r*16+c)?v:clamp(v+d,0,5000)));dState=dState.map((row,r)=>row.map((s,c)=>draft[r][c]==null||dMask.has(r*16+c)?s:'manual'));saveDraft();drawMap();};
+$('cellMask').onchange=e=>{const i=sel[0]*16+sel[1];if(e.target.checked)dMask.add(i);else dMask.delete(i);pushDraft();drawMap();
+ if(olearn?.supported)addMsg('info','Маску «не змінювати» змінено: щоб вона діяла й на платі, натисніть «Маску на плату».');};
+async function fillDraft(kind){
+ const names={vanko:'базовою картою VanKo',coll:'зібраною картою плати (від 5 кадрів), решта — VanKo',work:'робочою картою з плати',clear:'порожніми комірками',ideal:'ідеальною картою чату перевірки з NAS'};
+ if(kind==='coll'&&!mapSource(0)){toast('Немає зібраної карти з плати. Під’єднайте плату й відкрийте «Зібрана».',true);return;}
+ if(kind==='work'&&!mapSource(2)){toast('Немає робочої карти з плати. Під’єднайте плату й відкрийте «Робоча».',true);return;}
+ if(kind==='ideal'&&!learnInfo.ideal?.mv){toast('Ідеальної карти ще немає: «Отримати логи з FTP» бере її з NAS.',true);return;}
+ if(!await ask('Заповнити чернетку?','Уся чернетка буде замінена '+names[kind]+'. Поточна чернетка перед цим збережеться версією (для ідеальної) або скасовується кнопкою «Скасувати».','Заповнити'))return;
+ if(kind==='ideal'){try{const r=await fetch('/api/ideal/to_draft',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const j=await r.json();if(!r.ok)throw Error(j.error);setDraft(j);toast('Чернетка = ідеальна карта.');}catch(e){toast(e.message,true);}drawMap();return;}
+ remember();
+ for(let r=0;r<16;r++)for(let c=0;c<16;c++){
+  if(dMask.has(r*16+c))continue;
+  const vk=vankoMv(r,c);
+  if(kind==='vanko'){draft[r][c]=vk;dState[r][c]='vanko';}
+  else if(kind==='clear'){draft[r][c]=null;dState[r][c]='empty';}
+  else if(kind==='coll'){const x=mapSource(0).c[r*16+c];draft[r][c]=x[1]>=5?x[0]:vk;dState[r][c]=x[1]>=5?'manual':'vanko';}
+  else if(kind==='work'){const x=mapSource(2).c[r*16+c];draft[r][c]=x[1]?x[0]:null;dState[r][c]=x[1]?'manual':'empty';}
+ }
+ saveDraft();drawMap();
+}
+$('fillVanko').onclick=()=>fillDraft('vanko');$('fillColl').onclick=()=>fillDraft('coll');$('fillWork').onclick=()=>fillDraft('work');$('fillIdeal').onclick=()=>fillDraft('ideal');$('fillClear').onclick=()=>fillDraft('clear');
+async function api(path,body){const r=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw Error(j.error||('HTTP '+r.status));return j;}
+$('calcCells').onclick=async()=>{try{await pushDraft(true);const j=await api('/api/learn/computed',{});setDraft(await api('/api/draft'));toast('Розрахованих комірок: '+j.computed+', VanKo: '+j.vanko);drawMap();}catch(e){toast(e.message,true);}};
+$('saveVer').onclick=async()=>{try{await pushDraft(true);const j=await api('/api/versions/save',{note:'збережено вручну'});toast('Збережено версією v'+String(j.version).padStart(4,'0')+' · CRC '+j.crc);}catch(e){toast(e.message,true);}};
+async function applyLearned(cells){
+ try{await pushDraft(true);const j=await api('/api/learn/apply',{cells,allow_big:$('applyBig').checked});
+  if(!j.cells){toast('Нема що застосовувати.');return;}
+  setDraft(await api('/api/draft'));toast('Застосовано комірок: '+j.cells+' · версія v'+String(j.version).padStart(4,'0')+' · розрахованих '+j.computed);addMsg('info','Застосовано навчене: '+j.cells+' комірок, версія v'+String(j.version).padStart(4,'0'));drawMap();}
+ catch(e){toast(e.message,true);}
+}
+$('applyAll').onclick=async()=>{const n=learnInfo.plan?.length||0;if(!n)return;
+ if(learnInfo.online&&!await ask('Онлайн-навчання ввімкнене','Плата зараз сама вчить робочу карту. Навчене з логів застосується в чернетку ПК; на плату програма його не пише. Застосувати?','Застосувати'))return;
+ if(!await ask('Застосувати навчене?',n+' комірок чернетки зміняться (вид «Зміна» — що саме). Висока впевненість — повністю, середня — наполовину, не більше ±'+(cfg.learn?.step_cap??150)+' мВ за раз'+($('applyBig').checked?' (межу знято галочкою)':'')+'. Поточна карта збережеться новою версією, розраховані комірки перерахуються.','Застосувати'))return;
+ applyLearned(null);};
+$('applyCell').onclick=()=>applyLearned([sel]);
+
+/* Профіль VanKo Flow (.json) — один файл карти для всіх пристроїв (рішення власника 21.12.2026). */
+$('mapOpen').onclick=()=>$('profFile').click();
+$('profFile').onchange=async e=>{
+ const file=e.target.files[0];e.target.value='';if(!file)return;
+ try{
+  if(file.size>2e6)throw Error('Файл завеликий.');
+  const j=await api('/api/profile/open',{text:await file.text(),name:file.name});
+  const what=j.kind==='vanko'?'Профіль VanKo Flow: з нього береться лише карта (offset '+sgn(j.offset)+(j.ve2e?', ve2e лишається у файлі':'')+'). Він же стане шаблоном для «Зберегти карту».':'Версія карти Digifant MAP Studio.';
+  if(!await ask('Відкрити в чернетку?',file.name+'\n\n'+what+'\n\nУся чернетка буде замінена (скасувати — «Скасувати»).','Відкрити'))return;
+  remember();draft=j.mv.map(r=>r.map(v=>v==null?null:Math.round(v)));
+  dState=j.state||draft.map(r=>r.map(v=>v==null?'empty':'manual'));pushDraft();mapM='d';drawMap();toast('Карту відкрито в чернетку.');
+ }catch(err){toast(file.name+': '+err.message+' Чернетку не змінено.',true);}
+};
+$('mapSave').onclick=async()=>{
+ try{await pushDraft(true);const j=await api('/api/profile/save',{});
+  toast('Збережено: '+j.path);
+  addMsg(j.ok?'info':'warn','Профіль VanKo збережено: '+j.path+' · '+j.template+(j.clipped?' · обрізано до меж: '+j.clipped:'')+(j.kept?' · порожні з шаблону: '+j.kept:'')+' · звірка '+(j.ok?'±2 мВ — так':'не збіглась ('+j.max_err_mv+' мВ)'));
+ }catch(e){toast('Не збережено: '+e.message,true);}
+};
+
+/* Версії карти (maps/digimap_map_vNNNN_….json, history.csv) */
+$('mapVersions').onclick=async()=>{
+ let j;try{j=await api('/api/versions');}catch(e){toast(e.message,true);return;}
+ const d=$('verDlg');const tb=$('verTable').tBodies[0];tb.replaceChildren();
+ const src={logs:'з логів',online:'онлайн (плата)',manual:'вручну',draft:'чернетка',review:'перевірка'};
+ for(const v of j.versions.slice().reverse()){const tr=document.createElement('tr');tr.dataset.f=v.file;
+  tr.innerHTML='<td><input type="radio" name="ver"></td><td></td><td></td><td></td><td></td><td></td>';
+  tr.cells[1].textContent='v'+String(v.version).padStart(4,'0');tr.cells[2].textContent=(v.created||'').replace('T',' ').slice(0,16);
+  tr.cells[3].textContent=src[v.source]||v.source;tr.cells[4].textContent=v.crc;tr.cells[5].textContent=v.note||'';tb.append(tr);}
+ if(!j.versions.length)tb.innerHTML='<tr><td colspan="6">Версій ще немає.</td></tr>';
+ txt('verFolder',j.folder);d.showModal();
+};
+const pickedVer=()=>{const x=$('verTable').querySelector('input:checked');return x?x.closest('tr').dataset.f:null;};
+$('verTable').onclick=e=>{const tr=e.target.closest('tr[data-f]');if(tr)tr.querySelector('input').checked=true;};
+$('verClose').onclick=()=>$('verDlg').close();
+$('verRestore').onclick=async()=>{const f=pickedVer();if(!f){toast('Виберіть версію.',true);return;}$('verDlg').close();
+ if(!await ask('Повернути версію?',f+'\n\nЧернетка ПК стане цією версією. Поточна чернетка спершу збережеться новою версією.','Повернути'))return;
+ try{setDraft(await api('/api/versions/restore',{file:f}));mapM='d';drawMap();toast('Версію повернуто в чернетку.');}catch(e){toast(e.message,true);}};
+$('verVanko').onclick=async()=>{const f=pickedVer();if(!f){toast('Виберіть версію.',true);return;}
+ try{const j=await api('/api/profile/save',{file:f});toast('Збережено: '+j.path);}catch(e){toast(e.message,true);}};
+$('verBoard').onclick=async()=>{const f=pickedVer();if(!f){toast('Виберіть версію.',true);return;}$('verDlg').close();writeBoard(f);};
+$('boardWrite').onclick=()=>writeBoard(null);
+async function writeBoard(file){
+ if(link.status!=='online'||link.link!=='wifi'){toast('Записати карту на плату можна лише по Wi-Fi (домашня мережа плати). Кабелем прошивка карту не приймає.',true);return;}
+ if(!await ask('Записати на плату?',(file||'Чернетка ПК')+'\n\nВся робоча карта плати буде замінена. Якщо на платі ввімкнено «G19 з робочої карти» (SA1 = 3), ЕБУ одразу отримає нову карту — робіть це на заглушеному двигуні. Попередню карту плата тримає в резервних версіях («Повернути попередню на платі»).','Записати'))return;
+ try{await pushDraft(true);const j=await api('/api/board/write',{file});
+  if(j.ok){toast('Карту записано на плату: '+j.cells+' комірок, CRC '+j.crc);addMsg('info','Робоча карта на платі замінена ('+(file||'чернетка')+'), CRC '+j.crc);}
+  else{toast('Плата прийняла карту, але CRC '+j.crc+' ≠ '+j.want+'. Перевірте карту на платі.',true);}
+ }catch(e){toast('Не записано: '+e.message,true);}
+}
+
+/* Отримати логи з FTP: синхронізація, розбір, самонавчання (події learn_* від програми) */
+$('syncBtn').onclick=async()=>{
+ if(!cfg.nas?.host){toast('Вкажіть NAS у «Налаштуваннях».',true);showTab('settings');return;}
+ const pass=$('sNasPass')?.value||'';
+ if(!cfg.has_password&&!pass){toast('Введіть пароль NAS у «Налаштуваннях» — він збережеться після вдалого підключення.',true);showTab('settings');$('sNasPass').focus();return;}
+ try{await pushDraft(true);await api('/api/learn/sync',{pass:pass||undefined});learnInfo.busy=true;$('syncBox').hidden=false;txt('syncStage','Починаю…');txt('syncText','');$('syncBar').style.width='0%';drawMap();}
+ catch(e){toast(e.message,true);}
+};
+$('syncStop').onclick=()=>api('/api/learn/stop',{}).catch(()=>{});
+$('syncClose').onclick=()=>{$('syncBox').hidden=true;};
+function onLearnStage(d){
+ $('syncBox').hidden=false;
+ const st={connect:'З’єднання',list:'Список',download:'Завантаження',review:'Позначки й ідеальна карта',parse:'Розбір'}[d.stage]||d.stage;
+ txt('syncStage',st+(d.of?' '+d.i+' з '+d.of:''));txt('syncText',d.text||d.name||'');
+ if(d.pct!=null)$('syncBar').style.width=d.pct+'%';else if(d.of)$('syncBar').style.width=Math.round(100*d.i/d.of)+'%';
+}
+function onLearnDone(d){
+ learnInfo.busy=false;$('syncBar').style.width='100%';
+ if(d.error){txt('syncStage','Не вдалося');txt('syncText',d.error);toast('FTP: '+d.error,true);}
+ else{txt('syncStage',d.stopped?'Зупинено':'Готово');txt('syncText',d.summary||'');if(cfg.nas&&$('sNasPass')?.value){$('sNasPass').value='';loadSettings();}}
+ if(d.report?.errors?.length)for(const x of d.report.errors.slice(0,10))addMsg('warn',x);
+ loadDraft();loadArchive();
+}
+
+/* Онлайн-навчання на платі (крок 4): стан пам’ятає плата; програма лише вмикає / вимикає командою */
+function drawOnline(){
+ const on=link.status==='online'&&!demo,sup=on&&olearn?.supported;
+ const b=$('olToggle');b.disabled=!sup;b.setAttribute('aria-checked',String(!!olearn?.on&&sup));b.firstChild.textContent=(sup?olearn.on?'увімкнено ':'вимкнено ':'стан невідомий ');
+ for(const id of ['olMask','olRestore','olReset'])$(id).disabled=!sup;
+ const last=cfg.online?.last_seen;
+ txt('olState',!on?'стан невідомий — плата не під’єднана'+(last!=null?' (востаннє: '+(last?'увімкнено':'вимкнено')+')':''):olearn?.supported===false?'прошивка без онлайн-навчання':!olearn?'чекаю стан з плати…':
+  'оновлень '+fint(olearn.updates)+', кадрів '+fint(olearn.frames)+', межа '+fint(olearn.limit)+', порядок '+fint(olearn.order)+', записів у flash '+fint(olearn.nvs_writes)+' · версія карти '+olearn.ver+(olearn.on?' · самонавчання з логів лише показує':''));
+}
+$('olToggle').onclick=async()=>{if(!olearn?.supported)return;const want=!olearn.on;
+ if(!await ask(want?'Увімкнути онлайн-навчання?':'Вимкнути онлайн-навчання?',want?'Плата потроху підтягуватиме робочу карту до рідного ДМРВ, поки ЕБУ працює від нього (SA1 = 1): не більше 10 мВ за раз і 150 мВ за поїздку. Поки воно ввімкнене, самонавчання з логів на ПК нічого не застосовує само.':'Плата перестане змінювати робочу карту. Вивчене лишається.',want?'Увімкнути':'Вимкнути'))return;
+ try{await api('/api/board/learn',{on:want,cells:mapView==='online'});toast('Онлайн-навчання '+(want?'увімкнено':'вимкнено')+' на платі.');addMsg('info','Онлайн-навчання на платі '+(want?'увімкнено':'вимкнено'));}catch(e){toast(e.message,true);}};
+function maskHex(){const b=new Uint8Array(32);for(const i of dMask)b[i>>3]|=1<<(i&7);return [...b].map(x=>x.toString(16).padStart(2,'0').toUpperCase()).join('');}
+$('olMask').onclick=async()=>{if(!await ask('Маску на плату?','На плату піде маска «не змінювати» з чернетки ПК: '+dMask.size+' комірок. Онлайн-навчання їх не чіпатиме.','Передати'))return;
+ try{await api('/api/board/learn',{mask:maskHex()});toast('Маску передано: '+dMask.size+' комірок.');}catch(e){toast(e.message,true);}};
+$('olRestore').onclick=async()=>{if(!await ask('Повернути попередню версію на платі?','Плата спершу збереже поточну навчену карту, потім поверне попередню версію робочої карти зі своїх резервних. Нова CRC збережеться версією «онлайн».','Повернути'))return;
+ try{await api('/api/board/learn',{restore:true});toast('Плата повернула попередню версію.');}catch(e){toast(e.message,true);}};
+$('olReset').onclick=async()=>{if(!await ask('Скинути лічильники?','Лічильники «від скидання» онлайн-навчання на платі обнуляться. Карта не зміниться.','Скинути'))return;
+ try{await api('/api/board/learn',{reset:true,cells:true});}catch(e){toast(e.message,true);}};
+
+/* ---------- VE: наповнення циліндрів ----------
+   Витрата повітря за 100 % VE — з тиску, обертів і об’єму (ідеальний газ, 4-тактний двигун).
+   Характеристика «напруга G19 → кг/год»: з VanKo Flow 3.4.2 (автор поділився напрацюваннями) —
+   крива Bosch 0 280 218 116 і таблиця скетчу 2E_vaz116_sm (k = 0), лише монотонна частина.
+   Для ABK автор її не перевіряв: це орієнтир, доки не знято власних точок. */
+const G19_FLOW=[[293.0,0.5],[390.6,1.12],[585.9,1.75],[781.2,2.38],[839.8,6.12],[859.4,6.75],[937.5,9.65],[957.0,11.91],[996.1,15.5],[1054.7,16.18],[1113.3,17.08],[1171.9,17.98],[1230.5,18.88],[1269.5,19.77],[1308.6,20.67],[1367.2,21.57],[1425.8,22.47],[1464.8,23.37],[1503.9,24.27],[1543.0,25.16],[1582.0,26.06],[1621.1,26.96],[1660.2,28.31],[1699.2,29.66],[1718.8,30.55],[1757.8,31.45],[1777.3,32.35],[1796.9,33.25],[1816.4,34.15],[1835.9,35.05],[1855.5,35.95],[1875.0,36.84],[1914.1,37.74],[1953.1,38.64],[1992.2,39.84],[2011.7,41.25],[2031.2,42.66],[2050.8,44.06],[2089.8,45.47],[2148.4,46.88],[2187.5,48.28],[2207.0,49.69],[2226.6,51.09],[2246.1,52.5],[2285.2,53.91],[2324.2,55.31],[2343.8,56.72],[2363.3,58.12],[2382.8,59.53],[2402.3,60.94],[2421.9,62.34],[2441.4,63.75],[2460.9,65.16],[2480.5,66.56],[2500.0,67.97],[2519.5,69.38],[2539.1,70.78],[2578.1,72.19],[2597.7,73.59],[2636.7,75.0],[2656.2,77.23],[2695.3,79.45],[2734.4,81.68],[2773.4,83.91],[2793.0,86.13],[2832.0,88.36],[2871.1,90.59],[2890.6,92.81],[2910.2,95.04],[2929.7,97.27],[2949.2,99.49],[2968.8,101.72],[2988.3,103.95],[3027.3,106.17],[3046.9,108.4],[3066.4,110.62],[3105.5,112.85],[3144.5,115.08],[3164.1,117.3],[3203.1,119.53],[3242.2,121.76],[3261.7,123.98],[3281.2,126.21],[3339.8,128.44],[3398.4,133.57],[3457.0,140.06],[3476.6,143.42],[3496.1,146.78],[3515.6,155.18],[3535.2,163.58],[3554.7,166.94],[3574.2,170.3],[3593.8,173.66],[3632.8,178.7],[3671.9,183.73],[3691.4,187.09],[3710.9,192.13],[3730.5,197.17],[3750.0,200.53],[3769.5,203.89],[3789.1,207.25],[3808.6,210.61],[3847.7,213.97],[3867.2,228.76],[3906.2,243.04],[3925.8,247.66],[3945.3,252.36],[3964.8,257.15],[4003.9,266.94],[4062.5,279.73],[4082.0,295.58],[4140.6,308.79],[4199.2,324.64],[4257.8,335.21],[4277.3,340.49],[4296.9,345.77],[4316.4,351.52],[4335.9,359.14],[4355.5,389.61],[4414.1,420.08],[4433.6,427.7],[4453.1,435.31],[4472.7,442.93],[4492.2,450.55],[4511.7,458.16],[4531.2,469.59],[4550.8,481.02],[4609.4,496.25],[4648.4,511.48],[4668.0,519.1],[4687.5,526.72],[4707.0,534.34],[4726.6,541.95]];
+function interpPts(pts,x,xi,yi){if(x==null||x<pts[0][xi]||x>pts.at(-1)[xi])return null;let j=1;while(pts[j][xi]<x)j++;const a=pts[j-1],b=pts[j];return a[yi]+(b[yi]-a[yi])*(x-a[xi])/(b[xi]-a[xi]);}
+const flowOf=mv=>interpPts(G19_FLOW,mv,0,1);            // мВ G19 → кг/год
+const mvOfFlow=q=>interpPts(G19_FLOW,q,1,0);            // кг/год → мВ G19
+let veT=store.get('veT',20),veDisp=store.get('veDisp',1.984);
+const q100=(rpm,kpa)=>veDisp*kpa*rpm*30/(287.05*(273.15+veT));   // кг/год за 100 % VE
+function veOf(mv,rpm,kpa){if(mv==null||!(rpm>=300)||!(kpa>=15))return null;const q=flowOf(mv),t=q100(rpm,kpa);return q==null||!t?null:100*q/t;}
+function mvOfVe(ve,rpm,kpa){if(!(rpm>=300)||!(kpa>=15))return null;const m=mvOfFlow(ve/100*q100(rpm,kpa));return m==null?null:Math.round(m);}
+const veNodeOk=(r,c)=>info.rpm[c]>=300&&info.rpm[c]<7000&&info.kpa[r]>=15;
+
+/* ---------- Журнал: запис і сесії ---------- */
+const MAX_FRAMES=600000;   // ≈50 хв при 200 кадрах/с
+function newSession(label,src,file=''){const s={id:++sessionId,label,src,file,frames:[],crc:info.work_crc,cache:null};sessions.push(s);return s;}
+function recordFrame(d){
+ if(!recSession){recSession=newSession(demo?'Демо':'Плата','rec');refreshSessions();}
+ const prev=recSession.frames.at(-1);
+ const f={t:d.t,seq:d.seq,pc:d._pc??Date.now(),rpm:d.rpm,hz:d.hz??null,map:d.map,kpa:d.kpa??kpaOf(d.map),maf:d.maf,g19:d.g19,lam:d.lamon?d.lam:null,g19m:d.g19m,run:!!d.run,byp:!!d.byp,fl:d.fl|0,mode:d.mode|0,lamon:!!d.lamon};
+ f.el=prev?prev.el+Math.max(0,f.t-prev.t>60000||f.t<prev.t?100:f.t-prev.t):0;
+ recSession.frames.push(f);recSession.cache=null;
+ if(totalFrames()>=MAX_FRAMES){recording=false;toast('Досягнуто '+MAX_FRAMES.toLocaleString('uk-UA')+' кадрів. Експортуйте й очистіть журнал.',true);refreshAll();}
+}
+const totalFrames=()=>sessions.reduce((n,s)=>n+s.frames.length,0);
+$('record').onclick=()=>{
+ if(recording){recording=false;recSession=null;toast('Запис зупинено. Сеанс — на вкладці «Журнал».');}
+ else{if(!demo&&link.status!=='online'){toast('Спочатку під’єднайте плату або ввімкніть демо.',true);return;}recording=true;recSession=null;toast('Запис у журнал програми розпочато.');}
+ refreshAll();
+};
+function refreshSessions(){
+ for(const id of ['logSession','anSession']){const s=$(id),prev=s.value;s.replaceChildren();
+  for(const x of sessions){const o=new Option('#'+x.id+' · '+x.label+' · '+x.frames.length.toLocaleString('uk-UA')+' кадрів'+(x.file?' · '+x.file:''),String(x.id));s.add(o);}
+  if(sessions.some(x=>String(x.id)===prev))s.value=prev;else if(sessions.length)s.value=String(sessions.at(-1).id);}
+}
+
+/* Імпорт: лог плати (CSV з картки / NAS) і власний експорт. Нічого не додається, поки всі файли не пройшли перевірку. */
+const BOARD_COLS=['timestamp_ms','rpm','map_voltage_v','reference_voltage_v','flags'];
+const OWN_COLS=['board_ms','rpm','map_v','maf_v'];
+function logDate(name){const m=String(name).match(/dmrv_(\d{4}-\d\d-\d\d)_/)||String(name).match(/_up(\d{4}-\d\d-\d\d)_/);return m?m[1]:null;}
+function parseLog(text,name){
+ const lines=text.replace(/^﻿/,'').split(/\r\n|\r|\n/);
+ const meta={};let i=0;
+ while(i<lines.length&&(lines[i].startsWith('#')||!lines[i].trim())){const m=lines[i].match(/work_map_crc32=([0-9A-Fa-f]{8})/);if(m)meta.crc=m[1].toUpperCase();const fw=lines[i].match(/fw=(\S+)/);if(fw)meta.fw=fw[1];
+  const ke=lines[i].match(/map_kpa_est=([-\d.]+)\+([-\d.]+)\*U/);if(ke)meta.scale={off:+ke[1],slope:+ke[2]};
+  const vr=lines[i].match(/mcp4725_vref_mv=(\d+)\s+g19_load_comp=([\d.]+)/);if(vr){meta.vref=+vr[1];meta.g19comp=+vr[2];}i++;}
+ const nd=logDate(name),leak=cfg.lambda?.leak_fixed||'2026-12-20';meta.lamInvalid=!!(nd&&leak&&nd<leak);
+ if(meta.lamInvalid)meta.note='лямбда недійсна: підсмоктування (лог до '+leak+')';
+ const sc=meta.scale||scale;meta.scaleSrc=meta.scale?'з логу':'з налаштувань';
+ if(i>=lines.length)throw Error('немає заголовка таблиці');
+ const head=lines[i].split(',').map(x=>x.trim().toLowerCase());const col=new Map(head.map((k,j)=>[k,j]));
+ const board=BOARD_COLS.every(k=>col.has(k)),own=OWN_COLS.every(k=>col.has(k));
+ if(!board&&!own)throw Error('це не лог плати і не запис Digifant MAP Studio (немає полів '+(col.has('timestamp_ms')?BOARD_COLS:OWN_COLS).filter(k=>!col.has(k)).join(', ')+')');
+ const frames=[];
+ const num=(row,k,lo,hi,ln,opt=true)=>{if(!col.has(k))return null;const s=(row[col.get(k)]??'').trim();if(s===''){if(opt)return null;throw Error('рядок '+ln+': порожнє поле '+k);}const v=Number(s.replace(',','.'));if(!Number.isFinite(v)||v<lo||v>hi)throw Error('рядок '+ln+': поле '+k+' = «'+s+'»');return v;};
+ let prevT=null,el=0;
+ for(i=i+1;i<lines.length;i++){
+  const l=lines[i];if(!l.trim()||l.startsWith('#'))continue;
+  const row=l.split(',');if(row.length!==head.length)throw Error('рядок '+(i+1)+': '+row.length+' полів замість '+head.length);
+  const ln=i+1;let f;
+  if(board){
+   const fl=num(row,'flags',0,255,ln,false)|0,map=num(row,'map_voltage_v',-1,6,ln),maf=num(row,'reference_voltage_v',-1,6,ln);
+   const lamRaw=num(row,'lambda_v',-1,3,ln),lamOff=num(row,'lambda_offset_mv',-1000,1000,ln),byp=num(row,'bypass',0,1,ln);
+   // Лямбда скрізь виправлена на зсув маси: lambda_v + lambda_offset_mv / 1000 (крок 3, п. 14); до усунення підсмоктування — недійсна
+   const lam=lamRaw==null||meta.lamInvalid?null:lamRaw+(lamOff??meta.lamOff??0)/1000;
+   const g19c=num(row,'g19_code',0,4095,ln),ecu=num(row,'ecu_src',0,3,ln),ph=col.has('phase')?(row[col.get('phase')]||'').trim():'';
+   f={t:num(row,'timestamp_ms',0,1e13,ln,false),pc:null,rpm:num(row,'rpm',0,20000,ln)??0,hz:num(row,'pulse_hz',0,1e5,ln),map,kpa:num(row,'map_kpa',0,400,ln)??kpaScaled(map,sc),maf,g19code:g19c,g19:g19c==null?null:g19c*(meta.vref||5090)/4096*(meta.g19comp||1.016)/1000,lam,lamRaw,g19m:fl&64?4:byp===1?3:null,ecu:ecu??null,phase:ph||null,ol:!!(fl&128),run:!(fl&4),byp:byp===1||(map==null&&maf!=null&&!(fl&1)),fl,mode:num(row,'mode',0,255,ln)??0,lamon:lam!=null};
+  }else{
+   f={t:num(row,'board_ms',0,1e13,ln,false),pc:num(row,'pc_time_ms',0,1e14,ln),rpm:num(row,'rpm',0,20000,ln)??0,hz:num(row,'hz',0,1e5,ln),map:num(row,'map_v',-1,6,ln),kpa:num(row,'kpa',0,400,ln),maf:num(row,'maf_v',-1,6,ln),g19:num(row,'g19_v',-1,6,ln),lam:num(row,'lam_v',-1,3,ln),g19m:num(row,'g19m',0,5,ln),ecu:num(row,'ecu_src',0,3,ln),phase:col.has('phase')?(row[col.get('phase')]||'').trim()||null:null,run:num(row,'run',0,1,ln)===1,byp:num(row,'byp',0,1,ln)===1,fl:num(row,'fl',0,255,ln)|0,mode:num(row,'mode',0,255,ln)|0};
+   f.lamon=f.lam!=null;if(f.kpa==null)f.kpa=kpaScaled(f.map,sc);
+  }
+  if(prevT!=null){const d=f.t-prevT;el+=d<0||d>60000?100:d;}prevT=f.t;f.el=el;
+  frames.push(f);
+ }
+ if(!frames.length)throw Error('немає жодного рядка даних');
+ for(const f of frames)if(f.g19!=null&&f.g19code==null)f.g19code=null;
+ return {frames,meta,kind:board?'Лог плати':'Запис ПК'};
+}
+async function importLogs(files){
+ let parsed=[],size=0;
+ try{
+  for(const file of files){size+=file.size;if(size>80e6)throw Error('Разом до 80 МБ за раз.');
+   try{const text=await file.text();
+    if(/^\uFEFF?(sep=.\r?\n)?source[;,\t]session[;,\t]/i.test(text)){const v=parseVankoLog(text,file.name);
+     for(const s of v.sessions)parsed.push({file:file.name,frames:s.frames,summary:s.summary||null,meta:{crc:s.crc},kind:'VanKo'+(s.summary?' · зведення':'')+(s.mode==='LAMBDA_NB'?' · лямбда':s.mode==='REFERENCE_MAF'?' · ДМРВ':'')});}
+    else parsed.push({file:file.name,marks:file.marks||null,verdict:file.verdict||'',...parseLog(text,file.name)});}
+   catch(e){throw Error(file.name+': '+e.message);}}
+  const add=parsed.reduce((n,p)=>n+p.frames.length,0);
+  if(totalFrames()+add>MAX_FRAMES)throw Error('Разом можна відкрити '+MAX_FRAMES.toLocaleString('uk-UA')+' кадрів. Очистіть журнал або виберіть менше файлів.');
+ }catch(e){toast(e.message+' Нічого не додано.',true);return;}
+ let last;
+ for(const p of parsed){const s=newSession(p.kind,'import',p.file);s.frames=p.frames;s.crc=p.meta.crc||'';s.scaleSrc=p.meta.scaleSrc;s.note=p.meta.note||'';s.marks=p.marks||null;s.verdict=p.verdict||'';s.summary=p.summary||null;last=s;}
+ refreshSessions();$('logSession').value=$('anSession').value=String(last.id);logIndex=0;if(last.summary){showTab('analysis');toast('Зведення VanKo відкрито на вкладці «Аналіз» (без графіків).');return;}
+ toast('Додано сеансів: '+parsed.length+' · кадрів: '+parsed.reduce((n,p)=>n+p.frames.length,0).toLocaleString('uk-UA'));
+ showTab('log');
+}
+/* ---------- Архів логів (крок 3, п. 11): Документи/Digifant MAP/logs + index.sqlite ---------- */
+let arcFiles=[],nasPicked=new Set();
+const kb=n=>n>=1048576?fmt(n/1048576,1)+' МБ':Math.max(1,Math.round(n/1024))+' КБ';
+const REVIEW={checked:'перевірено',unchecked:'не перевірено',rejected:'відхилено',mismatch:'позначки не до цього файлу'};
+const STATE={whole:'цілий',truncated:'обрізаний',incomplete:'неповний',error:'помилка'};
+async function loadArchive(){try{const j=await api('/api/archive');arcFiles=j.files.slice().reverse();txt('arcFolder',j.folder);}catch{}drawNas();}
+function drawNas(){
+ const t=$('nasTable').tBodies[0];t.replaceChildren();
+ if(!arcFiles.length){t.innerHTML='<tr><td colspan="9" style="text-align:left;color:var(--muted)">Архів порожній. «Отримати логи з FTP» або скопіюйте логи в папку архіву.</td></tr>';}
+ for(const f of arcFiles){const tr=document.createElement('tr');tr.dataset.n=f.name;
+  tr.innerHTML='<td><input type="checkbox"></td><td style="text-align:left"></td><td></td><td></td><td></td><td></td><td></td><td></td><td><input type="checkbox" class="skip"></td>';
+  tr.cells[0].firstChild.checked=nasPicked.has(f.name);tr.cells[1].textContent=f.name;tr.cells[2].textContent=kb(f.size||0);
+  tr.cells[3].textContent=STATE[f.state]||f.state||'—';
+  const ri=f.review_info;tr.cells[4].textContent=(REVIEW[f.review]||f.review)+(ri&&ri.verdict?' · '+ri.verdict+(ri.ranges?' ('+ri.ranges+')':''):'');tr.cells[4].title=ri&&ri.codes?ri.codes.join(', '):'';
+  tr.cells[5].textContent=f.used?'так':(f.why||'—');tr.cells[6].textContent=f.accepted_s!=null?fmt(f.accepted_s,0)+' с':'—';
+  tr.cells[6].title=f.reasons?Object.entries(f.reasons).sort((a,b)=>b[1]-a[1]).map(([k,v])=>k+': '+v).join('\n'):'';
+  tr.cells[7].textContent=f.lambda_note?'недійсна':f.lambda_valid===false?'немає':f.lambda_offset_v!=null?'зсув '+sgn(f.lambda_offset_v*1000)+' мВ':'—';tr.cells[7].title=f.lambda_note||'';
+  tr.cells[8].firstChild.checked=!!f.skip;t.append(tr);}
+ $('nasGet').disabled=!nasPicked.size;$('vkSave').disabled=!nasPicked.size;
+ txt('nasSel',nasPicked.size?'Вибрано: '+nasPicked.size:'');
+ const used=arcFiles.filter(f=>f.used).length;
+ txt('arcSum',arcFiles.length?'Логів в архіві: '+arcFiles.length+' · у карті: '+used+' · не перевірено: '+arcFiles.filter(f=>f.review==='unchecked').length+(learnInfo.learned?' · навчено вузлів: '+learnInfo.learned.cells.flat().filter(x=>x&&x.level!=='low').length:''):'');
+}
+$('nasTable').tBodies[0].onclick=async e=>{const tr=e.target.closest('tr[data-n]');if(!tr)return;const n=tr.dataset.n;
+ if(e.target.classList.contains('skip')){try{await api('/api/archive/skip',{name:n,skip:e.target.checked});loadArchive();}catch(err){toast(err.message,true);}return;}
+ if(nasPicked.has(n))nasPicked.delete(n);else nasPicked.add(n);drawNas();};
+$('nasAll').onclick=()=>{if(nasPicked.size===arcFiles.length)nasPicked.clear();else arcFiles.forEach(f=>nasPicked.add(f.name));drawNas();};
+$('logNas').onclick=()=>{$('nasBox').hidden=!$('nasBox').hidden;if(!$('nasBox').hidden)loadArchive();};
+$('nasClose').onclick=()=>{$('nasBox').hidden=true;};
+$('arcSync').onclick=()=>$('syncBtn').click();
+async function arcTexts(names){const out=[];for(const n of names){const j=await api('/api/archive/file?name='+encodeURIComponent(n));out.push(j);}return out;}
+$('nasGet').onclick=async()=>{
+ const names=arcFiles.filter(f=>nasPicked.has(f.name)).map(f=>f.name).reverse();
+ $('nasGet').disabled=true;txt('nasHint','Відкриваю '+names.length+' лог(ів)…');
+ try{const files=await arcTexts(names);await importLogs(files.map(f=>Object.assign(new File([f.text],f.name,{type:'text/csv'}),{marks:f.marks,verdict:f.verdict})));nasPicked.clear();drawNas();txt('nasHint','Відкрито: '+files.length+'.');}
+ catch(e){txt('nasHint','Не вдалося: '+e.message);toast(e.message,true);}
+ finally{$('nasGet').disabled=!nasPicked.size;}
+};
+$('vkSave').onclick=()=>saveForVanko(arcFiles.filter(f=>nasPicked.has(f.name)).map(f=>f.name).reverse());
+$('csvFile').onchange=e=>{const f=[...e.target.files];e.target.value='';if(f.length)importLogs(f);};
+for(const id of ['logImport','logImport2','anImport'])$(id).onclick=()=>$('csvFile').click();
+$('logExport').onclick=()=>{
+ const s=curLogSession();if(!s)return;
+ const head='pc_time_ms,board_ms,elapsed_ms,rpm,hz,map_v,kpa,maf_v,g19_v,lam_v,g19m,ecu_src,phase,run,byp,fl,mode';
+ const v=(x,n)=>x==null?'':Number(x).toFixed(n);
+ const rows=s.frames.map(f=>[f.pc??'',f.t,f.el,Math.round(f.rpm),v(f.hz,2),v(f.map,3),v(f.kpa,1),v(f.maf,3),v(f.g19,3),v(f.lam,3),f.g19m??'',f.ecu??'',f.phase??'',f.run?1:0,f.byp?1:0,f.fl,f.mode].join(','));
+ saveFile('digimap_pc_'+stamp()+'.csv','# Digifant MAP Studio '+APP.version+' session='+s.id+' source='+(s.src==='import'?'import:'+s.file.replace(/[^\x21-\x7e]/g,'_'):(s.label==='Демо'?'demo':'board'))+(s.crc?' work_map_crc32='+s.crc:'')+'\n'+head+'\n'+rows.join('\n')+'\n');
+};
+$('logClear').onclick=async()=>{if(!sessions.length)return;if(!await ask('Очистити журнал?','Усі записані й відкриті сеанси буде прибрано з програми. Файли на диску залишаться.','Очистити'))return;sessions=[];recSession=null;recording=false;refreshSessions();refreshAll();};
+
+/* ---------- Сумісність з VanKo Flow (крок 3, пп. 22–25) ----------
+   Журнал VanKo: «;», UTF-8 з BOM, CRLF, 40 колонок. Наш лог → журнал VanKo і назад. VanKo читає з журналу
+   лише вхід A3 (одна роль на сеанс; maf_u8 і ref_minus_dac_* при відкритті перераховує сам), тож типово
+   ДМРВ і лямбда — у двох файлах. */
+const VK_HEAD='source;session;elapsed_ms;device_ms;rpm;a6_adc;filtered_adc;map_kpa_est;a3_adc;dac_code;dac_volt_est;phase;status;hz;map_axis_adc;profile_crc;flags;offset;bit0;bit1;bit2;bit3;bit4;bit5;bit6;bit7;bit8;bit9;bit10;a3_mode;a3_volt_est;a3_state;maf_u8;ref_minus_dac_mv;in_summary;node_rpm;node_adc;dac_u8;ref_minus_dac_u8;node_kpa_est';
+const VK_PHASES=['Зупинено','Пуск','Перехід','Робота'],VK_PH_OF={STOP:0,CRANK:1,TRANS:2,RUN:3};
+const vkKpa=a=>10.666666667+a*(5/1024)*(28/1.5),vkVolts=d=>d*5/4096,VK_ADC_PER_V=200.6;
+function vkNearest(axis,v){let b=0;for(let i=1;i<axis.length;i++)if(Math.abs(axis[i]-v)<Math.abs(axis[b]-v))b=i;return b;}
+function vkRows(frames,mode,joint,session,crc16,status){
+ // mode: 'maf' | 'lambda'. Проріджування до ≈30 Гц; байпас пропускається; лямбда — останнє опитування не старше 150 мс.
+ const out=[];let lastT=-1e18,t0=null,lamV=null,lamT=-1e18,runSince=null;
+ for(const f of frames){
+  if(f.lamRaw!=null||f.lam!=null){lamV=f.lam;lamT=f.t;}
+  if(f.byp)continue;if(f.map==null||f.maf==null||f.g19==null)continue;
+  if(f.t-lastT<33)continue;lastT=f.t;if(t0==null)t0=f.t;
+  const rpm=Math.min(6999,Math.max(0,Math.round(f.rpm)));
+  let ph=f.phase!=null&&VK_PH_OF[f.phase]!=null?VK_PH_OF[f.phase]:null;
+  if(ph==null){if(rpm<50){ph=0;runSince=null;}else if(rpm<250){ph=1;runSince=null;}else{if(runSince==null&&rpm>=400)runSince=f.t;ph=runSince!=null&&f.t-runSince>=2000?3:2;}}
+  const raw=Math.round(clamp(f.map*VK_ADC_PER_V,0,1023)),used=ph<=1?127.5:raw;
+  const dac=Math.round(clamp(f.g19code??f.g19*1000*4096/5000,0,4050));
+  const lamOk=lamV!=null&&f.t-lamT<=150;
+  const a3maf=Math.round(clamp(f.maf*1024/5,0,1023)),a3lam=lamOk?Math.round(clamp(lamV*1024/5,0,1023)):null;
+  const a3=mode==='lambda'?a3lam:a3maf;
+  if(mode==='lambda'&&a3==null)continue;
+  const inV=a3*5/1024;let band,ok=false,dmv='',d8='';
+  if(mode==='lambda'&&inV>1)band='OVER';else if(a3===0||a3===1023)band='RAIL';
+  else if(mode==='lambda'){band=inV<0.30?'LOW':inV>=0.60?'HIGH':'TRANSITION';ok=true;}
+  else if(status&4)band='I2C';else{band='';ok=true;}
+  if(mode==='maf'&&ok){dmv=((inV-vkVolts(dac))*1000).toFixed(2);d8=Math.floor(a3/4)-Math.floor(dac/16);}
+  let mafU8=mode==='maf'?Math.floor(a3/4):'';
+  if(joint&&mode==='lambda'){mafU8=Math.floor(a3maf/4);dmv=((a3maf*5/1024-vkVolts(dac))*1000).toFixed(2);d8=Math.floor(a3maf/4)-Math.floor(dac/16);}
+  const inSum=ok&&ph===3&&rpm>0&&raw>5&&raw<1018&&used>=0&&used<=1020&&!(status&5);
+  const ni=inSum?vkNearest(VK_ADC,used):null,nj=inSum?vkNearest(RPM_AXIS,rpm):null;
+  out.push(['NANO',session,Math.round(f.t-t0),Math.round(f.t)>>>0,rpm,raw,raw,vkKpa(raw).toFixed(2),a3,dac,vkVolts(dac).toFixed(4),VK_PHASES[ph],status,30,used,crc16,'','',...Array(11).fill(''),
+   mode==='lambda'?'LAMBDA_NB':'REFERENCE_MAF',inV.toFixed(5),band,mafU8,dmv,inSum?1:0,inSum?RPM_AXIS[nj]:'',inSum?VK_ADC[ni]:'',Math.floor(dac/16),d8,inSum?vkKpa(VK_ADC[ni]).toFixed(3):''].join(';'));
+ }
+ return out;
+}
+async function saveForVanko(names){
+ const what=cfg.vanko?.save||'both';
+ const now=new Date(),p2=n=>String(n).padStart(2,'0'),tag=now.getFullYear()+p2(now.getMonth()+1)+p2(now.getDate())+'_'+p2(now.getHours())+p2(now.getMinutes())+p2(now.getSeconds());
+ const done=[];
+ try{
+  if(what!=='profile'){
+   if(!names.length){toast('Виберіть логи в архіві.',true);return;}
+   const files=await arcTexts(names);const parts={maf:[],lambda:[]};const joint=!!cfg.vanko?.joint_log;let sess=0,skipped=[];
+   for(const f of files){
+    const p=parseLog(f.text,f.name);
+    if(!p.frames.some(x=>x.g19!=null)){skipped.push(f.name);continue;}
+    const st=p.frames.some(x=>x.g19!=null)?0:4;const crc=(p.meta.crc||'0000').slice(-4).toUpperCase();sess++;
+    if(joint)parts.lambda.push(...vkRows(p.frames,'lambda',true,sess,crc,st));
+    else{parts.maf.push(...vkRows(p.frames,'maf',false,sess,crc,st));if(p.frames.some(x=>x.lam!=null))parts.lambda.push(...vkRows(p.frames,'lambda',false,sess,crc,st));}
+   }
+   if(skipped.length)addMsg('warn','Для VanKo не збережено (старий лог без g19_code — немає коду ЦАП): '+skipped.join(', '));
+   for(const [k,rows] of Object.entries(parts)){if(!rows.length)continue;
+    for(let i=0,part=1;i<rows.length;i+=50000,part++){
+     const name='DMRV_'+tag+(joint?'':'_'+k)+(part>1?'_part'+part:'')+'.csv',chunk=rows.slice(i,i+50000);
+     const text='\uFEFF'+[VK_HEAD,...chunk].join('\r\n')+'\r\n';
+     const back=parseVankoLog(text,name);const n=back.sessions.reduce((a,s)=>a+s.frames.length,0);
+     if(n!==chunk.length)throw Error(name+': після збереження прочитано '+n+' рядків замість '+chunk.length);
+     await saveFile(name,text);done.push(name+' ('+chunk.length+' кадрів)');}}
+  }
+  if(what!=='log'){const j=await api('/api/profile/save',{});done.push(j.path.split(/[\\/]/).pop()+(j.clipped?' · обрізано '+j.clipped:'')+(j.kept?' · порожні з шаблону '+j.kept:''));}
+  if(done.length)addMsg('info','Для VanKo збережено: '+done.join('; '));
+ }catch(e){toast('VanKo: '+e.message,true);}
+}
+function vkSplit(line,sep){if(!line.includes('"'))return line.split(sep).map(x=>x.trim());const out=[];let v='',q=false;for(let k=0;k<line.length;k++){const ch=line[k];if(q){if(ch==='"'){if(line[k+1]==='"'){v+='"';k++;}else q=false;}else v+=ch;}else if(ch===sep){out.push(v.trim());v='';}else if(ch==='"'&&!v.trim())q=true;else v+=ch;}if(q)throw Error('незакриті лапки');out.push(v.trim());return out;}
+// Журнал VanKo Flow → сеанси програми. Нічого не додається, поки весь файл не пройшов перевірку.
+function parseVankoLog(text,name){
+ const lines=text.replace(/^\uFEFF/,'').split(/\r\n|\r|\n/);let i=/^sep=[;,\t]$/i.test(lines[0])?1:0;
+ const head=lines[i]||'',sep=head.includes(';')?';':head.includes('\t')?'\t':',';
+ const keys=vkSplit(head,sep).map(x=>x.toLowerCase()),col=new Map(keys.map((k,j)=>[k,j]));
+ const summary=col.has('mean_v')&&col.has('node_adc')&&!col.has('elapsed_ms');
+ const need=summary?['source','session','node_rpm','node_adc','n','mean_v','min_v','max_v']:['source','session','elapsed_ms','device_ms','rpm','a6_adc','filtered_adc','a3_adc','dac_code','phase'];
+ for(const k of need)if(!col.has(k))throw Error('немає поля '+k);
+ const vref=cfg.vanko?.vref_mv||5000;const sessions=[];let cur=null;
+ for(i=i+1;i<lines.length;i++){const l=lines[i];if(!l.trim())continue;
+  const row=vkSplit(l,sep);if(row.length!==keys.length)throw Error('Рядок '+(i+1)+': '+row.length+' полів замість '+keys.length);
+  const fld=k=>(row[col.get(k)]??'').trim();
+  const num=(k,lo,hi,opt=false)=>{const s=fld(k).replace(',','.');if(s===''){if(opt)return null;throw Error('Рядок '+(i+1)+', поле '+k);}const v=Number(s);if(!Number.isFinite(v)||v<lo||v>hi)throw Error('Рядок '+(i+1)+', поле '+k);return v;};
+  const src=fld('source');if(!['NANO','DEMO'].includes(src))throw Error('Рядок '+(i+1)+', поле source');
+  const sess=num('session',0,2147483647),crc=fld('profile_crc')||'',mode=col.has('a3_mode')?fld('a3_mode'):(fld('a3_adc')?'REFERENCE_MAF':'OFF');
+  if(summary){
+   const key=sess+'/'+crc+'/'+mode;if(!cur||cur.key!==key){cur={key,summary:new Map(),frames:[],crc,mode,src};sessions.push(cur);}
+   const c=RPM_AXIS.indexOf(num('node_rpm',0,7000)),r=VK_ADC.indexOf(num('node_adc',0,1020));if(r<0||c<0)throw Error('Рядок '+(i+1)+': невідома комірка');
+   const n=num('n',1,50000),mean=num('mean_v',0,5)*1000;const lamMode=mode==='LAMBDA_NB';
+   const p={r,c,n,sum:lamMode?0:mean*n,min:lamMode?0:num('min_v',0,5)*1000,max:lamMode?0:num('max_v',0,5)*1000,rich:lamMode&&col.has('nb_high_n')?num('nb_high_n',0,n):0,lamN:lamMode?n:0,veSum:0,veN:0};
+   if(lamMode&&!cur.summary.has(r*16+c))p.n=0;cur.summary.set(r*16+c,p);continue;}
+  const el=num('elapsed_ms',0,Number.MAX_SAFE_INTEGER);
+  const key=sess+'/'+crc+'/'+mode;
+  if(!cur||cur.key!==key||(cur.frames.length&&el-cur.frames.at(-1).el>60000)||(cur.frames.length&&el<cur.frames.at(-1).el)){cur={key,frames:[],crc,mode,src};sessions.push(cur);}
+  const filt=num('filtered_adc',0,1023),a3=num('a3_adc',0,1023,true),dac=num('dac_code',0,4095);
+  const phs=fld('phase');let ph=VK_PHASES.indexOf(phs);if(ph<0)ph=num('phase',0,3);
+  const mapV=filt/VK_ADC_PER_V,a3v=a3==null?null:a3*5/1024;
+  cur.frames.push({t:num('device_ms',0,4294967295),el,pc:null,rpm:num('rpm',0,20000),hz:null,map:mapV,kpa:kpaScaled(mapV),maf:mode==='REFERENCE_MAF'?a3v:null,g19:dac*vref/4096/1000,g19code:dac,
+   lam:mode==='LAMBDA_NB'?a3v:null,g19m:4,run:ph>=1,byp:false,fl:0,mode:0,phase:['STOP','CRANK','TRANS','RUN'][ph],vk:{profile_crc:crc,offset:fld('offset'),flags:fld('flags')}});
+ }
+ if(!sessions.length)throw Error('немає жодного рядка даних');
+ return {sessions,summary};
+}
+
+/* ---------- Журнал: перегляд ---------- */
+let logView='graph',logSpan=0,logIndex=0,logHover=null,logPage=0;
+const logChans=chans.map(c=>({...c}));const logLam={...lamChan};
+makeLegend($('logLegend'),[...logChans,logLam],()=>drawLog());
+const curLogSession=()=>sessions.find(s=>String(s.id)===$('logSession').value);
+function tLabel(ms){const n=Math.max(0,ms),m=Math.floor(n/60000),s=Math.floor(n%60000/1000);return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0')+','+String(Math.floor(n%1000)).padStart(3,'0');}
+function drawLog(){
+ if(tab!=='log')return;
+ const s=curLogSession();$('logEmpty').hidden=!!s;$('logArea').hidden=!s;txt('logCount',sessions.length?totalFrames().toLocaleString('uk-UA')+' кадрів':'');
+ $('logExport').disabled=!s;$('logClear').disabled=!sessions.length;
+ if(!s)return;
+ const a=s.frames;if(!a.length){txt('logHint','Сеанс порожній.');return;}
+ logIndex=clamp(logIndex,0,a.length-1);
+ txt('logHint',a.length.toLocaleString('uk-UA')+' кадрів · '+tLabel(a.at(-1).el)+' · '+(s.src==='import'?'файл '+s.file:'запис цієї програми')+(s.crc?' · робоча карта '+s.crc:'')+(s.scaleSrc?' · шкала ДАД '+s.scaleSrc:'')+(s.note?' · '+s.note:'')+(s.marks?' · перевірка '+(s.verdict||'')+', позначено ділянок: '+s.marks.length+' (затінено)':'')+(s.shadeCache?.ticks?.length?' · кадри онлайн-навчання — зелені риски':''));
+ $('logGraph').hidden=logView!=='graph';$('logTable').hidden=logView!=='table';
+ qa('#logView button').forEach(b=>b.classList.toggle('sel',b.dataset.view===logView));
+ if(logView==='graph'){
+  const dur=Math.max(1,a.at(-1).el),w=logSpan?logSpan*1000:dur;
+  const t0=logSpan?clamp(a[logIndex].el-w/2,0,Math.max(0,dur-w)):0,t1=t0+w;
+  const rows=[];for(let i=0;i<a.length;i++){const e=a[i].el;if(e<t0)continue;if(e>t1)break;rows.push({f:a[i],at:e,i});}
+  // Не більше ~4000 точок на екрані: проріджуємо рівномірно (вибраний кадр лишається)
+  let draw=rows;if(rows.length>4000){const k=Math.ceil(rows.length/4000);draw=rows.filter((r,j)=>j%k===0||r.i===logIndex);}
+  // Позначені чатом перевірки ділянки — затінені; кадри онлайн-навчання (біт 128) — зелені риски внизу
+  if(!s.shadeCache){const elOf=t=>{let lo=0,hi=a.length-1;while(lo<hi){const m=(lo+hi)>>1;if(a[m].t<t)lo=m+1;else hi=m;}return a[lo].el;};
+   s.shadeCache={shade:(s.marks||[]).map(([x,y])=>[elOf(x),elOf(y)]),ticks:a.filter(f=>f.ol).map(f=>f.el).filter((e,i,arr)=>!i||e-arr[i-1]>150)};}
+  const hit=drawScope($('logChart'),draw,t0,t1,logChans,{label:ms=>tLabel(ms).slice(0,w>120000?5:9),hover:logHover,pick:logIndex,gap:logSpan?450:Math.max(450,w/1500),shade:s.shadeCache.shade,ticks:s.shadeCache.ticks});
+  const lamOn=a.some(f=>f.lam!=null)&&!logLam.off;$('logLamBox').hidden=!lamOn;
+  if(lamOn)drawScope($('logLam'),draw,t0,t1,[logLam],{small:true,hover:logHover,pick:logIndex,gap:logSpan?450:Math.max(450,w/1500)});
+  const tip=$('logTip');if(hit&&logHover!=null){tip.hidden=false;tip.textContent=tLabel(hit.pick.at)+'\n'+frameText(hit.pick.f);tip.style.left=clamp(hit.x+(hit.x>hit.w/2?-tip.offsetWidth-14:14),2,hit.w-tip.offsetWidth-2)+'px';}else tip.hidden=true;
+  $('timeRange').max=a.length-1;$('timeRange').value=logIndex;txt('stamp',tLabel(a[logIndex].el));
+  $('earlier').disabled=logIndex===0;$('later').disabled=logIndex===a.length-1;
+  txt('frameValues',frameText(a[logIndex]).replaceAll('\n','   ·   '));
+ }else{
+  const per=200,n=Math.ceil(a.length/per);logPage=clamp(logPage,0,n-1);const lo=logPage*per,hi=Math.min(a.length,lo+per);
+  txt('pageStatus',(lo+1)+'–'+hi+' із '+a.length+' · клік на рядку — показати на графіку');
+  $('prevPage').disabled=logPage===0;$('nextPage').disabled=logPage>=n-1;
+  const t=$('frames');t.tHead.innerHTML='<tr>'+['Час','RPM','ДАД, В','≈ кПа','ДМРВ, В','G19, В','Δ, мВ','λ, В','Фаза','Байпас','Прапорці'].map(x=>'<th>'+x+'</th>').join('')+'</tr>';
+  t.tBodies[0].innerHTML=a.slice(lo,hi).map((f,j)=>'<tr data-i="'+(lo+j)+'">'+[tLabel(f.el),fint(f.rpm),fmt(f.map),fmt(f.kpa,1),fmt(f.maf),fmt(f.g19),f.maf!=null&&f.g19!=null?sgn((f.maf-f.g19)*1000):'—',fmt(f.lam),f.phase??'—',f.byp?'так':'—',f.fl?'0x'+f.fl.toString(16):'—'].map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('');
+ }
+}
+$('logSession').onchange=()=>{logIndex=0;logPage=0;drawLog();};
+qa('#logView button').forEach(b=>b.onclick=()=>{logView=b.dataset.view;logPage=Math.floor(logIndex/200);drawLog();});
+qa('#logSpans button').forEach(b=>b.onclick=()=>{logSpan=+b.dataset.span;qa('#logSpans button').forEach(x=>x.classList.toggle('sel',x===b));drawLog();});
+$('timeRange').oninput=e=>{logIndex=+e.target.value;drawLog();};
+$('earlier').onclick=()=>{logIndex--;drawLog();};$('later').onclick=()=>{logIndex++;drawLog();};
+$('prevPage').onclick=()=>{logPage--;drawLog();};$('nextPage').onclick=()=>{logPage++;drawLog();};
+$('frames').tBodies[0].onclick=e=>{const tr=e.target.closest('tr[data-i]');if(!tr)return;logIndex=+tr.dataset.i;logView='graph';drawLog();};
+function logPointer(cv,e){const b=cv.getBoundingClientRect();return clamp((e.clientX-b.left-46)/(b.width-58),0,1);}
+for(const [boxId,cvId] of [['logBox','logChart'],['logLamBox','logLam']]){
+ $(boxId).addEventListener('pointermove',e=>{logHover=logPointer($(cvId),e);drawLog();});
+ $(boxId).addEventListener('pointerleave',()=>{logHover=null;drawLog();});
+ $(boxId).addEventListener('click',e=>{const s=curLogSession();if(!s)return;const a=s.frames,dur=Math.max(1,a.at(-1).el),w=logSpan?logSpan*1000:dur,t0=logSpan?clamp(a[logIndex].el-w/2,0,Math.max(0,dur-w)):0;const goal=t0+w*logPointer($(cvId),e);let lo=0,hi=a.length-1;while(lo<hi){const m=(lo+hi)>>1;if(a[m].el<goal)lo=m+1;else hi=m;}logIndex=lo;drawLog();});
+}
+$('logToAn').onclick=()=>{$('anSession').value=$('logSession').value;showTab('analysis');};
+
+/* ---------- Аналіз ---------- */
+let anDrawn=0,anMetric='mean',anStable=true,anLamOk=false,anSel=null;
+const curAnSession=()=>sessions.find(s=>String(s.id)===$('anSession').value);
+function analyse(s){
+ const key=[anStable,anLamOk,s.frames.length,info.kpa.join(),veT,veDisp].join('|');
+ if(s.summary){let used=0;for(const p of s.summary.values())used+=p.n;return {key,cells:s.summary,used};}
+ if(s.cache&&s.cache.key===key)return s.cache;
+ const cells=new Map(),a=s.frames;let used=0;
+ // «Сталий режим»: ДАД у вікні ±0,5 с змінився менше ніж на 0,15 В (як MAP16_STABLE_V у прошивці).
+ const stable=anStable?stableMask(a,500,0.15):null;
+ for(let i=0;i<a.length;i++){
+  const f=a[i];
+  if(!f.run||f.rpm<300||f.map==null||f.maf==null||f.byp||(f.fl&3))continue;
+  if(anLamOk&&(f.lam==null||f.lam<0.1||f.lam>0.9))continue;
+  if(anStable&&!stable[i])continue;
+  const r=rowOf(f),c=nearest(info.rpm,f.rpm),k=r*16+c;
+  let p=cells.get(k);if(!p){p={r,c,n:0,sum:0,min:Infinity,max:-Infinity,rich:0,lamN:0,veSum:0,veN:0};cells.set(k,p);}
+  const mv=f.maf*1000;p.n++;p.sum+=mv;p.min=Math.min(p.min,mv);p.max=Math.max(p.max,mv);
+  const ve=veOf(mv,f.rpm,f.kpa??kpaOf(f.map));if(ve!=null){p.veSum+=ve;p.veN++;}
+  if(f.lam!=null){p.lamN++;if(f.lam>=info.lam_rich)p.rich++;}
+  used++;
+ }
+ s.cache={key,cells,used};return s.cache;
+}
+// Для кожного кадру: розмах ДАД у вікні ±win мс < lim. Ковзні мінімум і максимум — O(n), щоб і 200 кадрів/с рахувались швидко.
+function stableMask(a,win,lim){
+ const n=a.length,out=new Uint8Array(n),mn=[],mx=[];let hi=0,lo=0,bad=0;const isBad=f=>f.map==null;
+ for(let i=0;i<n;i++){
+  while(hi<n&&a[hi].el-a[i].el<=win){const v=a[hi].map;if(isBad(a[hi]))bad++;else{while(mn.length&&a[mn.at(-1)].map>=v)mn.pop();mn.push(hi);while(mx.length&&a[mx.at(-1)].map<=v)mx.pop();mx.push(hi);}hi++;}
+  while(a[i].el-a[lo].el>win){if(isBad(a[lo]))bad--;lo++;}
+  while(mn.length&&mn[0]<lo)mn.shift();while(mx.length&&mx[0]<lo)mx.shift();
+  out[i]=!bad&&mn.length&&a[mx[0]].map-a[mn[0]].map<lim?1:0;
+ }
+ return out;
+}
+function cellCount(s){return analyse(s).cells.size;}
+function drawAnalysis(){
+ if(tab!=='analysis')return;
+ const s=curAnSession();$('anEmpty').hidden=!!s;$('anArea').hidden=!s;$('anCsv').disabled=!s;$('anSession').hidden=!s;
+ if(!s)return;
+ const t=$('anGrid');if(!t.rows.length)buildGrid(t,'a');
+ txt('aCorner',rowAxis==='kpa'?'кПа ≈':'ДАД, В');
+ for(let r=0;r<16;r++)t.tBodies[0].rows[r].cells[0].textContent=rowLabel(r);
+ qa('#anMetric button').forEach(b=>b.classList.toggle('sel',b.dataset.x===anMetric));
+ $('anStable').classList.toggle('sel',anStable);$('anLamOk').classList.toggle('sel',anLamOk);
+ const A=analyse(s);let maxN=1;for(const p of A.cells.values())maxN=Math.max(maxN,p.n);
+ for(let r=0;r<16;r++)for(let c=0;c<16;c++){
+  const td=t.tBodies[0].rows[r].cells[c+1],p=A.cells.get(r*16+c);
+  let text='·',bg='',empty=!p;
+  if(p){const mean=p.sum/p.n,vk=vankoMv(r,c),dr=draft[r][c];
+   if(anMetric==='mean'){text=fmt(mean/1000,2);bg=heat(mean/4800);}
+   else if(anMetric==='dv'){text=sgn(mean-vk);bg=diffHeat(mean-vk,600);}
+   else if(anMetric==='dd'){if(dr==null){text='?';bg='';}else{text=sgn(mean-dr);bg=diffHeat(mean-dr,300);}}
+   else if(anMetric==='n'){text=String(p.n);bg=heat(Math.sqrt(p.n/maxN),140);}
+   else if(anMetric==='ve'){if(p.veN){const v=p.veSum/p.veN;text=Math.round(v)+'';bg=heat(v/120);}else text='—';}
+   else if(anMetric==='rich'){if(p.lamN){const pc=p.rich*100/p.lamN;text=Math.round(pc)+'';bg='hsl(48 '+(25+40*pc/100)+'% '+(16+18*pc/100)+'%)';}else text='—';}
+  }
+  if(td.textContent!==text)td.textContent=text;td.style.setProperty('--heat',bg);td.classList.toggle('none',empty);
+  td.classList.toggle('sel',!!anSel&&anSel[0]===r&&anSel[1]===c);
+ }
+ txt('anTotal',A.used.toLocaleString('uk-UA')+' із '+s.frames.length.toLocaleString('uk-UA')+' кадрів прийнято · '+A.cells.size+' із 256 комірок');
+ const p=anSel?A.cells.get(anSel[0]*16+anSel[1]):null;$('anToDraft').disabled=!p;
+ if(anSel){const [r,c]=anSel,vk=vankoMv(r,c);txt('anInfo',info.rpm[c]+' об/хв · '+fmt(info.kpa[r],1)+' кПа ≈ · '+(p?'ДМРВ '+fmt(p.sum/p.n/1000)+' В ('+fmt(p.min/1000,2)+'–'+fmt(p.max/1000,2)+') · '+p.n+' кадрів · Δ VanKo '+sgn(p.sum/p.n-vk)+' мВ'+(p.lamN?' · багата '+Math.round(p.rich*100/p.lamN)+' %':''):'немає прийнятих кадрів'));}
+ else txt('anInfo','Клікніть комірку для подробиць.');
+}
+$('anGrid').addEventListener('click',e=>{const td=e.target.closest('td[data-r]');if(!td)return;anSel=[+td.dataset.r,+td.dataset.c];drawAnalysis();});
+$('anSession').onchange=()=>{anSel=null;drawAnalysis();};
+qa('#anMetric button').forEach(b=>b.onclick=()=>{anMetric=b.dataset.x;drawAnalysis();});
+$('anStable').onclick=()=>{anStable=!anStable;drawAnalysis();};$('anLamOk').onclick=()=>{anLamOk=!anLamOk;drawAnalysis();};
+$('anToMon').onclick=()=>showTab('monitor');
+$('anToDraft').onclick=()=>{const s=curAnSession();if(!s||!anSel)return;const p=analyse(s).cells.get(anSel[0]*16+anSel[1]);if(!p)return;remember();draft[anSel[0]][anSel[1]]=Math.round(p.sum/p.n);dState[anSel[0]][anSel[1]]='manual';saveDraft();sel=[...anSel];toast('Комірку перенесено в чернетку.');};
+$('anAllDraft').onclick=async e=>{if(e.target.tagName==='INPUT')return;const s=curAnSession();if(!s)return;const min=Math.max(1,Math.round(+$('anMinN').value||1));const cells=[...analyse(s).cells.values()].filter(p=>p.n>=min);
+ if(!cells.length){toast('Немає комірок від '+min+' кадрів.',true);return;}
+ if(!await ask('Перенести в чернетку?',cells.length+' комірок (від '+min+' кадрів) замінять значення чернетки середнім ДМРВ. Решта чернетки не зміниться. Скасувати можна на вкладці «Карта».','Перенести'))return;
+ remember();for(const p of cells){draft[p.r][p.c]=Math.round(p.sum/p.n);dState[p.r][p.c]='manual';}saveDraft();toast('Перенесено комірок: '+cells.length);};
+$('anMinN').onclick=e=>e.stopPropagation();
+$('anCsv').onclick=()=>{const s=curAnSession();if(!s)return;const A=analyse(s);
+ const lines=['row,col,rpm,kpa_est,map_v_est,n,maf_v_mean,maf_v_min,maf_v_max,vanko_v,delta_vanko_v,draft_v,delta_draft_v,lambda_n,lambda_rich_pct,ve_pct'];
+ for(const p of [...A.cells.values()].sort((x,y)=>x.r*16+x.c-(y.r*16+y.c))){const m=p.sum/p.n/1000,vk=vankoMv(p.r,p.c)/1000,d=draft[p.r][p.c];
+  lines.push([p.r,p.c,info.rpm[p.c],info.kpa[p.r],info.map_v[p.r],p.n,m.toFixed(3),(p.min/1000).toFixed(3),(p.max/1000).toFixed(3),vk.toFixed(3),(m-vk).toFixed(3),d==null?'':(d/1000).toFixed(3),d==null?'':(m-d/1000).toFixed(3),p.lamN,p.lamN?(p.rich*100/p.lamN).toFixed(1):'',p.veN?(p.veSum/p.veN).toFixed(1):''].join(','));}
+ saveFile('digimap_cells_'+stamp()+'.csv','# ve: intake_C='+veT+' displacement_l='+veDisp+' g19_flow=VanKo_Flow_3.4.2_2E_vaz116\n# filter: stable='+(anStable?1:0)+' lambda_0.1-0.9='+(anLamOk?1:0)+'\n'+lines.join('\n')+'\n');};
+
+/* ---------- Вкладка VE ---------- */
+let veSrc=store.get('veSrc','d');if(veSrc==='1')veSrc='0';let veSel=[8,6];
+function veSourceCell(r,c){
+ if(veSrc==='d'){const v=draft[r][c];return v==null?null:{mv:v,n:1};}
+ if(veSrc==='a'){const s=curAnSession();const p=s?analyse(s).cells.get(r*16+c):null;return p&&p.veN?{ve:p.veSum/p.veN,mv:p.sum/p.n,n:p.n}:null;}
+ const m=mapSource(+veSrc);const x=m?.c?.[r*16+c];return x&&x[1]?{mv:x[0],n:x[1]}:null;
+}
+function drawVe(){
+ if(tab!=='ve')return;
+ if(document.activeElement!==$('veT'))$('veT').value=veT;if(document.activeElement!==$('veDisp'))$('veDisp').value=veDisp;
+ const t=$('veGrid');if(!t.rows.length)buildGrid(t,'v');
+ txt('vCorner',rowAxis==='kpa'?'кПа ≈':'ДАД, В');
+ for(let r=0;r<16;r++)t.tBodies[0].rows[r].cells[0].textContent=rowLabel(r);
+ qa('#veSrc button').forEach(b=>b.classList.toggle('sel',b.dataset.s===veSrc));
+ qa('#veAxis button').forEach(b=>b.classList.toggle('sel',b.dataset.a===rowAxis));
+ $('veTools').hidden=veSrc!=='d';
+ const f=live;let hot=[];if(f&&f.map!=null){hot=[[rowOf(f),nearest(info.rpm,f.rpm)]];}
+ let filled=0,sum=0;
+ for(let r=0;r<16;r++)for(let c=0;c<16;c++){
+  const td=t.tBodies[0].rows[r].cells[c+1],x=veSourceCell(r,c),ok=veNodeOk(r,c);
+  const ve=!x||!ok?null:x.ve??veOf(x.mv,info.rpm[c],info.kpa[r]);
+  let text=!ok?'':x?'?':'·',bg='';
+  if(ve!=null){text=Math.round(ve)+'';bg=heat(clamp(ve/120,0,1));filled++;sum+=ve;}
+  if(td.textContent!==text)td.textContent=text;td.style.setProperty('--heat',bg);td.classList.toggle('none',ve==null);
+  td.classList.toggle('hot',hot.some(([a,b])=>a===r&&b===c));td.classList.toggle('sel',veSel[0]===r&&veSel[1]===c);
+  td.title=!ok?'Поза моделлю VE (0 і 7000 об/хв, тиск нижче 15 кПа) — лише в кодах на вкладці «Карта»':x&&ve==null?'Напруга поза характеристикою G19 → кг/год':'';
+ }
+ txt('veNote',{0:'Зібрана (плата)',2:'Робоча (плата)',d:'Чернетка ПК',a:'Аналіз: сеанс '+(curAnSession()?'#'+curAnSession().id:'—')}[veSrc]+' · '+filled+' комірок'+(filled?' · середнє '+Math.round(sum/filled)+' %':'')+' · T = '+veT+' °C');
+ const [r,c]=veSel,x=veSourceCell(r,c),ok=veNodeOk(r,c),rpm=info.rpm[c],kp=info.kpa[r];
+ let s=rpm+' об/хв · '+fmt(kp,1)+' кПа ≈';
+ if(ok){s+=' · за 100 % — '+fmt(q100(rpm,kp),1)+' кг/год';if(x){const ve=x.ve??veOf(x.mv,rpm,kp);s+=' · G19 '+fmt(x.mv/1000)+' В ≈ '+fmt(flowOf(x.mv),1)+' кг/год · VE '+(ve==null?'—':fmt(ve,1)+' %')+(veSrc!=='d'&&x.n?' · '+x.n+' кадрів':'');}else s+=' · немає значення';}
+ else s+=' · поза моделлю VE';
+ txt('veInfo',s);txt('veSelCell',rpm+' об/хв · '+fmt(kp,0)+' кПа');
+ if(veSrc==='d'&&document.activeElement!==$('veInput')){const ve=x&&ok?veOf(x.mv,rpm,kp):null;$('veInput').value=ve==null?'':Math.round(ve);}
+ $('veInput').disabled=!ok;$('veMinus').disabled=$('vePlus').disabled=!ok;$('veUndo').disabled=!undos.length;
+}
+function setVe(ve){
+ const [r,c]=veSel;if(!veNodeOk(r,c))return;
+ if(!Number.isFinite(ve)||ve<1||ve>200){toast('VE — від 1 до 200 %.',true);drawVe();return;}
+ const mv=mvOfVe(ve,info.rpm[c],info.kpa[r]);
+ if(mv==null){toast('Для '+Math.round(ve)+' % потрібна витрата поза характеристикою G19 → кг/год.',true);drawVe();return;}
+ if(draft[r][c]===mv)return;remember();draft[r][c]=mv;dState[r][c]='manual';saveDraft();drawVe();
+}
+$('veGrid').addEventListener('click',e=>{const td=e.target.closest('td[data-r]');if(!td)return;veSel=[+td.dataset.r,+td.dataset.c];drawVe();if(veSrc==='d'&&veNodeOk(...veSel)){$('veInput').focus();$('veInput').select();}});
+qa('#veSrc button').forEach(b=>b.onclick=()=>{veSrc=b.dataset.s;store.set('veSrc',veSrc);if(veSrc==='a')refreshSessions();wantMaps();drawVe();});
+qa('#veAxis button').forEach(b=>b.onclick=()=>{rowAxis=b.dataset.a;qa('#rowAxis button').forEach(x=>x.classList.toggle('sel',x.dataset.a===rowAxis));drawVe();});
+$('veT').onchange=e=>{const v=Math.round(+e.target.value);if(!Number.isFinite(v)||v<-40||v>110){toast('Температура −40…110 °C.',true);drawVe();return;}veT=v;store.set('veT',v);drawVe();};
+$('veDisp').onchange=e=>{const v=+String(e.target.value).replace(',','.');if(!Number.isFinite(v)||v<0.5||v>5){toast('Об’єм 0,5–5 л.',true);drawVe();return;}veDisp=v;store.set('veDisp',v);drawVe();};
+$('veInput').onkeydown=e=>{
+ let [r,c]=veSel;
+ if(e.key==='Escape'){e.preventDefault();e.target.blur();drawVe();return;}
+ if(e.key==='Enter'||e.key.startsWith('Arrow')){e.preventDefault();const v=e.target.value.trim().replace(',','.');if(v!=='')setVe(Number(v));
+  if(e.key==='ArrowLeft')c--;if(e.key==='ArrowRight'||e.key==='Enter')c++;if(e.key==='ArrowUp')r--;if(e.key==='ArrowDown')r++;
+  veSel=[clamp(r,0,15),clamp(c,0,15)];e.target.blur();drawVe();if(veNodeOk(...veSel)){e.target.focus();e.target.select();}}
+};
+$('vePlus').onclick=()=>{const [r,c]=veSel,x=draft[r][c];const ve=x==null?null:veOf(x,info.rpm[c],info.kpa[r]);if(ve!=null)setVe(Math.round(ve)+1);};
+$('veMinus').onclick=()=>{const [r,c]=veSel,x=draft[r][c];const ve=x==null?null:veOf(x,info.rpm[c],info.kpa[r]);if(ve!=null)setVe(Math.round(ve)-1);};
+$('veUndo').onclick=undo;
+$('veFill').onclick=async()=>{
+ // VE змінюється по сітці плавно: порожні комірки — лінійно між найближчими заповненими в рядку, інакше в стовпці.
+ const veAt=(r,c)=>{const v=draft[r][c];return v==null||!veNodeOk(r,c)?null:veOf(v,info.rpm[c],info.kpa[r]);};
+ const plan=[];
+ for(let r=0;r<16;r++)for(let c=0;c<16;c++){
+  if(draft[r][c]!=null||!veNodeOk(r,c))continue;
+  const along=(get,n,i)=>{let lo=i-1,hi=i+1;while(lo>=0&&get(lo)==null)lo--;while(hi<n&&get(hi)==null)hi++;
+   if(lo>=0&&hi<n)return get(lo)+(get(hi)-get(lo))*(i-lo)/(hi-lo);return null;};
+  let ve=along(j=>veAt(r,j),16,c);if(ve==null)ve=along(i=>veAt(i,c),16,r);
+  if(ve==null)continue;const mv=mvOfVe(ve,info.rpm[c],info.kpa[r]);if(mv!=null)plan.push([r,c,mv]);
+ }
+ if(!plan.length){toast('Немає порожніх комірок між заповненими — нема з чого рахувати.',true);return;}
+ if(!await ask('Заповнити через VE?',plan.length+' порожніх комірок чернетки отримають напругу G19 за VE, інтерпольованим між сусідніми заповненими комірками (рядок, інакше стовпець), при '+veT+' °C. Скасувати можна кнопкою «Скасувати».','Заповнити'))return;
+ remember();for(const [r,c,mv] of plan){draft[r][c]=mv;dState[r][c]='computed';}saveDraft();drawVe();toast('Заповнено комірок: '+plan.length);
+};
+$('veHelp').onclick=()=>ask('VE — наповнення циліндрів','VE показує, яку частку теоретично можливого повітря двигун набирає в цьому режимі.\n\nЗа 100 % VE витрата = об’єм × тиск × оберти / 2 / (R × T), де R = 287 Дж/(кг·К), T — температура повітря. Тиск — орієнтовна шкала ДАД, оберти — вузол сітки.\n\nСправжня витрата — з напруги G19 (рідного ДМРВ або чернетки) за характеристикою «G19 → кг/год». Її взято з VanKo Flow 3.4.2 (автор поділився напрацюваннями): крива Bosch 0 280 218 116 і таблиця скетчу 2E_vaz116_sm. Для ABK автор її не перевіряв — це орієнтир, доки не зняті власні точки.\n\nНавіщо: VE по сітці змінюється плавно, а напруга — ні. Тож у VE видно хибні комірки (наприклад, 20 % чи 150 %), порожні комірки можна заповнити правдоподібно, а температура повітря враховується явно.\n\nЧернетку можна редагувати у відсотках: введіть VE, Enter або стрілки — перехід до сусідньої комірки, − / + — на 1 %. У чернетку записується відповідна напруга G19. Межі 0 і 7000 об/хв та тиск нижче 15 кПа — поза моделлю, їх редагують на вкладці «Карта».\n\nДжерело «Аналіз» — середнє VE з кадрів вибраного сеансу (фільтри — на вкладці «Аналіз»).');
+
+/* ---------- Демо: змодельована плата ---------- */
+let sim={t:0,start:null,cells:Array.from({length:3},()=>Array.from({length:256},()=>[0,0,0,0]))};
+function demoFrame(){
+ sim.t+=100;const t=sim.t/1000,a=t%40;
+ const s=(x,y)=>{const q=clamp((a-x)/(y-x),0,1);return q*q*(3-2*q);};
+ let rpm=850+1500*s(3,7)+1500*s(9,13)-1700*s(14,16)+2400*s(18,24)-3200*s(25,31)+700*s(33,35)-700*s(36,39)+15*Math.sin(t*3);
+ let load=.18+.5*s(2.5,5)-.25*s(6,8)+.35*s(8.5,10)-.55*s(13.5,14.5)+.6*s(17.5,19)-.2*s(22,24)-.45*s(25,26)+.4*s(33,34)-.4*s(36,37);
+ load=clamp(load+.01*Math.sin(t*7.3),0.05,1);
+ const map=0.9+3.6*load,kpa=kpaScaled(map);
+ const maf=clamp(0.55+3.4*load*(0.55+0.45*Math.min(1,rpm/4500))+.02*Math.sin(t*2.1),0.35,4.7);
+ const lam=clamp(.47+.38*Math.tanh(3*Math.sin(2*Math.PI*.9*t))+.02*Math.sin(t*5),0.05,0.92);
+ const f={t:sim.t,rpm:Math.round(rpm),hz:+(rpm/30).toFixed(2),map:+map.toFixed(3),kpa:+kpa.toFixed(1),maf:+maf.toFixed(3),g19:0.35,lam:+lam.toFixed(3),g19m:1,run:true,ol:false,byp:false,lamon:true,log:true,file:7,fl:0,mode:0,_pc:Date.now()};
+ // Як map16 на платі: заповнюємо зібрану карту (одна, без стану двигуна)
+ const r=nearest(info.kpa,kpa),c=nearest(info.rpm,rpm),x=sim.cells[0][r*16+c],mv=Math.round(maf*1000);
+ x[1]++;x[0]=x[1]===1?mv:Math.round(x[0]+(mv-x[0])/Math.min(x[1],1000));x[2]=x[1]===1?mv:Math.min(x[2],mv);x[3]=Math.max(x[3],mv);
+ sim.cur=[r,c];sim.cm=0;
+ return f;
+}
+function demoBoardMap(m){return {m,c:sim.cells[m]||sim.cells[0],cur:m===sim.cm?sim.cur:null};}
+let demoTimer=null;
+async function toggleDemo(){
+ if(recording){toast('Спочатку зупиніть запис.',true);return;}
+ if(!demo&&link.status!=='offline'){if(!await ask('Увімкнути демо?','Плату буде від’єднано від програми. На плату це не впливає.','Демо'))return;await fetch('/api/disconnect',{method:'POST'}).catch(()=>{});}
+ demo=!demo;history=[];live=null;frozen=[];paused=false;
+ if(demo){info=defaultInfo();sim.t=0;sim.cells.forEach(m=>m.forEach(x=>{x[0]=x[1]=x[2]=x[3]=0;}));for(let k=0;k<600;k++)onLive(demoFrame());demoTimer=setInterval(()=>onLive(demoFrame()),100);}
+ else{clearInterval(demoTimer);demoTimer=null;}
+ refreshAll();
+}
+$('demoToggle').onclick=toggleDemo;
+
+/* ---------- Під’єднання ---------- */
+let linkKind=store.get('kind','serial');
+async function loadPorts(){
+ if(linkKind!=='serial')return;
+ try{const j=await (await fetch('/api/ports')).json();const sel=$('port'),prev=sel.value||store.get('port','');sel.replaceChildren();
+  if(!j.serial){sel.add(new Option('pyserial не встановлено',''));}
+  else if(!j.ports.length)sel.add(new Option('Портів немає',''));
+  for(const p of j.ports){const o=new Option(portLabel(p),p.device);o.title=p.device+(p.desc?' · '+p.desc:'');sel.add(o);}
+  if(j.ports.some(p=>p.device===prev))sel.value=prev;
+ }catch{toast('Не вдалося отримати список портів.',true);}
+}
+// Коротка назва порту: «cu.usbserial-0001 · CP2102». Повний опис — у підказці.
+function portLabel(p){
+ const dev=p.device.replace('/dev/','');let d=(p.desc||'').split(' - ')[0].trim();
+ if(!d||d==='n/a'||dev.includes(d))return dev;
+ const chip=d.match(/CP210\d|CH34\d|CH9102|FT232\w*|PL2303/i);
+ return dev+' · '+(chip?chip[0].toUpperCase():d.slice(0,18));
+}
+function setKind(k){linkKind=k;store.set('kind',k);qa('#linkKind button').forEach(b=>b.classList.toggle('sel',b.dataset.kind===k));$('port').hidden=k!=='serial';$('host').hidden=k!=='wifi';$('refresh').hidden=k!=='serial';if(k==='serial')loadPorts();refreshAll();}
+qa('#linkKind button').forEach(b=>b.onclick=()=>setKind(b.dataset.kind));
+$('refresh').onclick=loadPorts;
+$('host').value=store.get('host','192.168.4.1');
+$('connect').onclick=async()=>{
+ if(demo)return;
+ if(link.status!=='offline'){
+  if(recording&&!await ask('Від’єднати плату?','Запис у журнал програми буде зупинено. Записане залишиться.','Від’єднати'))return;
+  recording=false;recSession=null;await fetch('/api/disconnect',{method:'POST'});return;}
+ const target=linkKind==='serial'?$('port').value:$('host').value.trim();
+ if(!target){toast(linkKind==='serial'?'Виберіть порт (кабель USB від ESP32).':'Вкажіть адресу плати.',true);return;}
+ if(linkKind==='serial'&&!store.get('serialOk',false)){
+  if(!await ask('Підключення кабелем','Програма відкриває порт так, щоб ESP32 не перезапускалась (DTR і RTS разом). Перший раз перевірте це на столі, не на заведеному двигуні.\n\nArduino IDE / Serial Monitor і програма не можуть одночасно відкрити той самий порт.','Під’єднати'))return;
+  store.set('serialOk',true);}
+ store.set(linkKind==='serial'?'port':'host',target);
+ info=defaultInfo();history=[];live=null;
+ try{const r=await fetch('/api/connect',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({kind:linkKind,target})});if(!r.ok)throw Error((await r.json()).error);wantMaps();}
+ catch(e){toast('Не вдалося під’єднатися: '+e.message,true);}
+};
+function wantMaps(){
+ if(demo||link.status==='offline')return;
+ const maps=tab==='map'?(/^[02]$/.test(mapM)?[+mapM]:[0,2]):tab==='ve'&&/^[02]$/.test(veSrc)?[+veSrc]:[];
+ fetch('/api/maps',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({maps,learn_cells:tab==='map'&&mapView==='online'})}).catch(()=>{});
+}
+
+/* ---------- Загальне ---------- */
+function showTab(which){
+ tab=which;qa('nav button').forEach(b=>b.classList.toggle('on',b.dataset.tab===which));
+ qa('.page').forEach(p=>p.hidden=p.id!==which);
+ if(which==='log')refreshSessions();if(which==='analysis'){refreshSessions();}if(which==='settings')fillSettings();
+ wantMaps();refreshAll();
+}
+qa('nav button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+$('pause').onclick=()=>{paused=!paused;frozen=paused?history.slice():[];refreshAll();};
+function refreshAll(){
+ const on=link.status==='online',busy=link.status==='connecting'||link.status==='waiting'||link.status==='reconnecting';
+ const busyText=link.status==='waiting'?'Чекаю плату…':link.status==='reconnecting'?'Відновлюю…':'Під’єднання…';
+ $('demoToggle').setAttribute('aria-checked',String(demo));
+ const m=$('mode');m.className=demo?'demo':on?'online':busy?'busy':'';m.textContent=demo?'Симуляція':on?(link.link==='serial'?'Кабель':'Wi-Fi'):busy?busyText:'Офлайн';
+ $('connect').textContent=link.status==='connecting'?'Скасувати':on||busy?'Від’єднати':'Під’єднати';$('connect').classList.toggle('primary',!on&&!busy);$('connect').disabled=demo;
+ for(const id of ['port','host','refresh'])$(id).disabled=demo||on||busy;qa('#linkKind button').forEach(b=>b.disabled=demo||on||busy);
+ $('record').textContent=recording?'■ Зупинити':'● Запис';$('record').classList.toggle('danger',recording);$('record').disabled=!demo&&!on&&!recording;
+ $('recDot').hidden=!recording;$('pause').textContent=paused?'▶ Далі':'❚❚ Пауза';
+ const ll=$('liveLine');ll.classList.toggle('on',on||demo);
+ ll.textContent=demo?'Демо · змодельовані сигнали · запис на плату неможливий':on?(link.link==='serial'?'Кабель ':'Wi-Fi ')+link.target+' · '+(info._default?'':info.name+' '+info.fw+' · ')+'лише читання':link.status==='waiting'?'Чекаю плату · '+link.target+' · спроба '+(link.attempt||1)+(link.error?' · '+link.error:''):link.status==='reconnecting'?'Зв’язок обірвався · відновлюю '+link.target+' · '+(link.error||''):busy?'Під’єднання до '+link.target+'…':'Плата від’єднана · дані не надходять';
+ renderLive();drawMap();drawLog();drawAnalysis();drawVe();
+}
+setInterval(()=>{if(tab==='monitor')renderLive();else if(tab==='map')drawMap();else if(tab==='ve'&&document.activeElement!==$('veInput'))drawVe();else if(tab==='analysis'&&recording&&performance.now()-anDrawn>1000){anDrawn=performance.now();drawAnalysis();}else if(tab==='log'&&recording)drawLog();},100);
+setInterval(()=>{if(recording){renderAside(paused?frozen.at(-1):live);refreshSessions();}renderProblems();},1000);
+window.addEventListener('keydown',e=>{if(e.key===' '&&e.target===document.body){e.preventDefault();$('pause').click();}});
+
+$('msgAll').onclick=async()=>{unseen=0;renderMsgs();
+ const body=msgs.length?msgs.map(m=>hms(m.at)+'  '+({err:'ПОМИЛКА',warn:'Увага',info:'',board:'Плата:'}[m.kind]||'')+' '+m.text+(m.n>1?' ×'+m.n:'')).join('\n'):'Немає повідомлень.';
+ if(await ask('Повідомлення ('+msgs.length+')',body,'Зберегти у файл'))saveFile('digimap_messages_'+stamp()+'.txt',body+'\n');};
+$('help').onclick=()=>ask('Digifant MAP Studio','Програма для ПК до плати Digifant MAP (ДАД + оберти → сигнал G19 для Digifant).\n\nПід’єднання: «Кабель» — USB від ESP32, «Wi-Fi» — плата в домашній мережі (digimap.local) або точка доступу DigiMAP (192.168.4.1). На платі: «Налаштування → Мережа → Програма на ПК» — галочка і канал.\n\nПлату програма змінює лише на вашу дію і з підтвердженням: онлайн-навчання (увімкнути / вимкнути, маска «не змінювати», повернути попередню версію) і запис карти на плату (лише Wi-Fi). Решта — читання. NAS програма лише читає.\n\nМонітор — наживо. Карта — чернетка ПК, навчена з логів, карти плати, ідеальна, версії, профіль VanKo. VE — наповнення циліндрів. Аналіз — кадри по комірках. Журнал — запис, архів логів (з NAS), графіки з позначками перевірки, «Зберегти для VanKo». Налаштування — зберігаються самі.\n\nДемо — змодельовані сигнали без плати.');
+$('mapInfo').onclick=()=>ask('Шкала ДАД','Тиск у кПа: p = '+fmt(info.kpa_est[0],2)+' + '+fmt(info.kpa_est[1],2)+' × U (U — напруга датчика, В). '+(info._default?'Плата не під’єднана — шкала з налаштувань програми.':'Шкала прийшла з плати (MAP_KPA_EST_* у прошивці).')+'\n\nКалібрування з 17.12.2026: той самий датчик, що у VanKo, кПа = 10,67 + 18,28 × U. Логи рахуються за своїм рядком «# map_kpa_est=…», старі — за налаштуваннями програми.');
+$('mapHelp').onclick=()=>ask('Карта 16 × 16','Сітка — як у VanKo Flow 3.6 і на сторінці /map плати: 16 вузлів обертів × 16 вузлів тиску (кПа; або напруга ДАД, що їм відповідає). Карта одна, без стану двигуна.\n\nЧернетка ПК — карта на цьому ПК. Сюди «Отримати логи з FTP» застосовує навчене з логів (самонавчання: висока впевненість і зміна до межі за раз), решту — кнопкою «Застосувати навчене». Комірки обведені за станом: зелена — навчена, фіолетова — розрахована, сіра — VanKo, жовта — вручну; заштрихована — «не змінювати». Кожне застосування — нова версія в «Документи / Digifant MAP / maps».\n\nНавчена — що програма навчила з перевірених логів (ще не застосовано). Плата і VanKo змішують 4 сусідні вузли, тож вузли підбираються так, щоб суміш збігалась з рідним ДМРВ (найменші квадрати), а не просте середнє.\n\nЗібрана і Робоча — з плати. Ідеальна — карта чату перевірки з усіх поїздок (review/maps на NAS).\n\nВиди: Дані; Впевненість (● висока, ◐ середня, ○ низька); Зміна — було → стане; − VanKo; − Ідеальна (понад поріг — червона рамка); Онлайн — що плата вивчила сама.\n\nФайл карти — профіль VanKo Flow (.json): той самий файл без перетворень відкривають VanKo Flow, плата і ця програма. Змінюється лише map; flags, offset і ve2e — з шаблону (останній відкритий профіль VanKo).\n\nРедагування чернетки: клік, напруга у вольтах, Enter і стрілки — далі; − / + — по 10 мВ; «Скасувати» — до 50 кроків.');
+$('anHelp').onclick=()=>ask('Як рахується аналіз','Кожен кадр прив’язується до найближчого вузла сітки за тиском (кПа) і обертами.\n\nКадр береться, лише якщо двигун працює (від 300 об/хв), ДАД і ДМРВ прочитані без помилок АЦП і не увімкнено байпас. Додатково:\n• «Лише сталі» — ДАД за ±0,5 с змінився менше ніж на 0,15 В;\n• «Лямбда 0,1–0,9 В» — відкидати кадри без робочого сигналу зонда (лише для перегляду; навчання з логів має свій фільтр).\n\nЛямбда виправлена на зсув маси (lambda_offset_mv); логи до ремонту випуску лямбди не мають.\n\nЛямбда % — частка кадрів «багата». «У чернетку» переносить середнє ДМРВ у чернетку на вкладці «Карта». Для навчання карти — «Отримати логи з FTP» на вкладці «Карта»: там свої фільтри і підбір вузлів.');
+
+/* ---------- Налаштування (settings.json у папці даних програми; зберігаються після кожної зміни) ---------- */
+let cfg={};
+const getPath=(o,k)=>k.split('.').reduce((a,x)=>a==null?a:a[x],o);
+function setPath(o,k,v){const ks=k.split('.');const out={};let cur=out;ks.forEach((x,i)=>{if(i===ks.length-1)cur[x]=v;else cur=cur[x]={};});return out;}
+async function loadSettings(){
+ try{cfg=await (await fetch('/api/settings')).json();}catch{return;}
+ scale={off:+cfg.kpa_off||10.67,slope:+cfg.kpa_slope||18.28};
+ if(info._default)info=defaultInfo();
+ fillSettings();refreshAll();
+}
+function fillSettings(){
+ for(const el of qa('#settings [data-k]')){if(document.activeElement===el)continue;
+  if(el.dataset.tri){const sec=el.dataset.k.split('.')[0];el.value=el.dataset.tri.split(',').map(k=>String(getPath(cfg,sec+'.'+k)??'').replace('.',',')).join(' / ');continue;}
+  const v=getPath(cfg,el.dataset.k);
+  if(el.type==='checkbox')el.checked=!!v;else el.value=v==null?'':(Array.isArray(v)?JSON.stringify(v):v);}
+ txt('nasPwState',cfg.has_password?'Пароль NAS збережено.':'Пароль NAS не збережено.');
+}
+async function saveSetting(k,v){
+ try{const r=await fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(setPath({},k,v))});cfg=await r.json();if(!r.ok)throw Error(cfg.error);
+  scale={off:+cfg.kpa_off,slope:+cfg.kpa_slope};if(info._default)info=defaultInfo();sessions.forEach(x=>x.cache=null);refreshAll();}
+ catch(e){toast('Налаштування не збережено: '+e.message,true);}
+}
+document.addEventListener('change',e=>{const el=e.target.closest('#settings [data-k]');if(!el)return;
+ if(el.dataset.tri){const sec=el.dataset.k.split('.')[0],keys=el.dataset.tri.split(','),vals=el.value.split('/').map(x=>Number(x.trim().replace(',','.')));
+  if(vals.length!==keys.length||vals.some(x=>!Number.isFinite(x)||x<0)){toast('Потрібно '+keys.length+' числа через «/».',true);fillSettings();return;}
+  const patch={[sec]:{}};keys.forEach((k,i)=>patch[sec][k]=vals[i]);
+  fetch('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(patch)}).then(r=>r.json()).then(j=>{cfg=j;fillSettings();}).catch(()=>toast('Налаштування не збережено.',true));return;}
+ let v=el.type==='checkbox'?el.checked:el.value.trim();
+ if(el.type==='number'){v=Number(v.replace(',','.'));if(!Number.isFinite(v)){toast('Потрібне число.',true);fillSettings();return;}
+  const lo=el.min!==''?+el.min:-Infinity,hi=el.max!==''?+el.max:Infinity;if(v<lo||v>hi){toast('Значення '+(el.min||'')+'…'+(el.max||''),true);fillSettings();return;}}
+ if(el.dataset.json){try{v=JSON.parse(v);}catch{toast('Неправильний формат.',true);fillSettings();return;}}
+ saveSetting(el.dataset.k,v);});
+
+$('nasForget').onclick=async()=>{if(!await ask('Забути пароль NAS?','Пароль буде видалено зі сховища паролів системи (і з файлу, якщо він там був). Наступного разу програма попросить його знову.','Забути'))return;
+ try{await api('/api/nas/forget',{});await loadSettings();toast('Пароль NAS забуто.');}catch(e){toast(e.message,true);}};
+$('nasFromBoard2').onclick=async()=>{try{const j=await api('/api/nas/board',{});await saveSetting('nas',{host:j.host||'',port:j.port||21,user:j.user||'',dir:j.dir||''});fillSettings();toast('Налаштування NAS узято з плати'+(j.password_set?'. Пароль введіть вручну — плата його не віддає.':'.'));}catch(e){toast('NAS: '+e.message,true);}};
+
+const APP={version:''};
+fetch('/api/about').then(r=>r.json()).then(j=>{APP.version=j.version;txt('appVer',j.version);txt('appInfo',j.name+' '+j.version+(j.serial?'':' · без pyserial: лише Wi-Fi і демо'));}).catch(()=>{});
+setKind(linkKind);openStream();showTab('monitor');renderMsgs();loadSettings().then(()=>{loadDraft();loadArchive();api('/api/learn').then(d=>{learnInfo={...learnInfo,...d};refreshAll();}).catch(()=>{});});
+</script>
+</body></html>
