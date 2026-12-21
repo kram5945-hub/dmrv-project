@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "g19_output.h"
 #include "config.h"
 #include <Preferences.h>
 #include "freertos/FreeRTOS.h"
@@ -10,7 +11,6 @@ namespace {
 Net g_net{};
 volatile bool g_lambda_on = false;
 volatile bool g_pc_usb = false;
-volatile uint8_t g_ecu_src = 0;
 volatile bool g_ol_on = false;
 volatile bool g_pc_wifi = false;
 SemaphoreHandle_t g_mtx = nullptr;
@@ -63,8 +63,6 @@ void begin() {
     n.log_on = p.getBool("log_on", true);
     n.ap_on = p.getBool("ap_on", true);
     n.ap_fallback = p.getBool("ap_fb", false);
-    n.ecu_src = p.getUChar("ecu_src", 0);
-    if (n.ecu_src != 1 && n.ecu_src != 3) n.ecu_src = 0;
     n.ol_on = p.getBool("ol_on", false);
     n.ol_save_min = p.getUChar("ol_save", OL_SAVE_MIN_DEFAULT);
     if (n.ol_save_min < 1 || n.ol_save_min > 10) n.ol_save_min = OL_SAVE_MIN_DEFAULT;
@@ -78,7 +76,6 @@ void begin() {
   unlock();
   g_lambda_on = n.lambda_on;
   g_pc_usb = n.pc_on && !n.pc_ch_wifi;
-  g_ecu_src = n.ecu_src;
   g_ol_on = n.ol_on;
   g_pc_wifi = n.pc_on && n.pc_ch_wifi;
 }
@@ -116,7 +113,6 @@ void set(const Net& n) {
     p.putBool("log_on", n.log_on);
     p.putBool("ap_on", n.ap_on);
     p.putBool("ap_fb", n.ap_fallback);
-    p.putUChar("ecu_src", n.ecu_src);
     p.putBool("ol_on", n.ol_on);
     p.putUChar("ol_save", n.ol_save_min);
     p.putBool("pc_on", n.pc_on);
@@ -128,13 +124,12 @@ void set(const Net& n) {
   unlock();
   g_lambda_on = n.lambda_on;
   g_pc_usb = n.pc_on && !n.pc_ch_wifi;
-  g_ecu_src = n.ecu_src;
   g_ol_on = n.ol_on;
   g_pc_wifi = n.pc_on && n.pc_ch_wifi;
 }
 
 bool lambdaOn() { return g_lambda_on; }
-uint8_t ecuSrc() { return g_ecu_src; }
+uint8_t ecuSrc() { return (g19::mapRequested() && g19::present()) ? 3 : 1; }
 bool onlineLearnOn() { return g_ol_on; }
 bool pcUsbOn() { return g_pc_usb; }
 bool pcWifiOn() { return g_pc_wifi; }
