@@ -77,8 +77,8 @@ void printBegin(Print& out, const CaptureFixedMeta& m, const CaptureStats& st, c
   out.printf("# mcp4725_vref_mv=%u g19_load_comp=%.3f\n", static_cast<unsigned>(MCP4725_VREF_MV), G19_LOAD_COMP);
   out.println("# g19_code - MCP4725 code (0-4095) written in this cycle (start value, bypass or test); "
               "empty - no DAC / unknown (old files)");
-  out.println("# ecu_src - what the ECU sees: 1 - native MAF (SA1=1), 3 - DAC (SA1=3), 0 - unknown "
-              "(set by hand in the web, the board does not read SA1)");
+  out.println("# ecu_src - what the ECU sees: 1 - native MAF (SA1=1), 3 - DAC (SA1=3), 0 - unknown (old files) "
+              "(derived: 3 while G19 work map mode is on - owner keeps SA1 at 3 then, otherwise 1)");
   out.println("# lambda_offset_mv - lambda offset correction now in use (estimated on fuel cut-off); "
               "empty in old files");
   out.println("# phase - engine phase from RPM: STOP, CRANK (starter or below 250 rpm), TRANS (first 2 s above "

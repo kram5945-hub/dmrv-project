@@ -797,14 +797,8 @@ void handleSettings() {
   out.print("</div>");
   out.print("<h2>Датчики</h2><div class=card>");
   check(out, "lam", "Лямбда-зонд підключено (A2: опитування, колонки в лозі, плитка наживо)", n.lambda_on);
-  // Що бачить ЕБУ (крок 2 п. 14): плата перемикач SA1 не бачить — ставиться вручну, пишеться в лог (ecu_src).
-  out.printf("<label style='display:block;margin-top:12px;font-size:15px'>Що зараз бачить ЕБУ (перемикач SA1)"
-             "<select form=cfg name=ecu style='width:100%%;margin-top:6px'>"
-             "<option value=0%s>Невідомо</option><option value=1%s>1 — рідний ДМРВ</option>"
-             "<option value=3%s>3 — ЦАП (G19)</option></select></label>"
-             "<p class=muted style='margin:6px 0 0'>Плата положення SA1 не бачить. Змінили SA1 — змініть і тут: "
-             "значення пишеться в кожен рядок логу (колонка ecu_src).</p>",
-             n.ecu_src == 0 ? " selected" : "", n.ecu_src == 1 ? " selected" : "", n.ecu_src == 3 ? " selected" : "");
+  out.print("<p class=muted style='margin:8px 0 0'>Що бачить ЕБУ (колонка ecu_src у лозі) плата пише сама: 3, коли "
+            "увімкнено «G19 з робочої карти» (тоді SA1 завжди в положенні 3), інакше 1.</p>");
   out.print("<button class='btn full' form=cfg>Зберегти</button>");
   out.print("</div>");
   // Крок 4: онлайн-навчання робочої карти (типово вимкнено).
@@ -926,7 +920,7 @@ if(!confirm('Застосувати налаштування з файлу '+f.n
 const w=j.home_wifi||{},v=j.services||{},n=j.nas||{},p=new URLSearchParams(),str=x=>(x===undefined||x===null)?'':String(x);
 if(w.enabled)p.append('son','1');p.append('dhcp',w.dhcp===false?'0':'1');p.append('ip',str(w.ip));p.append('gw',str(w.gateway));
 p.append('mk',str(w.mask));p.append('dn',str(w.dns));p.append('ss',str(w.ssid));
-if(v.mdns_dmrv_local)p.append('mdns','1');if(v.ntp)p.append('ntp','1');if(j.lambda_connected)p.append('lam','1');if(j.ecu_src!=null)p.append('ecu',j.ecu_src);if(j.online_learn){if(j.online_learn.on)p.append('ol','1');p.append('ols',j.online_learn.save_min);}
+if(v.mdns_dmrv_local)p.append('mdns','1');if(v.ntp)p.append('ntp','1');if(j.lambda_connected)p.append('lam','1');if(j.online_learn){if(j.online_learn.on)p.append('ol','1');p.append('ols',j.online_learn.save_min);}
 if(j.g19_start_mv)p.append('g19',str(j.g19_start_mv));
 p.append('fh',str(n.host));p.append('fp',str(n.port||21));p.append('fu',str(n.user));p.append('fd',str(n.dir));if(n.upload)p.append('on','1');
 s.textContent='Надсилаю…';
@@ -1002,10 +996,6 @@ void handleSettingsSave() {
   if (server.hasArg("ols")) {
     const long v = server.arg("ols").toInt();
     if (v >= 1 && v <= 10) n.ol_save_min = static_cast<uint8_t>(v);
-  }
-  if (server.hasArg("ecu")) {
-    const long e = server.arg("ecu").toInt();
-    n.ecu_src = (e == 1 || e == 3) ? static_cast<uint8_t>(e) : 0;
   }
   if (server.hasArg("g19")) {
     const long mv = server.arg("g19").toInt();
@@ -1106,9 +1096,9 @@ void handleSettingsExport() {
   out.printf(", \"upload\": %s},\n", b(n.upload_on));
   out.printf("  \"lambda_connected\": %s,\n  \"g19_start_mv\": %u,\n  \"bypass\": %s,\n"
              "  \"logging\": %s,\n  \"access_point\": %s,\n  \"pc_link\": {\"on\": %s, \"channel\": \"%s\"},\n"
-             "  \"ecu_src\": %u,\n  \"online_learn\": {\"on\": %s, \"save_min\": %u},\n",
+             "  \"online_learn\": {\"on\": %s, \"save_min\": %u},\n",
              b(n.lambda_on), n.g19_start_mv, b(n.bypass_on), b(n.log_on), b(n.ap_on), b(n.pc_on), n.pc_ch_wifi ? "wifi" : "usb",
-             static_cast<unsigned>(n.ecu_src), b(n.ol_on), static_cast<unsigned>(n.ol_save_min));
+             b(n.ol_on), static_cast<unsigned>(n.ol_save_min));
   // Довідково — сталі прошивки, від яких залежать значення (змінюються лише новою прошивкою).
   out.printf("  \"firmware_constants\": {\"mcp4725_vref_mv\": %u, \"g19_load_comp\": %.3f, "
              "\"map_kpa_est\": [%.2f, %.2f], \"period_ms\": %u, \"lambda_poll_ms\": %u, \"nas_keep_files\": %u}\n}\n",
