@@ -513,6 +513,8 @@ void setBusy(uint16_t index) { s_busy_index = index; }
 bool setStartEpochMs(uint16_t index, int64_t epoch_ms) {
   if (!s_ok || index == 0 || epoch_ms <= 0) return false;
   char path[24];
+  pathFor(index, path, sizeof(path));
+  if (!FSX().exists(path)) return false;   // файл уже відправлено й видалено — без «сиріт»
   timePathFor(index, path, sizeof(path));
   File f = FSX().open(path, FILE_WRITE);
   if (!f) return false;
