@@ -20,7 +20,8 @@ bool hasProblems();   // є хоч одна помилка/попереджен�
 void setStatusRefs(bool ads_ok, bool flash_ok);
 
 // JSON карти m (0 зібрана, 2 робоча), як /map.json. Лише із задачі сервісів (svc).
-void printMapJson(Print& out, uint8_t m);
+// learn_cells: для m = 2 — і 256 комірок навчання (програма, Serial); сторінка просить лише коли треба.
+void printMapJson(Print& out, uint8_t m, bool learn_cells = true);
 // Помилки й попередження (той самий перелік, що на головній сторінці й для світлодіода) для програми на ПК:
 // {"p":[{"l":"bad|warn|muted","t":"текст"}]}. Лише ASCII: не-ASCII символи як \uXXXX (у Serial — лише латиниця).
 void printProblemsJson(Print& out);
