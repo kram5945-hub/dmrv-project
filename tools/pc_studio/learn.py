@@ -54,7 +54,7 @@ PARSE_VERSION = 3          # змінюється разом з правилам
 
 DEFAULTS: dict = {
     "kpa_off": 10.67, "kpa_slope": 18.28,             # крок 1: шкала ДАД за замовчуванням (прошивка з 17.12)
-    "nas": {"host": "", "port": 21, "user": "", "dir": "", "review_dir": "review"},
+    "nas": {"host": "", "port": 21, "user": "", "dir": "logs; .", "review_dir": "review"},   # логи плати — у logs/ (з 22.12.2026), старі — у домашній папці FTP
     "lambda": {"leak_fixed": "2026-12-20"},   # «Негерметичність випуску перед лямбдою усунено»: раніше лямбда недійсна
     "vanko": {"vref_mv": 5000, "save": "both", "joint_log": False},
     "online": {"last_seen": None, "diff_mv": 80},
@@ -95,6 +95,27 @@ class Settings:
                 self.data = json.load(f)
         except (OSError, ValueError):
             self.data = {}
+        self.migrate()
+
+    def migrate(self):
+        """22.12.2026: плата шле логи в logs/, старі лишились у попередній папці. Збережену папку логів
+        без logs доповнюємо: «logs; <стара>» (порожня стара — домашня папка FTP, «.»)."""
+        nas = self.data.get("nas")
+        if not isinstance(nas, dict) or "dir" not in nas:
+            return
+        old = str(nas.get("dir") or "").strip()
+        parts = [x.strip() for x in re.split(r"[;\n]", old) if x.strip()]
+        if any(x.rstrip("/").split("/")[-1] == "logs" for x in parts):
+            return
+        base = parts[0].rstrip("/") if parts else ""
+        new = [(base + "/logs") if base and base != "." else "logs"] + (parts or ["."])
+        nas["dir"] = "; ".join(new)
+        try:
+            os.makedirs(self.folder, exist_ok=True)
+            with open(self.path, "w", encoding="utf-8") as f:
+                json.dump(self.data, f, ensure_ascii=False, indent=1)
+        except OSError:
+            pass
 
     def get(self) -> dict:
         with self.lock:
