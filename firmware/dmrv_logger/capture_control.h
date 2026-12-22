@@ -25,6 +25,7 @@ uint16_t currentFileIndex();     // 0, якщо на паузі
 uint32_t currentFileRecords();
 uint32_t currentFileElapsedMs();
 uint32_t currentFileMaxCycleUs();
+uint32_t queueMax();             // найбільше записів у черзі з моменту старту (з CAPTURE_QUEUE_LEN)
 uint32_t droppedTotal();         // записів, відкинутих через повну чергу, з моменту старту
 uint32_t currentFileOverruns();  // запізнень циклу в поточному файлі
 uint32_t currentFileAdsErrors(); // помилок читання ADS1115 у поточному файлі

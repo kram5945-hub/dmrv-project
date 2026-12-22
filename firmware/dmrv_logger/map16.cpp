@@ -66,7 +66,7 @@ uint32_t crc32(const uint8_t* p, size_t n, uint32_t crc = 0xFFFFFFFFu) {
 
 // Крок 4, п. 10: робоча карта в двох слотах NVS («wa», «wb»), у кожному — лічильник версії, карта й CRC-32.
 // Пишемо завжди в старіший слот; при старті — слот з більшим лічильником і правильною CRC, інакше інший.
-// Зникнення живлення посеред запису псує лише один слот. Старий ключ «w» читається один раз (перехід).
+// Зникнення живлення посеред запису псує лише один слот. Старий ключ «w» лише видаляється.
 constexpr uint32_t SLOT_MAGIC = 0x4D315702;
 struct WorkSlot {
   uint32_t magic;
@@ -199,12 +199,7 @@ void begin() {
       memcpy(s_work.mv, s.mv, sizeof(s_work.mv));
       s_work_ver = s.ver;
       s_slot_last = use_b ? 1 : 0;
-    } else {
-      WorkBlob w;
-      if (p.getBytesLength("w") == sizeof(WorkBlob) && p.getBytes("w", &w, sizeof(w)) == sizeof(w) &&
-          w.magic == WORK_MAGIC)
-        memcpy(&s_work, &w, sizeof(w));
-    }
+    }   // старий ключ «w» (до A/B) більше не читається: перехід відбувся 21.12.2026; saveWork() його прибирає
     const size_t len = p.getBytesLength("t");
     if (len == sizeof(Blob) && p.getBytes("t", &s_blob, sizeof(Blob)) == sizeof(Blob) && s_blob.magic == BLOB_MAGIC)
       memcpy(s_cells, s_blob.cells, sizeof(s_cells));

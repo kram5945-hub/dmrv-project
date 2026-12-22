@@ -83,6 +83,9 @@ void printStatus() {
                   capture::currentFileIndex(), static_cast<unsigned long>(capture::currentFileRecords()),
                   capture::currentFileElapsedMs() / 1000.0f,
                   static_cast<unsigned long>(capture::currentFileMaxCycleUs()));
+    Serial.printf("# log queue: max %lu of %u rows (%.1f s at the current period)\n",
+                  static_cast<unsigned long>(capture::queueMax()), static_cast<unsigned>(CAPTURE_QUEUE_LEN),
+                  capture::queueMax() * sampler::periodMs() / 1000.0f);
     if (capture::droppedTotal())
       Serial.printf("# WARNING: dropped because the queue was full: %lu rows\n",
                     static_cast<unsigned long>(capture::droppedTotal()));
