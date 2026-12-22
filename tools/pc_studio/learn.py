@@ -746,7 +746,7 @@ def ftp_fetch(ftp: ftplib.FTP, folder: str, name: str, dst: str, size: int | Non
 def review_dirs(nas: dict) -> list:
     """Де шукати папку перевірки: як задано (з «/» — від кореня), поруч із папкою логів, усередині неї."""
     rd = str(nas.get("review_dir") or "review").strip().rstrip("/") or "review"
-    ld = str(nas.get("dir") or "").strip().rstrip("/")
+    ld = re.split(r"[;\n]", str(nas.get("dir") or ""))[0].strip().rstrip("/")
     out = [rd]
     if not rd.startswith("/") and ld:
         parent = ld.rsplit("/", 1)[0] if "/" in ld else ""
@@ -841,31 +841,46 @@ class Learner:
             self.emit("learn_done", {"report": report, "error": str(e) or e.__class__.__name__})
 
     def _download(self, ftp, nas, report):
-        folder = str(nas.get("dir") or "").strip()
-        lst = ftp_listdir(ftp, folder)
-        if lst is None:
-            raise RuntimeError(f"на NAS немає папки логів «{folder}»")
-        logs = [(n, s, m) for n, s, m in lst if n.startswith("dmrv_") and n.endswith(".csv") and not n.endswith(".marks.csv")]
+        # Кілька папок через «;» (наприклад «logs; .» — нові логи в logs/, старі в попередній папці).
+        # Те саме ім'я в кількох папках береться з першої.
+        folders = [x.strip() for x in re.split(r"[;\n]", str(nas.get("dir") or "")) if x.strip()] or [""]
+        logs, seen, missing = [], set(), []
+        for folder in folders:
+            lst = ftp_listdir(ftp, "" if folder == "." else folder)
+            if lst is None:
+                missing.append(folder)
+                continue
+            for n, sz, m in lst:
+                if n.startswith("dmrv_") and n.endswith(".csv") and not n.endswith(".marks.csv") and n not in seen:
+                    seen.add(n)
+                    logs.append((n, sz, m, "" if folder == "." else folder))
+        if missing and len(missing) == len(folders):
+            raise RuntimeError("на NAS немає папки логів «" + "», «".join(missing) + "»")
+        for f in missing:
+            self.msg("warn", f"На NAS немає папки логів «{f}» — пропущено.")
         report["nas_total"] = len(logs)
         known = {r["name"]: r for r in self.st.rows()}
+        sizes: dict[str, set] = {}
+        for r in known.values():
+            sizes.setdefault(r["name"].split("__")[0].removesuffix(".csv"), set()).add(r["size"])
         todo = []
-        for n, s, m in logs:
+        for n, s, m, folder in logs:
             r = known.get(n)
             if r is None:
-                todo.append((n, s, m))
+                todo.append((n, s, m, folder))
             elif r["state"] == "incomplete":
-                todo.append((n, s, m))           # неповний — пробуємо знову
-            elif r["size"] != s and r["state"] in ("whole", "truncated"):
-                todo.append((n, s, m))           # те саме ім'я, інший розмір → …__2.csv
+                todo.append((n, s, m, folder))           # неповний — пробуємо знову
+            elif r["state"] in ("whole", "truncated") and s not in sizes.get(n.removesuffix(".csv"), set()):
+                todo.append((n, s, m, folder))           # те саме ім'я, інший розмір → …__2.csv (один раз)
         report["new"] = len(todo)
-        report["not_taken"] = sum(1 for n, s, m in logs if n not in known)
+        report["not_taken"] = sum(1 for x in logs if x[0] not in known)
         self.emit("learn_stage", {"stage": "list", "nas": len(logs), "new": len(todo),
                                   "text": f"На NAS {len(logs)} логів, нових {len(todo)}"})
-        total = sum(s for _n, s, _m in todo) or 1
+        total = sum(x[1] for x in todo) or 1
         done = 0
         tmpdir = os.path.join(self.st.logs, ".incoming")
         os.makedirs(tmpdir, exist_ok=True)
-        for i, (n, s, m) in enumerate(sorted(todo)):
+        for i, (n, s, m, folder) in enumerate(sorted(todo)):
             if self.stop_ev.is_set():
                 raise InterruptedError
             dst = os.path.join(tmpdir, n)

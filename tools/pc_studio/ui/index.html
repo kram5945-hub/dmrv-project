@@ -364,11 +364,11 @@ label.chk{display:inline-flex;align-items:center;gap:7px;font-size:13px}
      <label>Порт<input type="number" data-k="nas.port" min="1" max="65535"></label>
      <label>Користувач<input type="text" data-k="nas.user"></label>
      <label>Пароль<input type="password" id="sNasPass" placeholder="збережеться після вдалого підключення" autocomplete="off"></label>
-     <label>Папка логів<input type="text" data-k="nas.dir" placeholder="напр. dmrv"></label>
+     <label>Папка логів<input type="text" data-k="nas.dir" placeholder="logs; ." title="Кілька папок — через «;». «.» — домашня папка FTP"></label>
      <label>Папка перевірки<input type="text" data-k="nas.review_dir" placeholder="review"></label>
      <div class="row" style="align-self:end"><button id="nasFromBoard2" title="Адреса, користувач і папка з налаштувань плати (Wi-Fi). Пароль плата не віддає.">Взяти з плати</button><button id="nasForget">Забути пароль</button></div>
      <span class="subtle" id="nasPwState"></span>
-     <span class="subtle wide">Пароль зберігається в сховищі паролів системи (Keychain на Mac), щойно з ним вдало підключились; якщо сховище недоступне — в окремому файлі з доступом лише для вас. У логи, повідомлення й експорт він не потрапляє. Папка перевірки — де чат перевірки кладе marks/ і maps/: з «/» — від кореня FTP, інакше програма шукає її як є, поруч із папкою логів і всередині неї.</span>
+     <span class="subtle wide">Пароль зберігається в сховищі паролів системи (Keychain на Mac), щойно з ним вдало підключились; якщо сховище недоступне — в окремому файлі з доступом лише для вас. У логи, повідомлення й експорт він не потрапляє. Папка логів — та сама, що на платі; кілька — через «;» (наприклад «logs; .»: нові логи в logs, старі — у домашній папці FTP). Папка перевірки — де чат перевірки кладе marks/ і maps/: з «/» — від кореня FTP, інакше програма шукає її як є, поруч із папкою логів і всередині неї.</span>
     </div>
     <div class="setgrid">
      <h3>Лямбда</h3>
@@ -979,7 +979,7 @@ function drawOnline(){
   'оновлень '+fint(olearn.updates)+', кадрів '+fint(olearn.frames)+', межа '+fint(olearn.limit)+', порядок '+fint(olearn.order)+', записів у flash '+fint(olearn.nvs_writes)+' · версія карти '+olearn.ver+(olearn.on?' · плата вчить робочу карту':''));
 }
 $('olToggle').onclick=async()=>{if(!olearn?.supported)return;const want=!olearn.on;
- if(!await ask(want?'Увімкнути онлайн-навчання?':'Вимкнути онлайн-навчання?',want?'Плата потроху підтягуватиме робочу карту до рідного ДМРВ, поки ЕБУ працює від нього (SA1 = 1): не більше 10 мВ за раз і 150 мВ за поїздку.':'Плата перестане змінювати робочу карту. Вивчене лишається.',want?'Увімкнути':'Вимкнути'))return;
+ if(!await ask(want?'Увімкнути онлайн-навчання?':'Вимкнути онлайн-навчання?',want?'Плата потроху підтягуватиме робочу карту до рідного ДМРВ, поки ЕБУ працює від нього (SA1 = 1): не більше 10 мВ за раз і 150 мВ за поїздку.\n\nУвага: чат перевірки логів знайшов, що новий відсів обертів (PR #103) може «залипнути» на половині обертів після пуску. Доки чат прошивки цього не виправить («Завдання прошивки», п. 14), онлайн-навчання не вмикати — плата вчитиме не ті комірки.':'Плата перестане змінювати робочу карту. Вивчене лишається.',want?'Увімкнути':'Вимкнути'))return;
  try{await api('/api/board/learn',{on:want,cells:mapView==='online'});toast('Онлайн-навчання '+(want?'увімкнено':'вимкнено')+' на платі.');addMsg('info','Онлайн-навчання на платі '+(want?'увімкнено':'вимкнено'));}catch(e){toast(e.message,true);}};
 function maskHex(){const b=new Uint8Array(32);for(const i of dMask)b[i>>3]|=1<<(i&7);return [...b].map(x=>x.toString(16).padStart(2,'0').toUpperCase()).join('');}
 $('olMask').onclick=async()=>{if(!await ask('Маску на плату?','На плату піде маска «не змінювати» з чернетки ПК: '+dMask.size+' комірок. Онлайн-навчання їх не чіпатиме.','Передати'))return;

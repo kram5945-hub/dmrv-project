@@ -43,7 +43,7 @@ except ImportError:  # програма працює і без pyserial: лиш�
     serial = None
 
 APP_NAME = "Digifant MAP Studio"
-APP_VERSION = "0.9.1"
+APP_VERSION = "0.9.2"
 BAUD = 921600              # SERIAL_BAUD у firmware/dmrv_logger/config.h
 WIFI_POLL_S = 0.1          # як PC_INTERVAL_MS у прошивці
 MAP_POLL_S = 2.0           # карта з плати — не частіше
@@ -511,7 +511,10 @@ class WifiLink(Link):
                     m = want[map_rr % len(want)]
                     map_rr += 1
                     next_map = t0 + MAP_POLL_S / len(want)
-                    d = self.get(f"/map.json?m={m}", timeout=3)
+                    # Робоча карта без 256 лічильників навчання, якщо вид «Онлайн» не відкрито (PR #115);
+                    # стара прошивка аргумент learn ігнорує.
+                    q = f"/map.json?m={m}" + ("&learn=0" if m == 2 and not LEARN_CELLS.is_set() else "")
+                    d = self.get(q, timeout=3)
                     BUS.emit("map", d)
                     WATCH.on_map(d)
             except Exception:  # noqa: BLE001
