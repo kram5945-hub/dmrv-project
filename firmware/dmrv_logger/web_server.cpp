@@ -496,10 +496,11 @@ setInterval(()=>{if(on())poll();},1000);window.addEventListener('resize',draw);
         "<div class=row><span>Mode</span><span>%u</span></div>"
         "<a class='btn danger full' href=/stop>Пауза</a>"
         "<p class=muted style='margin:10px 0 0'>Поточний файл можна завантажити після паузи. "
-        "Новий файл відкривається кожні %lu с.</p>",
+        "Новий файл відкривається кожні %lu с (поки двигун стоїть — раз на %lu хв).</p>",
         capture::currentFileIndex(), static_cast<unsigned long>(capture::currentFileRecords()),
         capture::currentFileElapsedMs() / 1000.0f, sampler::periodMs(), 1000.0f / sampler::periodMs(),
-        sampler::mode(), static_cast<unsigned long>(CAPTURE_FILE_DURATION_MS / 1000));
+        sampler::mode(), static_cast<unsigned long>(CAPTURE_FILE_DURATION_MS / 1000),
+        static_cast<unsigned long>(CAPTURE_IDLE_FILE_MS / 60000));
   } else if (!capture::allowed()) {
     out.print("<p class=bad style='margin:0'>Запис заблоковано: ADS1115 не ініціалізувався при старті. "
               "Перевірте підключення і перезапустіть плату.</p>");
