@@ -277,7 +277,7 @@ const char PAGE_CSS[] =
 void printNav(Print& out, int active) {
   out.printf("<nav class=nav><a href=/%s>Головна</a><a href=/map%s>Карта</a><a href=/settings%s>Налаштування</a>"
              // Перемикач «Екран не гасне» (прохання власника 16.12.2026): працює телефон, плата лише віддає /ns.js.
-             "<a href=# id=nsb class=nsb>Екран</a></nav><script src=/ns.js defer></script>",
+             "<a href=# id=nsb class=nsb>Екран</a></nav><script src=/ns.js?v=2 defer></script>",
              active == 0 ? " class=on" : "", active == 1 ? " class=on" : "", active == 2 ? " class=on" : "");
   // Час з телефона (власник 23.12.2026): у режимі точки доступу NTP немає. Поки плата часу не має, кожна
   // сторінка один раз надсилає час телефона; плата бере його лише тоді, коли свого ще немає.
