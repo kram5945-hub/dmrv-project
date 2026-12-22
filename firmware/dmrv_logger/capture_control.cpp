@@ -28,6 +28,7 @@ bool g_user_paused = false;   // логування зупинене коман�
 volatile bool g_active = false;
 volatile uint16_t g_file_index = 0;
 uint32_t g_file_open_ms = 0;
+bool g_file_had_rpm = false;   // у поточному файлі вже були оберти (тоді ротація 5 хв, інакше година)
 volatile uint32_t g_file_records = 0;
 uint32_t g_overruns = 0;
 uint32_t g_ads_errors = 0;
@@ -61,6 +62,7 @@ void openNewFileLocked() {
   g_file_index = flash::openNewCapture(currentFixedMeta());
   g_file_open_ms = millis();
   g_last_flush_ms = g_file_open_ms;
+  g_file_had_rpm = false;
   g_active = g_file_index != 0;
 }
 
@@ -119,7 +121,16 @@ void writerTask(void*) {
     // і тоді, коли записів мало (двигун не працює — 1 запис на секунду).
     const bool got = xQueueReceive(g_queue, &it, pdMS_TO_TICKS(100)) == pdTRUE;
     Lock l;
-    if (got && g_active) appendLocked(it);
+    if (got && g_active) {
+      const bool rpm_now = !(it.s.flags & FLAG_RPM_NO_SIGNAL);
+      // Довгий файл без двигуна, і двигун запустився: закрити його, щоб поїздка почалась з нового файлу.
+      if (rpm_now && !g_file_had_rpm && !g_startup && millis() - g_file_open_ms >= CAPTURE_FILE_DURATION_MS) {
+        closeFileLocked();
+        openNewFileLocked();
+      }
+      if (rpm_now) g_file_had_rpm = true;
+      if (g_active) appendLocked(it);
+    }
     if (got) drainLocked();
     const uint32_t now = millis();
     // Лог запуску: стежимо, чи двигун працює (за останнім записом), і закриваємо файл, коли
@@ -156,7 +167,7 @@ void writerTask(void*) {
     if (!g_active) continue;
 
     if (now - g_last_flush_ms >= FORCE_FLUSH_INTERVAL_MS) flushBatchLocked();
-    if (now - g_file_open_ms >= CAPTURE_FILE_DURATION_MS) {
+    if (now - g_file_open_ms >= (g_file_had_rpm ? CAPTURE_FILE_DURATION_MS : CAPTURE_IDLE_FILE_MS)) {
       closeFileLocked();
       openNewFileLocked();   // ротація: новий відрізок логу
     }
