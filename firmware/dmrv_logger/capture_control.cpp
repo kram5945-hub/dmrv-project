@@ -52,6 +52,7 @@ struct Lock {
 
 uint32_t g_rej_base = 0;   // лічильник відкинутих імпульсів на момент відкриття файлу (п. 14)
 
+volatile uint32_t g_queue_max = 0;   // найбільше записів у черзі з моменту старту (ядро 1 пише)
 void openNewFileLocked() {
   batch::clear();
   g_file_records = 0;
@@ -218,6 +219,8 @@ void onSample(const Sample& sample, uint32_t measure_us) {
   if (g_drop_pending) it.s.flags |= FLAG_DROPPED_BEFORE;
   if (xQueueSend(g_queue, &it, 0) == pdTRUE) {
     g_drop_pending = false;
+    const uint32_t n = uxQueueMessagesWaiting(g_queue);   // найбільше заповнення черги (22.12.2026)
+    if (n > g_queue_max) g_queue_max = n;
   } else {
     g_drop_pending = true;
     g_dropped_total = g_dropped_total + 1;
@@ -268,6 +271,8 @@ uint16_t currentFileIndex() { return g_file_index; }
 uint32_t currentFileRecords() { return g_file_records; }
 uint32_t currentFileElapsedMs() { return g_active ? millis() - g_file_open_ms : 0; }
 uint32_t currentFileMaxCycleUs() { return g_max_cycle_us; }
+uint32_t queueMax() { return g_queue_max; }
+
 uint32_t droppedTotal() { return g_dropped_total; }
 uint32_t currentFileOverruns() { return g_overruns; }
 uint32_t currentFileAdsErrors() { return g_ads_errors; }
