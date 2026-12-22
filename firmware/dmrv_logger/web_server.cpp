@@ -1265,7 +1265,7 @@ R"JS(const N=16,T=document.getElementById('mt'),I=document.getElementById('mi');
 const td=[];{let h='<tr><td class=h>кПа</td>'+C.map(x=>'<td class=h>'+x+'</td>').join('')+'</tr>';
 for(let r=N-1;r>=0;r--){h+='<tr><td class=h>'+K[r]+'</td>';for(let c=0;c<N;c++)h+='<td data-i='+(r*N+c)+'></td>';h+='</tr>';}
 T.innerHTML=h;T.querySelectorAll('td[data-i]').forEach(e=>{td[+e.dataset.i]=e;e.onclick=()=>{sel=+e.dataset.i;draw();};});}
-document.querySelectorAll('#vb .btn').forEach(b=>b.onclick=()=>{V=+b.dataset.v;document.querySelectorAll('#vb .btn').forEach(x=>x.classList.toggle('on',x===b));draw();});
+document.querySelectorAll('#vb .btn').forEach(b=>b.onclick=()=>{V=+b.dataset.v;document.querySelectorAll('#vb .btn').forEach(x=>x.classList.toggle('on',x===b));draw();poll(1);});
 document.querySelectorAll('#mb .btn').forEach(b=>b.onclick=()=>{MP=+b.dataset.m;document.getElementById('rm').value=MP;
 document.querySelectorAll('#mb .btn').forEach(x=>x.classList.toggle('on',x===b));D=null;draw();poll(1);});
 // Профіль VanKo Flow (VanKo.Flow.34) — спільний файл карти для всіх пристроїв (рішення власника 21.12.2026).
@@ -1316,7 +1316,7 @@ if(sel>=0){const x=cell(sel),r=Math.floor(sel/N),c=sel%N,ws=PW(sel);I.textConten
 (x.n?' · різниця '+((x.mv-x.vk)>0?'+':'')+((x.mv-x.vk)/1000).toFixed(2)+' В':'')+
 (D&&D.learn&&D.learn.cells?(()=>{const L=D.learn.cells[sel];return ' · онлайн: за поїздку '+L[0]+' онов., '+(L[1]>0?'+':'')+L[1]+' мВ; від скидання '+L[2]+' онов., '+(L[3]>0?'+':'')+L[3]+' мВ'+(L[4]?', востаннє '+new Date(L[4]*1000).toLocaleString():'');})():'');}
 const OL=document.getElementById('ol');if(OL)OL.textContent=D&&D.learn?('Онлайн-навчання: '+(D.learn.on?'увімкнено':'вимкнено')+' · оновлень '+D.learn.updates+' · межа '+D.learn.limit+' · порядок '+D.learn.order+' · записів у пам\'ять '+D.learn.nvs_writes+' · резервних версій '+D.learn.backups.length):'';}
-async function poll(f){if(busy&&!f)return;busy=1;const m=MP;try{const r=await fetch('/map.json?m='+m);if(r.ok){const d=await r.json();if(m===MP){D=d;draw();}}}catch(e){}busy=0;}
+async function poll(f){if(busy&&!f)return;busy=1;const m=MP;try{const r=await fetch('/map.json?m='+m+(m===2?'&learn='+((V===4||sel>=0)?1:0):''));if(r.ok){const d=await r.json();if(m===MP){D=d;draw();}}}catch(e){}busy=0;}
 draw();poll();setInterval(poll,1000);
 )JS" "</script></body></html>");
   out.finish();
@@ -1328,7 +1328,9 @@ void handleMapJson() {
   const uint8_t m = static_cast<uint8_t>(server.arg("m").toInt());
   if (m != 0 && m != 2) { server.send(400, "text/plain", "m: 0 (collected) or 2 (work)"); return; }
   beginChunked("application/json");
-  web::printMapJson(out, m);
+  // Сторінка «Карта» опитує щосекунди: комірки навчання (≈7 КБ) — лише з learn=1 (вид «Онлайн» або вибрана
+  // комірка); без аргументу — як раніше, з комірками (програма на ПК).
+  web::printMapJson(out, m, !server.hasArg("learn") || server.arg("learn") == "1");
   out.finish();
 }
 
@@ -1777,7 +1779,7 @@ void printProblemsJson(Print& out) {
   out.print("]}");
 }
 
-void printMapJson(Print& out, uint8_t m) {
+void printMapJson(Print& out, uint8_t m, bool learn_cells) {
   map16::CellGrid& cells = map16::scratch();   // svc — єдина задача вебу; спільний буфер, не на стеку
   int8_t cr = -1, cc = -1, cm = -1;
   map16::snapshot(map16::COLLECTED_MAP, cells, cr, cc, cm);   // для робочої — лише поточна комірка
@@ -1809,7 +1811,7 @@ void printMapJson(Print& out, uint8_t m) {
   out.print("]");
   if (m == 2) {   // крок 4, п. 11: що вивчено онлайн
     out.print(",\"learn\":");
-    olearn::printJson(out, true);
+    olearn::printJson(out, learn_cells);
   }
   out.print("}");
 }
