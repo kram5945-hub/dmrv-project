@@ -33,6 +33,28 @@ HEADER = {"fw": "0.2.0-beta_sim", "period_ms": 5, "ads_fsr_v": FSR, "map_div": D
           "ppr": PPR, "lam_fsr_v": LFSR, "lam_poll_ms": 100, "lam_rich_v": 0.45, "kpa_est": list(KPA),
           "fields": "seq,t_us,rpm_period_us,map_adc,ref_adc,lambda_adc,flags,mode,g19_mv"}
 LOCK = threading.Lock()
+# Крива «кПа × об/хв → мВ рідного ДМРВ» чату ідеальної карти (21.12.2026) — лише щоб імітатор давав схожий ДМРВ
+CURVE = [[32500, 961], [38900, 1243], [47200, 1535], [57600, 1788], [69600, 2038], [84500, 2288], [103400, 2544],
+         [124400, 2735], [150000, 2902], [181700, 3217], [222100, 3463], [271800, 3846], [351500, 4217]]
+
+
+def curve_mv(p):
+    p = min(CURVE[-1][0], max(CURVE[0][0], p))
+    for j in range(1, len(CURVE)):
+        if p <= CURVE[j][0]:
+            a, b = CURVE[j - 1], CURVE[j]
+            t = (math.log(p) - math.log(a[0])) / (math.log(b[0]) - math.log(a[0]))
+            return a[1] + (b[1] - a[1]) * t
+    return CURVE[-1][1]
+
+
+def axis_pos(axis, v):
+    if v <= axis[0]:
+        return 0, 0.0
+    if v >= axis[-1]:
+        return len(axis) - 2, 1.0
+    i = max(k for k in range(len(axis) - 1) if axis[k] <= v)
+    return i, (v - axis[i]) / (axis[i + 1] - axis[i])
 
 
 class Board:
@@ -59,10 +81,10 @@ class Board:
         rpm = 900 + 2200 * k ** 3 + random.uniform(-15, 15)
         map_v = 1.0 + 2.6 * k ** 2 + random.uniform(-0.02, 0.02)
         kpa = KPA[0] + KPA[1] * map_v
-        maf = (L.curve_mv(L.CURVE_DEFAULT, min(351500, max(32500, kpa * rpm))) or 1000) / 1000 + random.uniform(-0.01, 0.01)
+        maf = curve_mv(kpa * rpm) / 1000 + random.uniform(-0.01, 0.01)
         lam = 0.45 + 0.4 * math.sin(t * 2)
-        r0, fr = L.axis_pos(L.KPA_AXIS, kpa)
-        c0, fc = L.axis_pos(L.RPM_AXIS, rpm)
+        r0, fr = axis_pos(L.KPA_AXIS, kpa)
+        c0, fc = axis_pos(L.RPM_AXIS, rpm)
         self.cur = (r0, c0, fr, fc)
         rn, cn = r0 + (fr > 0.5), c0 + (fc > 0.5)
         x = self.coll[rn][cn]

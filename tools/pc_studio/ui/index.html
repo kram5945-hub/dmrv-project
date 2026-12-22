@@ -215,7 +215,7 @@ label.chk{display:inline-flex;align-items:center;gap:7px;font-size:13px}
       <button id="mapOpen" title="Профіль VanKo Flow (.json) або версія карти програми">Відкрити карту</button>
       <button id="mapSave" title="Профіль VanKo Flow (.json): той самий файл відкривають VanKo Flow, плата і ця програма">Зберегти карту</button>
       <button id="mapVersions">Версії</button>
-      <button id="syncBtn" class="primary" title="Узяти з NAS нові логи, позначки чату перевірки й ідеальну карту, розібрати й навчити карту">Отримати логи з FTP</button>
+      <button id="syncBtn" class="primary" title="Узяти з NAS нові логи в архів, позначки чату перевірки й останню ідеальну карту">Отримати логи з FTP</button>
      </div>
     </div>
     <div id="syncBox" class="syncbox" hidden>
@@ -224,18 +224,17 @@ label.chk{display:inline-flex;align-items:center;gap:7px;font-size:13px}
      <div class="subtle" id="syncText"></div>
     </div>
     <div class="row between">
-     <div class="seg" id="mapPick"><button data-m="d" class="sel" title="Карта на ПК: сюди застосовується навчене, її можна редагувати">Чернетка ПК</button><button data-m="l" title="Навчена з логів (ще не застосована)">Навчена</button><button data-m="0" title="Зібрана платою: напруга рідного ДМРВ у сталих режимах">Зібрана</button><button data-m="2" title="Робоча карта в пам’яті плати">Робоча</button><button data-m="i" title="Ідеальна карта чату перевірки з NAS (з усіх поїздок)">Ідеальна</button></div>
+     <div class="seg" id="mapPick"><button data-m="d" class="sel" title="Карта на ПК: її можна редагувати, зберігати версіями, записати на плату">Чернетка ПК</button><button data-m="0" title="Зібрана платою: напруга рідного ДМРВ у сталих режимах">Зібрана</button><button data-m="2" title="Робоча карта в пам’яті плати">Робоча</button><button data-m="i" title="Ідеальна карта чату перевірки з NAS (з усіх поїздок)">Ідеальна</button></div>
      <div class="row"><span class="subtle">Рядки</span><div class="seg" id="rowAxis"><button data-a="kpa" class="sel">кПа</button><button data-a="v">ДАД, В</button></div></div>
     </div>
     <div class="row between">
-     <div class="seg" id="mapView"><button data-v="val" class="sel">Дані</button><button data-v="conf" title="Впевненість навченого з логів">Впевненість</button><button data-v="chg" title="Було → стане, якщо застосувати навчене">Зміна</button><button data-v="vk" title="Значення мінус VanKo">− VanKo</button><button data-v="ideal" title="Значення мінус ідеальна карта">− Ідеальна</button><button data-v="online" title="Що плата вивчила онлайн (лічильники з плати)">Онлайн</button></div>
-     <div class="row legendrow" id="stateLegend"><span><i class="st learned"></i>навчена</span><span><i class="st computed"></i>розрахована</span><span><i class="st vanko"></i>VanKo</span><span><i class="st manual"></i>вручну</span><span><i class="st mask"></i>не змінювати</span></div>
+     <div class="seg" id="mapView"><button data-v="val" class="sel">Дані</button><button data-v="vk" title="Значення мінус VanKo">− VanKo</button><button data-v="ideal" title="Значення мінус ідеальна карта">− Ідеальна</button><button data-v="online" title="Що плата вивчила онлайн (лічильники з плати)">Онлайн</button></div>
+     <div class="row legendrow" id="stateLegend"><span><i class="st learned"></i>з поїздок</span><span><i class="st computed"></i>розрахована</span><span><i class="st vanko"></i>VanKo</span><span><i class="st manual"></i>вручну</span><span><i class="st mask"></i>не змінювати</span></div>
     </div>
     <div class="grid"><table class="map" id="grid"></table></div>
     <div class="row between"><span class="cellInfo" id="cellInfo">Виберіть комірку.</span><span class="legendNote" id="mapNote"></span></div>
     <div class="row between" id="cellActs">
-     <label class="chk"><input type="checkbox" id="cellMask"> не змінювати цю комірку <span class="subtle">(ні навчання з логів, ні онлайн на платі)</span></label>
-     <div class="row"><button id="applyCell" disabled>Застосувати цю</button><button id="applyAll" disabled>Застосувати навчене</button><label class="chk subtle" title="Дозволити зміни понад межу за одне застосування"><input type="checkbox" id="applyBig"> понад ±<span id="capMv">150</span> мВ</label></div>
+     <label class="chk"><input type="checkbox" id="cellMask"> не змінювати цю комірку <span class="subtle">(онлайн-навчання на платі; на плату — «Маску на плату»)</span></label>
     </div>
     <div class="olbar" id="olBar">
      <div class="row">
@@ -258,7 +257,7 @@ label.chk{display:inline-flex;align-items:center;gap:7px;font-size:13px}
       <span class="subtle">Заповнити:</span>
       <button id="fillVanko">VanKo</button><button id="fillColl" title="Комірки зібраної карти від 5 кадрів, решта — VanKo">Зібрана + VanKo</button><button id="fillWork">Робоча з плати</button><button id="fillIdeal" title="Ідеальна карта чату перевірки з NAS">Ідеальна з NAS</button><button id="fillClear" class="danger">Очистити</button>
       <span style="flex:1"></span>
-      <button id="calcCells" title="Порожні й недосяжні комірки — з кривої «кПа × об/хв → мВ» і сусідніх навчених">Перерахувати розраховані</button><button id="saveVer" title="Зберегти чернетку новою версією в maps/">Зберегти версію</button><button id="boardWrite" title="Записати чернетку робочою картою на плату (лише Wi-Fi)">Записати на плату</button>
+      <button id="saveVer" title="Зберегти чернетку новою версією в maps/">Зберегти версію</button><button id="boardWrite" title="Записати чернетку робочою картою на плату (лише Wi-Fi)">Записати на плату</button>
      </div>
     </div>
    </article>
@@ -326,7 +325,7 @@ label.chk{display:inline-flex;align-items:center;gap:7px;font-size:13px}
     <div id="nasBox" class="content" hidden style="border:1px solid var(--line);border-radius:10px;padding:12px 14px">
      <div class="row between"><h2>Архів логів <small id="arcFolder"></small></h2><div class="row"><button id="arcSync" class="primary" title="Нові логи, позначки й ідеальна карта з NAS">Отримати логи з FTP</button><button id="nasClose" class="info" title="Закрити">×</button></div></div>
      <div class="row between"><span class="subtle" id="arcSum"></span><div class="row"><span class="subtle" id="nasSel"></span><button id="nasAll">Вибрати всі</button><button id="nasGet" disabled>Відкрити вибрані</button><button id="vkSave" disabled title="Журнал і / або профіль карти для VanKo Flow (налаштування → «Зберегти для VanKo»)">Зберегти для VanKo</button></div></div>
-     <div class="scroll" style="max-height:300px"><table class="frames" id="nasTable"><thead><tr><th style="width:28px"></th><th style="text-align:left">Лог</th><th>Розмір</th><th>Стан</th><th>Перевірка</th><th>У карті</th><th>Прийнято</th><th>Лямбда</th><th title="Не брати в навчання">Не брати</th></tr></thead><tbody></tbody></table></div>
+     <div class="scroll" style="max-height:300px"><table class="frames" id="nasTable"><thead><tr><th style="width:28px"></th><th style="text-align:left">Лог</th><th>Розмір</th><th>Стан</th><th>Перевірка</th><th>Прошивка</th><th>CRC карти</th></tr></thead><tbody></tbody></table></div>
      <div class="subtle" id="nasHint">Архів — «Документи / Digifant MAP / logs / РРРР-ММ». Сюди ж можна скопіювати логи вручну. На NAS програма нічого не змінює.</div>
     </div>
     <div id="logEmpty" class="empty"><h3>Журнал порожній</h3><span>Відкрийте лог плати з NAS («З NAS») або з картки, запис цієї програми, або почніть «Запис».</span><button id="logImport2">Вибрати файли</button></div>
@@ -372,61 +371,16 @@ label.chk{display:inline-flex;align-items:center;gap:7px;font-size:13px}
      <span class="subtle wide">Пароль зберігається в сховищі паролів системи (Keychain на Mac), щойно з ним вдало підключились; якщо сховище недоступне — в окремому файлі з доступом лише для вас. У логи, повідомлення й експорт він не потрапляє. Папка перевірки — де чат перевірки кладе marks/ і maps/: з «/» — від кореня FTP, інакше програма шукає її як є, поруч із папкою логів і всередині неї.</span>
     </div>
     <div class="setgrid">
-     <h3>Навчання з логів</h3>
-     <label class="chk"><input type="checkbox" data-k="learn.only_checked"> Брати лише перевірені логи</label>
-     <label class="chk"><input type="checkbox" data-k="learn.auto_apply"> Самонавчання після кожної синхронізації</label>
-     <label>Не брати логи, старші за<input type="text" data-k="learn.cutoff" placeholder="РРРР-ММ-ДД"></label>
-     <label>Значення вузла<select data-k="learn.method"><option value="fit">підбір вузлів (найменші квадрати)</option><option value="mean">середнє з білінійними вагами</option></select></label>
-     <label>Згладжування підбору<input type="number" step="0.01" min="0" max="10" data-k="learn.smooth"></label>
-     <label>Не більше за раз, мВ<input type="number" min="10" max="2000" data-k="learn.step_cap"></label>
-     <label>Порядок за тиском, допуск мВ<input type="number" min="0" max="500" data-k="learn.order_tol"></label>
-     <label class="chk"><input type="checkbox" data-k="learn.vanko_limit_on"> Межа відхилення від VanKo</label>
-     <label>Межа від VanKo, мВ<input type="number" min="50" max="3000" data-k="learn.vanko_limit_mv"></label>
-     <label>Висока: с / заходів / поїздок<input type="text" data-k="learn.highTriple" data-tri="high_s,high_visits,high_trips" placeholder="10 / 3 / 2"></label>
-     <label>Висока: σ не більше, мВ<input type="number" min="1" max="500" data-k="learn.high_sigma"></label>
-     <label>Середня: с / заходів<input type="text" data-k="learn.midPair" data-tri="mid_s,mid_visits" placeholder="3 / 2"></label>
-     <label>Середня: σ, мВ / крок k<input type="text" data-k="learn.midSk" data-tri="mid_sigma,mid_k" placeholder="80 / 0,5"></label>
-     <span class="subtle wide">Самонавчання застосовує в чернетку лише комірки з високою впевненістю і зміною до межі «за раз»; решта чекає на «Застосувати навчене». Поки на платі ввімкнене онлайн-навчання, самонавчання нічого не застосовує само. Головний запобіжник — позначки чату перевірки.</span>
-    </div>
-    <div class="setgrid">
-     <h3>Фільтри кадрів</h3>
-     <label>Оберти від<input type="number" min="0" max="3000" data-k="filters.rpm_min"></label>
-     <label>Після пуску не брати, с<input type="number" step="0.5" min="0" max="60" data-k="filters.rpm_settle_s"></label>
-     <label>Розрив понад, мс<input type="number" min="20" max="5000" data-k="filters.gap_ms"></label>
-     <label>Кадр (медіани), с<input type="number" step="0.05" min="0.05" max="2" data-k="filters.frame_s"></label>
-     <label>Сталий режим: ДАД ±0,5 с менше, В<input type="number" step="0.01" min="0.01" max="2" data-k="filters.steady_map_v"></label>
-     <label>Сталий режим: оберти менше, %<input type="number" step="0.5" min="0.5" max="50" data-k="filters.steady_rpm_pct"></label>
-     <label>Різка зміна ДАД, В/с<input type="number" step="0.1" min="0.1" max="20" data-k="filters.dudt_v_s"></label>
-     <label>Після неї не брати, с<input type="number" step="0.1" min="0" max="10" data-k="filters.dudt_hold_s"></label>
-     <label>ДМРВ від, В<input type="number" step="0.01" min="0" max="5" data-k="filters.maf_lo"></label>
-     <label>ДМРВ до, В<input type="number" step="0.01" min="0" max="5" data-k="filters.maf_hi"></label>
-     <label>Викид: × MAD<input type="number" step="0.5" min="1" max="20" data-k="filters.mad_k"></label>
-     <label>Хибні оберти: × 40-го процентиля<input type="number" step="0.05" min="1.01" max="3" data-k="filters.rpm_false_k"></label>
-     <span class="subtle wide">Хибні оберти — прошивка 20261217-1913 (логи до 21.12.2026 включно): кадр не береться, якщо оберти більші за поріг × 40-й процентиль за ±0,5 с і різниця понад 200 об/хв.</span>
-    </div>
-    <div class="setgrid">
      <h3>Лямбда</h3>
      <label>Випуск відремонтовано (лямбда з цієї дати)<input type="text" data-k="lambda.leak_fixed" placeholder="2026-12-20"></label>
-     <label>Зсув за замовчуванням, В<input type="number" step="0.01" min="-0.3" max="0.3" data-k="lambda.offset_default"></label>
-     <label>Пороги бідна / багата, В<input type="text" data-k="lambda.pair" data-tri="lo,hi" placeholder="0,30 / 0,60"></label>
-     <label>Затримка: об/хв → с<input type="text" data-k="lambda.lag" data-json="1" placeholder="[[800,0.8],[1500,0.5],[2500,0.3],[4000,0.2]]"></label>
-     <span class="subtle wide">Лямбда скрізь виправлена: lambda_v + lambda_offset_mv / 1000; у логах без цієї колонки зсув рахується по поїздці на відсічці (медіана має бути 0,075 В), без відсічки — зсув за замовчуванням. З логів до дати ремонту випуску лямбда не береться ніде (тиск, оберти й ДМРВ — як звичайно). Лямбда-фільтр навчання діє лише при ecu_src = 1 і коли лямбда перемикається.</span>
-    </div>
-    <div class="setgrid">
-     <h3>Розраховані комірки</h3>
-     <label class="chk"><input type="checkbox" data-k="computed.on"> Рахувати порожні й недосяжні</label>
-     <label>Не далі від навчених, комірок<input type="number" min="1" max="15" data-k="computed.reach"></label>
-     <label>Запас у багату сторону, %<input type="number" step="0.5" min="0" max="20" data-k="computed.margin_pct"></label>
-     <label class="wide">Крива «кПа × об/хв → мВ рідного ДМРВ»<input type="text" data-k="computed.curve" data-json="1"></label>
-     <span class="subtle wide">Напруга рідного ДМРВ майже повністю залежить від добутку тиск × оберти (чат ідеальної карти, 20 поїздок 18–21.12.2026, типова похибка 2,1 %). Порожня комірка = крива в точці (1 + запас) × кПа × об/хв з поправкою за найближчими навченими. Стовпці 0 і 468 об/хв і рядок 10,7 кПа — завжди VanKo (працюють на пуску). Поза кривою й далі від навчених — VanKo.</span>
+     <span class="subtle wide">У журналі й аналізі лямбда виправлена на зсув маси плати: lambda_v + lambda_offset_mv / 1000. У логах до дати ремонту випуску лямбда не показується і не враховується (тиск, оберти й ДМРВ — як звичайно).</span>
     </div>
     <div class="setgrid">
      <h3>VanKo Flow і плата</h3>
      <label>Опорна напруга ЦАП VanKo, мВ<input type="number" min="4000" max="5500" data-k="vanko.vref_mv"></label>
      <label>«Зберегти для VanKo» в журналі<select data-k="vanko.save"><option value="log">журнал (CSV)</option><option value="profile">профіль карти (JSON)</option><option value="both">обидва</option></select></label>
-     <label class="chk"><input type="checkbox" data-k="vanko.joint_log"> ДМРВ і лямбда в одному файлі журналу</label>
      <label>Онлайн проти ідеальної: позначати понад, мВ<input type="number" min="10" max="1000" data-k="online.diff_mv"></label>
-     <span class="subtle wide">VanKo Flow читає з журналу лише вхід A3 (одна роль на сеанс), тож типово ДМРВ і лямбда йдуть у два файли …_maf.csv і …_lambda.csv. Галочка — один файл з обома (лямбда в a3_*, ДМРВ у maf_u8 і ref_minus_dac_*): перевірте, чи VanKo його відкриє.</span>
+     <span class="subtle wide">VanKo Flow читає з журналу лише вхід A3 (одна роль на сеанс), тож ДМРВ і лямбда йдуть у два файли: …_maf.csv і …_lambda.csv.</span>
     </div>
 
    </article>
@@ -785,12 +739,12 @@ new ResizeObserver(()=>{drawLive();drawLog();}).observe(document.body);
    Чернетка ПК — одна карта на ПК (крок 3): її тримає програма (maps/draft.json), сюди самонавчання
    застосовує навчене з логів, тут її можна редагувати. Стан комірки: навчена / розрахована / VanKo /
    вручну / порожня; «не змінювати» — маска (діє і для навчання з логів, і для онлайн-навчання на платі). */
-let mapM=store.get('mapM2','d'),mapView='val',rowAxis='kpa',sel=[8,6];
+let mapM=store.get('mapM2','d');if(!['d','0','2','i'].includes(mapM))mapM='d';let mapView='val',rowAxis='kpa',sel=[8,6];
 let draft=Array.from({length:16},()=>Array(16).fill(null));
 let dState=Array.from({length:16},()=>Array(16).fill('empty')),dMask=new Set(),dFrom={},draftCrc='';
-let learnInfo={learned:null,plan:[],ideal:null,online:false},olearn=null;
+let learnInfo={ideal:null,online:false},olearn=null;
 let undos=[],pushTimer=null;
-const STATE_NAMES={learned:'навчена',computed:'розрахована',vanko:'VanKo',manual:'вручну',empty:'порожня',online:'з плати'};
+const STATE_NAMES={learned:'з поїздок (ідеальна)',computed:'розрахована',vanko:'VanKo',manual:'вручну',empty:'порожня',online:'з плати'};
 function setDraft(d){
  if(!d||!Array.isArray(d.mv))return;
  draft=d.mv.map(r=>r.slice());dState=(d.state||draft.map(r=>r.map(v=>v==null?'empty':'manual'))).map(r=>r.slice());
@@ -823,13 +777,10 @@ function buildGrid(t,id){
  t.innerHTML=h+'</tbody>';
 }
 function mapSource(m){return demo?demoBoardMap(m):boardMaps[m];}
-const learnedCell=(r,c)=>learnInfo.learned?.cells?.[r]?.[c]||null;
-const planOf=(r,c)=>learnInfo.plan?.find(p=>p.r===r&&p.c===c)||null;
 const idealMv=(r,c)=>learnInfo.ideal?.mv?.[r]?.[c]??null;
 // Значення комірки вибраної карти: {mv, n, st}
 function cellOf(m,r,c){
  if(m==='d')return {mv:draft[r][c],st:dState[r][c]};
- if(m==='l'){const x=learnedCell(r,c);return x&&x.level!=='low'?{mv:learnInfo.learned.mv[r][c],st:'learned',x}:{mv:null,x};}
  if(m==='i'){const v=idealMv(r,c);return {mv:v,x:learnInfo.ideal?.cells?.[r]?.[c]};}
  const src=mapSource(+m);const x=src?.c?.[r*16+c];return x&&x[1]?{mv:x[0],n:x[1],min:x[2],max:x[3]}:{mv:null};
 }
@@ -856,8 +807,6 @@ function drawMap(){
   if(mapView==='val'){if(x.mv!=null){text=fmt(x.mv/1000,2);bg=heat(x.mv/4800);}else empty=true;}
   else if(mapView==='vk'){if(x.mv!=null){const d=x.mv-vk;text=sgn(d);bg=diffHeat(d,600);}else empty=true;}
   else if(mapView==='ideal'){const im=idealMv(r,c);if(x.mv!=null&&im!=null){const d=x.mv-im;text=sgn(d);bg=diffHeat(d,300);const dataCell=(learnInfo.ideal?.cells?.[r]?.[c]?.source||'data')==='data';if(Math.abs(d)>diffMv&&dataCell){flag=true;flagged.push([r,c,d]);}}else empty=true;}
-  else if(mapView==='conf'){const lc=learnedCell(r,c);if(lc){text=lc.level==='high'?'●':lc.level==='mid'?'◐':'○';bg=lc.level==='high'?'hsl(130 35% 22%)':lc.level==='mid'?'hsl(45 40% 22%)':'#202126';}else empty=true;}
-  else if(mapView==='chg'){const p=planOf(r,c);if(p){const old=p.old??vk,d=p.new-old;text=sgn(d);bg=diffHeat(d,150);flag=p.capped;}else empty=true;}
   else if(mapView==='online'){const o=olCell(i);if(o&&(o[2]||o[0])){text=sgn(o[3]);bg=heat(Math.sqrt(Math.min(1,o[2]/60)),140);}else empty=true;}
   if(td.textContent!==text)td.textContent=text;
   td.style.setProperty('--heat',bg||'');td.classList.toggle('none',empty);
@@ -867,19 +816,16 @@ function drawMap(){
   for(const s of ['learned','computed','vanko','manual'])td.classList.toggle('s-'+s,isDraft&&dState[r][c]===s&&mapView==='val');
   td.classList.toggle('masked',dMask.has(i));
  }
- const name={d:'Чернетка ПК',l:'Навчена з логів',0:'Зібрана (плата)',2:'Робоча (плата)',i:'Ідеальна'+(learnInfo.ideal?.file?' · '+learnInfo.ideal.file:'')}[mapM];
+ const name={d:'Чернетка ПК',0:'Зібрана (плата)',2:'Робоча (плата)',i:'Ідеальна'+(learnInfo.ideal?.file?' · '+learnInfo.ideal.file:'')}[mapM];
  const cnt=s=>dState.flat().filter(v=>v===s).length;
  const notes=[name+' · '+filled+' із 256'];
- if(isDraft)notes.push('навчених '+cnt('learned')+', розрахованих '+cnt('computed')+', VanKo '+cnt('vanko')+(draftCrc?' · CRC '+draftCrc:''));
+ if(isDraft)notes.push((cnt('learned')||cnt('computed')?'з поїздок '+cnt('learned')+', розрахованих '+cnt('computed')+', ':'')+'VanKo '+cnt('vanko')+', вручну '+cnt('manual')+(draftCrc?' · CRC '+draftCrc:''));
  if((mapM==='0'||mapM==='2')&&!mapSource(+mapM))notes.push('немає даних з плати');
  if(mapM==='i'&&!learnInfo.ideal?.mv)notes.push('ідеальну карту бере «Отримати логи з FTP» з NAS (review/maps/)');
- if(mapView==='chg')notes.push('чекає застосування: '+(learnInfo.plan?.length||0));
  if(mapView==='ideal')notes.push('понад '+diffMv+' мВ: '+flagged.length);
  if(mapView==='online')notes.push(olearn?.supported?'лічильники з плати · оновлень '+fint(olearn.updates):'немає даних онлайн-навчання з плати');
  txt('mapNote',notes.join(' · '));
  if(mapView==='ideal'&&flagged.length){const key=mapM+flagged.map(x=>x.join(':')).join();if(key!==lastIdealFlag){lastIdealFlag=key;addMsg('warn',name+' проти ідеальної: понад '+diffMv+' мВ у '+flagged.length+' комірках — '+flagged.slice(0,12).map(([r,c,d])=>info.rpm[c]+'/'+fmt(info.kpa[r],0)+' '+sgn(d)).join(', ')+(flagged.length>12?' …':''));}}
- const plan=learnInfo.plan||[];$('applyAll').disabled=!plan.length||learnInfo.busy;$('applyAll').textContent='Застосувати навчене'+(plan.length?' ('+plan.length+')':'');
- txt('capMv',String(cfg.learn?.step_cap??150));
  drawCellInfo();drawOnline();
 }
 let lastIdealFlag='';
@@ -892,13 +838,10 @@ function drawCellInfo(){
   $('cellInput').value=x.mv==null?'':(x.mv/1000).toFixed(3);txt('selCell',info.rpm[c]+' об/хв · '+fmt(info.kpa[r],0)+' кПа');}
  else if(mapM==='0'||mapM==='2'){if(x.mv!=null)s.push((mapM==='2'?'робоча ':'ДМРВ ')+fmt(x.mv/1000)+' В'+(mapM==='0'?' ('+fmt(x.min/1000,2)+'–'+fmt(x.max/1000,2)+') · '+x.n+' кадрів':''));else s.push('немає даних');}
  else if(mapM==='i'){if(x.mv!=null)s.push('ідеальна '+fmt(x.mv/1000)+' В'+(x.x?' · '+({data:'з поїздок',computed:'розрахована',floor:'нижня межа',vanko:'VanKo',vanko_raised:'VanKo, піднята'}[x.x.source]||x.x.source)+' · знімків '+fint(x.x.snapshots)+' · поїздок '+x.x.trips:''));}
- const lc=learnedCell(r,c);
- if(lc&&lc.t_s>=0.5)s.push('з логів: '+fmt(lc.t_s,0)+' с, заходів '+lc.visits+', поїздок '+lc.trips+', σ '+fmt(lc.sigma,0)+' мВ → '+({high:'висока',mid:'середня',low:'низька'}[lc.level])+' впевненість'+(learnInfo.learned?' · підбір '+fmt(learnInfo.learned.fit[r][c]/1000)+' В, середнє '+fmt(learnInfo.learned.mean[r][c]/1000)+' В':'')+(lc.rich!=null?' · багата '+Math.round(lc.rich*100)+' %':''));
- const p=planOf(r,c);if(p)s.push('застосування: '+(p.old==null?'порожньо':fmt(p.old/1000))+' → '+fmt(p.new/1000)+' В'+(p.capped?' (обмежено ±'+(cfg.learn?.step_cap??150)+' мВ, повністю — '+fmt(p.full/1000)+' В)':''));
  const im=idealMv(r,c);if(im!=null&&mapM!=='i')s.push('ідеальна '+fmt(im/1000)+' В');
  const o=olCell(i);if(o)s.push('онлайн: за поїздку '+o[0]+' онов. '+sgn(o[1])+' мВ, від скидання '+o[2]+' онов. '+sgn(o[3])+' мВ, '+fint(o[4])+' с');
  txt('cellInfo',s.join(' · '));
- $('cellMask').checked=dMask.has(i);$('applyCell').disabled=!p||learnInfo.busy;$('undo').disabled=!undos.length;
+ $('cellMask').checked=dMask.has(i);$('undo').disabled=!undos.length;
 }
 $('grid').addEventListener('click',e=>{const td=e.target.closest('td[data-r]');if(!td)return;sel=[+td.dataset.r,+td.dataset.c];drawMap();if(mapM==='d'){$('cellInput').focus();$('cellInput').select();}});
 qa('#mapPick button').forEach(b=>b.onclick=()=>{mapM=b.dataset.m;store.set('mapM2',mapM);wantMaps();drawMap();});
@@ -950,20 +893,7 @@ async function fillDraft(kind){
 }
 $('fillVanko').onclick=()=>fillDraft('vanko');$('fillColl').onclick=()=>fillDraft('coll');$('fillWork').onclick=()=>fillDraft('work');$('fillIdeal').onclick=()=>fillDraft('ideal');$('fillClear').onclick=()=>fillDraft('clear');
 async function api(path,body){const r=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw Error(j.error||('HTTP '+r.status));return j;}
-$('calcCells').onclick=async()=>{try{await pushDraft(true);const j=await api('/api/learn/computed',{});setDraft(await api('/api/draft'));toast('Розрахованих комірок: '+j.computed+', VanKo: '+j.vanko);drawMap();}catch(e){toast(e.message,true);}};
 $('saveVer').onclick=async()=>{try{await pushDraft(true);const j=await api('/api/versions/save',{note:'збережено вручну'});toast('Збережено версією v'+String(j.version).padStart(4,'0')+' · CRC '+j.crc);}catch(e){toast(e.message,true);}};
-async function applyLearned(cells){
- try{await pushDraft(true);const j=await api('/api/learn/apply',{cells,allow_big:$('applyBig').checked});
-  if(!j.cells){toast('Нема що застосовувати.');return;}
-  setDraft(await api('/api/draft'));toast('Застосовано комірок: '+j.cells+' · версія v'+String(j.version).padStart(4,'0')+' · розрахованих '+j.computed);addMsg('info','Застосовано навчене: '+j.cells+' комірок, версія v'+String(j.version).padStart(4,'0'));drawMap();}
- catch(e){toast(e.message,true);}
-}
-$('applyAll').onclick=async()=>{const n=learnInfo.plan?.length||0;if(!n)return;
- if(learnInfo.online&&!await ask('Онлайн-навчання ввімкнене','Плата зараз сама вчить робочу карту. Навчене з логів застосується в чернетку ПК; на плату програма його не пише. Застосувати?','Застосувати'))return;
- if(!await ask('Застосувати навчене?',n+' комірок чернетки зміняться (вид «Зміна» — що саме). Висока впевненість — повністю, середня — наполовину, не більше ±'+(cfg.learn?.step_cap??150)+' мВ за раз'+($('applyBig').checked?' (межу знято галочкою)':'')+'. Поточна карта збережеться новою версією, розраховані комірки перерахуються.','Застосувати'))return;
- applyLearned(null);};
-$('applyCell').onclick=()=>applyLearned([sel]);
-
 /* Профіль VanKo Flow (.json) — один файл карти для всіх пристроїв (рішення власника 21.12.2026). */
 $('mapOpen').onclick=()=>$('profFile').click();
 $('profFile').onchange=async e=>{
@@ -988,7 +918,7 @@ $('mapSave').onclick=async()=>{
 $('mapVersions').onclick=async()=>{
  let j;try{j=await api('/api/versions');}catch(e){toast(e.message,true);return;}
  const d=$('verDlg');const tb=$('verTable').tBodies[0];tb.replaceChildren();
- const src={logs:'з логів',online:'онлайн (плата)',manual:'вручну',draft:'чернетка',review:'перевірка'};
+ const src={logs:'з логів (до 0.9.1)',online:'онлайн (плата)',manual:'вручну',draft:'чернетка',review:'перевірка'};
  for(const v of j.versions.slice().reverse()){const tr=document.createElement('tr');tr.dataset.f=v.file;
   tr.innerHTML='<td><input type="radio" name="ver"></td><td></td><td></td><td></td><td></td><td></td>';
   tr.cells[1].textContent='v'+String(v.version).padStart(4,'0');tr.cells[2].textContent=(v.created||'').replace('T',' ').slice(0,16);
@@ -1015,7 +945,7 @@ async function writeBoard(file){
  }catch(e){toast('Не записано: '+e.message,true);}
 }
 
-/* Отримати логи з FTP: синхронізація, розбір, самонавчання (події learn_* від програми) */
+/* Отримати логи з FTP: логи в архів, позначки чату перевірки, ідеальна карта (карту програма не вчить) */
 $('syncBtn').onclick=async()=>{
  if(!cfg.nas?.host){toast('Вкажіть NAS у «Налаштуваннях».',true);showTab('settings');return;}
  const pass=$('sNasPass')?.value||'';
@@ -1027,7 +957,7 @@ $('syncStop').onclick=()=>api('/api/learn/stop',{}).catch(()=>{});
 $('syncClose').onclick=()=>{$('syncBox').hidden=true;};
 function onLearnStage(d){
  $('syncBox').hidden=false;
- const st={connect:'З’єднання',list:'Список',download:'Завантаження',review:'Позначки й ідеальна карта',parse:'Розбір'}[d.stage]||d.stage;
+ const st={connect:'З’єднання',list:'Список',download:'Завантаження',review:'Позначки й ідеальна карта'}[d.stage]||d.stage;
  txt('syncStage',st+(d.of?' '+d.i+' з '+d.of:''));txt('syncText',d.text||d.name||'');
  if(d.pct!=null)$('syncBar').style.width=d.pct+'%';else if(d.of)$('syncBar').style.width=Math.round(100*d.i/d.of)+'%';
 }
@@ -1046,10 +976,10 @@ function drawOnline(){
  for(const id of ['olMask','olRestore','olReset'])$(id).disabled=!sup;
  const last=cfg.online?.last_seen;
  txt('olState',!on?'стан невідомий — плата не під’єднана'+(last!=null?' (востаннє: '+(last?'увімкнено':'вимкнено')+')':''):olearn?.supported===false?'прошивка без онлайн-навчання':!olearn?'чекаю стан з плати…':
-  'оновлень '+fint(olearn.updates)+', кадрів '+fint(olearn.frames)+', межа '+fint(olearn.limit)+', порядок '+fint(olearn.order)+', записів у flash '+fint(olearn.nvs_writes)+' · версія карти '+olearn.ver+(olearn.on?' · самонавчання з логів лише показує':''));
+  'оновлень '+fint(olearn.updates)+', кадрів '+fint(olearn.frames)+', межа '+fint(olearn.limit)+', порядок '+fint(olearn.order)+', записів у flash '+fint(olearn.nvs_writes)+' · версія карти '+olearn.ver+(olearn.on?' · плата вчить робочу карту':''));
 }
 $('olToggle').onclick=async()=>{if(!olearn?.supported)return;const want=!olearn.on;
- if(!await ask(want?'Увімкнути онлайн-навчання?':'Вимкнути онлайн-навчання?',want?'Плата потроху підтягуватиме робочу карту до рідного ДМРВ, поки ЕБУ працює від нього (SA1 = 1): не більше 10 мВ за раз і 150 мВ за поїздку. Поки воно ввімкнене, самонавчання з логів на ПК нічого не застосовує само.':'Плата перестане змінювати робочу карту. Вивчене лишається.',want?'Увімкнути':'Вимкнути'))return;
+ if(!await ask(want?'Увімкнути онлайн-навчання?':'Вимкнути онлайн-навчання?',want?'Плата потроху підтягуватиме робочу карту до рідного ДМРВ, поки ЕБУ працює від нього (SA1 = 1): не більше 10 мВ за раз і 150 мВ за поїздку.':'Плата перестане змінювати робочу карту. Вивчене лишається.',want?'Увімкнути':'Вимкнути'))return;
  try{await api('/api/board/learn',{on:want,cells:mapView==='online'});toast('Онлайн-навчання '+(want?'увімкнено':'вимкнено')+' на платі.');addMsg('info','Онлайн-навчання на платі '+(want?'увімкнено':'вимкнено'));}catch(e){toast(e.message,true);}};
 function maskHex(){const b=new Uint8Array(32);for(const i of dMask)b[i>>3]|=1<<(i&7);return [...b].map(x=>x.toString(16).padStart(2,'0').toUpperCase()).join('');}
 $('olMask').onclick=async()=>{if(!await ask('Маску на плату?','На плату піде маска «не змінювати» з чернетки ПК: '+dMask.size+' комірок. Онлайн-навчання їх не чіпатиме.','Передати'))return;
@@ -1165,23 +1095,18 @@ const STATE={whole:'цілий',truncated:'обрізаний',incomplete:'не�
 async function loadArchive(){try{const j=await api('/api/archive');arcFiles=j.files.slice().reverse();txt('arcFolder',j.folder);}catch{}drawNas();}
 function drawNas(){
  const t=$('nasTable').tBodies[0];t.replaceChildren();
- if(!arcFiles.length){t.innerHTML='<tr><td colspan="9" style="text-align:left;color:var(--muted)">Архів порожній. «Отримати логи з FTP» або скопіюйте логи в папку архіву.</td></tr>';}
+ if(!arcFiles.length){t.innerHTML='<tr><td colspan="7" style="text-align:left;color:var(--muted)">Архів порожній. «Отримати логи з FTP» або скопіюйте логи в папку архіву.</td></tr>';}
  for(const f of arcFiles){const tr=document.createElement('tr');tr.dataset.n=f.name;
-  tr.innerHTML='<td><input type="checkbox"></td><td style="text-align:left"></td><td></td><td></td><td></td><td></td><td></td><td></td><td><input type="checkbox" class="skip"></td>';
+  tr.innerHTML='<td><input type="checkbox"></td><td style="text-align:left"></td><td></td><td></td><td></td><td></td><td></td>';
   tr.cells[0].firstChild.checked=nasPicked.has(f.name);tr.cells[1].textContent=f.name;tr.cells[2].textContent=kb(f.size||0);
   tr.cells[3].textContent=STATE[f.state]||f.state||'—';
   const ri=f.review_info;tr.cells[4].textContent=(REVIEW[f.review]||f.review)+(ri&&ri.verdict?' · '+ri.verdict+(ri.ranges?' ('+ri.ranges+')':''):'');tr.cells[4].title=ri&&ri.codes?ri.codes.join(', '):'';
-  tr.cells[5].textContent=f.used?'так':(f.why||'—');tr.cells[6].textContent=f.accepted_s!=null?fmt(f.accepted_s,0)+' с':'—';
-  tr.cells[6].title=f.reasons?Object.entries(f.reasons).sort((a,b)=>b[1]-a[1]).map(([k,v])=>k+': '+v).join('\n'):'';
-  tr.cells[7].textContent=f.lambda_note?'недійсна':f.lambda_valid===false?'немає':f.lambda_offset_v!=null?'зсув '+sgn(f.lambda_offset_v*1000)+' мВ':'—';tr.cells[7].title=f.lambda_note||'';
-  tr.cells[8].firstChild.checked=!!f.skip;t.append(tr);}
+  tr.cells[5].textContent=f.fw||'—';tr.cells[6].textContent=f.crc||'—';t.append(tr);}
  $('nasGet').disabled=!nasPicked.size;$('vkSave').disabled=!nasPicked.size;
  txt('nasSel',nasPicked.size?'Вибрано: '+nasPicked.size:'');
- const used=arcFiles.filter(f=>f.used).length;
- txt('arcSum',arcFiles.length?'Логів в архіві: '+arcFiles.length+' · у карті: '+used+' · не перевірено: '+arcFiles.filter(f=>f.review==='unchecked').length+(learnInfo.learned?' · навчено вузлів: '+learnInfo.learned.cells.flat().filter(x=>x&&x.level!=='low').length:''):'');
+ txt('arcSum',arcFiles.length?'Логів в архіві: '+arcFiles.length+' · перевірено: '+arcFiles.filter(f=>f.review==='checked').length+' · не перевірено: '+arcFiles.filter(f=>f.review==='unchecked').length:'');
 }
 $('nasTable').tBodies[0].onclick=async e=>{const tr=e.target.closest('tr[data-n]');if(!tr)return;const n=tr.dataset.n;
- if(e.target.classList.contains('skip')){try{await api('/api/archive/skip',{name:n,skip:e.target.checked});loadArchive();}catch(err){toast(err.message,true);}return;}
  if(nasPicked.has(n))nasPicked.delete(n);else nasPicked.add(n);drawNas();};
 $('nasAll').onclick=()=>{if(nasPicked.size===arcFiles.length)nasPicked.clear();else arcFiles.forEach(f=>nasPicked.add(f.name));drawNas();};
 $('logNas').onclick=()=>{$('nasBox').hidden=!$('nasBox').hidden;if(!$('nasBox').hidden)loadArchive();};
@@ -1622,10 +1547,10 @@ window.addEventListener('keydown',e=>{if(e.key===' '&&e.target===document.body){
 $('msgAll').onclick=async()=>{unseen=0;renderMsgs();
  const body=msgs.length?msgs.map(m=>hms(m.at)+'  '+({err:'ПОМИЛКА',warn:'Увага',info:'',board:'Плата:'}[m.kind]||'')+' '+m.text+(m.n>1?' ×'+m.n:'')).join('\n'):'Немає повідомлень.';
  if(await ask('Повідомлення ('+msgs.length+')',body,'Зберегти у файл'))saveFile('digimap_messages_'+stamp()+'.txt',body+'\n');};
-$('help').onclick=()=>ask('Digifant MAP Studio','Програма для ПК до плати Digifant MAP (ДАД + оберти → сигнал G19 для Digifant).\n\nПід’єднання: «Кабель» — USB від ESP32, «Wi-Fi» — плата в домашній мережі (digimap.local) або точка доступу DigiMAP (192.168.4.1). На платі: «Налаштування → Мережа → Програма на ПК» — галочка і канал.\n\nПлату програма змінює лише на вашу дію і з підтвердженням: онлайн-навчання (увімкнути / вимкнути, маска «не змінювати», повернути попередню версію) і запис карти на плату (лише Wi-Fi). Решта — читання. NAS програма лише читає.\n\nМонітор — наживо. Карта — чернетка ПК, навчена з логів, карти плати, ідеальна, версії, профіль VanKo. VE — наповнення циліндрів. Аналіз — кадри по комірках. Журнал — запис, архів логів (з NAS), графіки з позначками перевірки, «Зберегти для VanKo». Налаштування — зберігаються самі.\n\nДемо — змодельовані сигнали без плати.');
+$('help').onclick=()=>ask('Digifant MAP Studio','Програма для ПК до плати Digifant MAP (ДАД + оберти → сигнал G19 для Digifant).\n\nПід’єднання: «Кабель» — USB від ESP32, «Wi-Fi» — плата в домашній мережі (digimap.local) або точка доступу DigiMAP (192.168.4.1). На платі: «Налаштування → Мережа → Програма на ПК» — галочка і канал.\n\nПлату програма змінює лише на вашу дію і з підтвердженням: онлайн-навчання (увімкнути / вимкнути, маска «не змінювати», повернути попередню версію) і запис карти на плату (лише Wi-Fi). Решта — читання. NAS програма лише читає.\n\nМонітор — наживо. Карта — чернетка ПК, карти плати, ідеальна, версії, профіль VanKo, онлайн-навчання. VE — наповнення циліндрів. Аналіз — кадри по комірках. Журнал — запис, архів логів (з NAS), графіки з позначками перевірки, «Зберегти для VanKo». Налаштування — зберігаються самі.\n\nДемо — змодельовані сигнали без плати.');
 $('mapInfo').onclick=()=>ask('Шкала ДАД','Тиск у кПа: p = '+fmt(info.kpa_est[0],2)+' + '+fmt(info.kpa_est[1],2)+' × U (U — напруга датчика, В). '+(info._default?'Плата не під’єднана — шкала з налаштувань програми.':'Шкала прийшла з плати (MAP_KPA_EST_* у прошивці).')+'\n\nКалібрування з 17.12.2026: той самий датчик, що у VanKo, кПа = 10,67 + 18,28 × U. Логи рахуються за своїм рядком «# map_kpa_est=…», старі — за налаштуваннями програми.');
-$('mapHelp').onclick=()=>ask('Карта 16 × 16','Сітка — як у VanKo Flow 3.6 і на сторінці /map плати: 16 вузлів обертів × 16 вузлів тиску (кПа; або напруга ДАД, що їм відповідає). Карта одна, без стану двигуна.\n\nЧернетка ПК — карта на цьому ПК. Сюди «Отримати логи з FTP» застосовує навчене з логів (самонавчання: висока впевненість і зміна до межі за раз), решту — кнопкою «Застосувати навчене». Комірки обведені за станом: зелена — навчена, фіолетова — розрахована, сіра — VanKo, жовта — вручну; заштрихована — «не змінювати». Кожне застосування — нова версія в «Документи / Digifant MAP / maps».\n\nНавчена — що програма навчила з перевірених логів (ще не застосовано). Плата і VanKo змішують 4 сусідні вузли, тож вузли підбираються так, щоб суміш збігалась з рідним ДМРВ (найменші квадрати), а не просте середнє.\n\nЗібрана і Робоча — з плати. Ідеальна — карта чату перевірки з усіх поїздок (review/maps на NAS).\n\nВиди: Дані; Впевненість (● висока, ◐ середня, ○ низька); Зміна — було → стане; − VanKo; − Ідеальна (понад поріг — червона рамка); Онлайн — що плата вивчила сама.\n\nФайл карти — профіль VanKo Flow (.json): той самий файл без перетворень відкривають VanKo Flow, плата і ця програма. Змінюється лише map; flags, offset і ve2e — з шаблону (останній відкритий профіль VanKo).\n\nРедагування чернетки: клік, напруга у вольтах, Enter і стрілки — далі; − / + — по 10 мВ; «Скасувати» — до 50 кроків.');
-$('anHelp').onclick=()=>ask('Як рахується аналіз','Кожен кадр прив’язується до найближчого вузла сітки за тиском (кПа) і обертами.\n\nКадр береться, лише якщо двигун працює (від 300 об/хв), ДАД і ДМРВ прочитані без помилок АЦП і не увімкнено байпас. Додатково:\n• «Лише сталі» — ДАД за ±0,5 с змінився менше ніж на 0,15 В;\n• «Лямбда 0,1–0,9 В» — відкидати кадри без робочого сигналу зонда (лише для перегляду; навчання з логів має свій фільтр).\n\nЛямбда виправлена на зсув маси (lambda_offset_mv); логи до ремонту випуску лямбди не мають.\n\nЛямбда % — частка кадрів «багата». «У чернетку» переносить середнє ДМРВ у чернетку на вкладці «Карта». Для навчання карти — «Отримати логи з FTP» на вкладці «Карта»: там свої фільтри і підбір вузлів.');
+$('mapHelp').onclick=()=>ask('Карта 16 × 16','Сітка — як у VanKo Flow і на сторінці /map плати: 16 вузлів обертів × 16 вузлів тиску (кПа; або напруга ДАД). Карта одна, без стану двигуна.\n\nКарту програма не вчить: вчать плата (онлайн-навчання) і чат ідеальної карти (з усіх поїздок). Програма показує карти, порівнює їх, переносить і веде версії.\n\nДжерела: Чернетка ПК — карта на цьому ПК (редагування, версії, запис на плату по Wi-Fi); Зібрана і Робоча — з плати; Ідеальна — чату перевірки з NAS (бере «Отримати логи з FTP»).\n\nВиди: Дані; − VanKo; − Ідеальна (понад поріг — червона рамка і перелік у «Повідомленнях»); Онлайн — що плата вивчила сама.\n\nЧернетку, заповнену з ідеальної, обведено за станом: зелена — з поїздок, фіолетова — розрахована, сіра — VanKo; жовта — вручну; заштрихована — «не змінювати» (маска для онлайн-навчання).\n\nФайл карти — профіль VanKo Flow (.json): той самий файл без перетворень відкривають VanKo Flow, плата і ця програма. Змінюється лише map; flags, offset і ve2e — з шаблону (останній відкритий профіль VanKo).');
+$('anHelp').onclick=()=>ask('Як рахується аналіз','Кожен кадр прив’язується до найближчого вузла сітки за тиском (кПа) і обертами.\n\nКадр береться, лише якщо двигун працює (від 300 об/хв), ДАД і ДМРВ прочитані без помилок АЦП і не увімкнено байпас. Додатково:\n• «Лише сталі» — ДАД за ±0,5 с змінився менше ніж на 0,15 В;\n• «Лямбда 0,1–0,9 В» — відкидати кадри без робочого сигналу зонда (лише для перегляду).\n\nЛямбда виправлена на зсув маси (lambda_offset_mv); логи до ремонту випуску лямбди не мають.\n\nЛямбда % — частка кадрів «багата». «У чернетку» переносить середнє ДМРВ у чернетку на вкладці «Карта».');
 
 /* ---------- Налаштування (settings.json у папці даних програми; зберігаються після кожної зміни) ---------- */
 let cfg={};

@@ -1,11 +1,11 @@
-"""Digifant MAP Studio — карта з логів: архів логів, синхронізація з NAS, розбір, підбір вузлів,
-розраховані комірки, версії карти, профіль VanKo Flow.
+"""Digifant MAP Studio — архів логів і синхронізація з NAS (логи, позначки чату перевірки, ідеальна карта),
+версії карти, профіль VanKo Flow.
+
+Карту програма не вчить: це задача плати (онлайн-навчання) і чату ідеальної карти (рішення власника
+22.12.2026). Програма показує, порівнює й переносить карти і веде їхні версії.
 
 Лише стандартна бібліотека Python. Плату цей модуль не чіпає, NAS лише читає.
 
-Звідки правила: «Один перелік змін для чатів прошивки й програми» (крок 3, пп. 11–27) і доповнення
-чату ідеальної карти від 21.12.2026 (хибні оберти, підбір вузлів, крива «кПа × об/хв → мВ»).
-Усі пороги — пропозиції, їх видно й можна змінити в налаштуваннях програми.
 """
 from __future__ import annotations
 
@@ -51,38 +51,11 @@ VANKO_MV = [[(VANKO_K10[r][c] + 30) * 16 * 5000 // 40960 for c in range(N)] for 
 CELL_MIN_MV, CELL_MAX_MV = 300, 4800
 PARSE_VERSION = 3          # змінюється разом з правилами розбору — тоді внески логів перераховуються
 
-# Крива «кПа × об/хв → мВ рідного ДМРВ» від чату ідеальної карти (20 поїздок, 18–21.12.2026);
-# між точками — інтерполяція за логарифмом добутку. Поза 32 500–351 500 не виміряна.
-CURVE_DEFAULT = [[32500, 961], [38900, 1243], [47200, 1535], [57600, 1788], [69600, 2038], [84500, 2288],
-                 [103400, 2544], [124400, 2735], [150000, 2902], [181700, 3217], [222100, 3463],
-                 [271800, 3846], [351500, 4217]]
 
 DEFAULTS: dict = {
     "kpa_off": 10.67, "kpa_slope": 18.28,             # крок 1: шкала ДАД за замовчуванням (прошивка з 17.12)
     "nas": {"host": "", "port": 21, "user": "", "dir": "", "review_dir": "review"},
-    "filters": {
-        "rpm_min": 300, "rpm_settle_s": 3.0, "gap_ms": 200, "frame_s": 0.2,
-        "steady_s": 0.5, "steady_map_v": 0.15, "steady_rpm_pct": 5.0,
-        "dudt_v_s": 1.0, "dudt_hold_s": 1.0, "maf_lo": 0.30, "maf_hi": 4.80,
-        "mad_k": 4.0, "mad_min": 20,
-        # Хибні оберти (прошивка 20261217-1913, логи до 21.12.2026): кадр не брати, якщо оберти більші
-        # за 1,2 × 40-й процентиль за ±0,5 с і різниця понад 200 об/хв (при обертах від 300).
-        "rpm_false_k": 1.2, "rpm_false_min": 200, "rpm_false_win_s": 0.5,
-    },
-    "lambda": {
-        "lag": [[800, 0.8], [1500, 0.5], [2500, 0.3], [4000, 0.2]],
-        "lo": 0.30, "hi": 0.60, "switch_n": 10, "switch_s": 20, "win_s": 1.0,
-        "kpa_max": 90, "overrun_rpm": 1300, "overrun_kpa": 30, "max_v": 1.10,
-        "cut_rpm": 1500, "cut_kpa": 24, "cut_s": 1.0, "cut_target": 0.075, "offset_default": 0.10,
-        "leak_fixed": "2026-12-20",       # «Негерметичність випуску перед лямбдою усунено»
-    },
-    "learn": {
-        "only_checked": True, "cutoff": "", "auto_apply": True, "method": "fit", "smooth": 0.05,
-        "high_s": 10.0, "high_visits": 3, "high_trips": 2, "high_sigma": 40.0,
-        "mid_s": 3.0, "mid_visits": 2, "mid_sigma": 80.0, "mid_k": 0.5,
-        "step_cap": 150, "order_tol": 50, "vanko_limit_on": False, "vanko_limit_mv": 400,
-    },
-    "computed": {"on": True, "reach": 3, "margin_pct": 3.0, "curve": CURVE_DEFAULT},
+    "lambda": {"leak_fixed": "2026-12-20"},   # «Негерметичність випуску перед лямбдою усунено»: раніше лямбда недійсна
     "vanko": {"vref_mv": 5000, "save": "both", "joint_log": False},
     "online": {"last_seen": None, "diff_mv": 80},
 }
@@ -210,31 +183,10 @@ class Settings:
 # ---------------------------------------------------------------------------
 # Сітка, крива, CRC
 # ---------------------------------------------------------------------------
-def axis_pos(axis: list, v: float) -> tuple[int, float]:
-    """Нижній вузол і частка (0..1) для білінійної інтерполяції; поза сіткою — притиснуто до краю."""
-    if v <= axis[0]:
-        return 0, 0.0
-    if v >= axis[-1]:
-        return len(axis) - 2, 1.0
-    i = bisect.bisect_right(axis, v) - 1
-    return i, (v - axis[i]) / (axis[i + 1] - axis[i])
 
 
-def nearest(axis: list, v: float) -> int:
-    i, f = axis_pos(axis, v)
-    return i + (1 if f > 0.5 else 0)
 
 
-def curve_mv(curve: list, p: float) -> float | None:
-    """кПа × об/хв → мВ рідного ДМРВ; None поза виміряним діапазоном."""
-    if not curve or p < curve[0][0] or p > curve[-1][0]:
-        return None
-    for j in range(1, len(curve)):
-        if p <= curve[j][0]:
-            a, b = curve[j - 1], curve[j]
-            t = (math.log(p) - math.log(a[0])) / (math.log(b[0]) - math.log(a[0]))
-            return a[1] + (b[1] - a[1]) * t
-    return float(curve[-1][1])
 
 
 def work_crc(mv: list) -> str:
@@ -465,571 +417,29 @@ def _f(s: str):
         return None
 
 
-def read_frames(path: str) -> tuple[dict, list]:
-    """Колонки читаються за назвою; старі (17 з engine_state) і нові (19–20) логи."""
-    with open(path, encoding="utf-8", errors="replace") as f:
-        text = f.read()
-    lines = text.splitlines()
-    i = 0
-    head = []
-    while i < len(lines) and (lines[i].startswith("#") or not lines[i].strip()):
-        head.append(lines[i])
-        i += 1
-    meta = log_meta("\n".join(head + [l for l in lines[-3:] if l.startswith("#")]))
-    if i >= len(lines):
-        raise ValueError("немає заголовка таблиці")
-    cols = [c.strip().lower() for c in lines[i].split(",")]
-    ix = {c: j for j, c in enumerate(cols)}
-    for need in ("timestamp_ms", "rpm", "map_voltage_v", "reference_voltage_v", "flags"):
-        if need not in ix:
-            raise ValueError(f"це не лог плати: немає колонки {need}")
-    g = lambda row, k: row[ix[k]] if k in ix and ix[k] < len(row) else ""  # noqa: E731
-    out = []
-    for line in lines[i + 1:]:
-        if not line or line.startswith("#"):
-            continue
-        row = line.split(",")
-        t = _f(g(row, "timestamp_ms"))
-        if t is None:
-            continue
-        fl = _f(g(row, "flags"))
-        out.append((
-            t, _f(g(row, "rpm")) or 0.0, _f(g(row, "map_voltage_v")), _f(g(row, "reference_voltage_v")),
-            int(fl or 0), int(_f(g(row, "bypass")) or 0), _f(g(row, "lambda_v")), _f(g(row, "lambda_offset_mv")),
-            int(_f(g(row, "ecu_src")) or 0) if "ecu_src" in ix else 0, _f(g(row, "g19_code")),
-        ))
-    meta["has_lambda"] = "lambda_v" in ix and any(r[6] is not None for r in out)
-    meta["has_lamoff"] = "lambda_offset_mv" in ix and any(r[7] is not None for r in out)
-    meta["has_ecu"] = "ecu_src" in ix
-    return meta, out
 
 
-T, RPM, MAP, MAF, FL, BYP, LAM, LOFF, ECU, G19 = range(10)
 
 
-def percentile(vals: list, q: float) -> float:
-    s = sorted(vals)
-    if not s:
-        return 0.0
-    k = (len(s) - 1) * q
-    lo = int(k)
-    hi = min(lo + 1, len(s) - 1)
-    return s[lo] + (s[hi] - s[lo]) * (k - lo)
 
 
-def median(vals: list) -> float:
-    return percentile(vals, 0.5)
 
 
-def lam_lag(table: list, rpm: float) -> float:
-    if rpm <= table[0][0]:
-        return table[0][1]
-    for j in range(1, len(table)):
-        if rpm <= table[j][0]:
-            a, b = table[j - 1], table[j]
-            return a[1] + (b[1] - a[1]) * (rpm - a[0]) / (b[0] - a[0])
-    return table[-1][1]
 
 
-def parse_log(path: str, cfg: dict, marks: dict | None, log_date: dt.date | None) -> dict:
-    """Розбір одного логу → внесок у карту і звіт з причинами відкидання (п. 13–15).
-    Кадр = 0,2 с (медіани ДАД, ДМРВ, обертів), як онлайн-навчання на платі."""
-    F, L = cfg["filters"], cfg["lambda"]
-    meta, rows = read_frames(path)
-    kpa_off, kpa_slope = meta.get("kpa") or (cfg["kpa_off"], cfg["kpa_slope"])
-    curve = cfg["computed"]["curve"]
-    reasons: dict[str, int] = {}
-
-    def rej(k: str, n: int = 1):
-        reasons[k] = reasons.get(k, 0) + n
-
-    # --- лямбда: чи придатна і зсув (крок 3, п. 14) ---
-    lam_valid = meta["has_lambda"]
-    leak = L.get("leak_fixed") or ""
-    if lam_valid and leak and log_date:
-        try:
-            if log_date < dt.date.fromisoformat(leak):
-                lam_valid = False
-                meta["lambda_note"] = "лямбда недійсна: підсмоктування (лог до " + leak + ")"
-        except ValueError:
-            pass
-    lam_off = None
-    if lam_valid and not meta["has_lamoff"]:
-        # Зсув по поїздці: на відсічці медіана лямбди має бути cut_target.
-        cut, run_start = [], None
-        for r in rows:
-            k = kpa_off + kpa_slope * r[MAP] if r[MAP] is not None else None
-            if r[RPM] > L["cut_rpm"] and k is not None and k < L["cut_kpa"]:
-                run_start = r[T] if run_start is None else run_start
-                if r[T] - run_start >= L["cut_s"] * 1000 and r[LAM] is not None:
-                    cut.append(r[LAM])
-            else:
-                run_start = None
-        lam_off = (L["cut_target"] - median(cut)) if len(cut) >= 10 else L["offset_default"]
-        lam_off = max(-0.25, min(0.25, lam_off))
-        meta["lambda_offset_v"] = round(lam_off, 3)
-        meta["lambda_offset_src"] = "відсічка" if len(cut) >= 10 else "типовий"
-    elif lam_valid:
-        vals = [r[LOFF] for r in rows if r[LOFF] is not None]
-        meta["lambda_offset_v"] = round(median(vals) / 1000, 3) if vals else 0.0
-        meta["lambda_offset_src"] = "плата"
-
-    def lam_corr(r):
-        if r[LAM] is None:
-            return None
-        if lam_off is not None:
-            return r[LAM] + lam_off
-        return r[LAM] + (r[LOFF] or 0) / 1000.0
-
-    # --- позначки чату перевірки ---
-    ranges = (marks or {}).get("ranges") or []
-
-    def marked(t0, t1):
-        for a, b, code, _c in ranges:
-            if a <= t1 and t0 <= b:
-                return code or "OTHER"
-        return None
-
-    # --- рядки → кадри 0,2 с ---
-    frame_ms = F["frame_s"] * 1000
-    frames = []        # (t_mid, rpm, map_v, maf_v, ecu, seg, nrows, online)
-    seg = 0
-    prev_t = None
-    cur: list = []
-    cur_t0 = None
-    rpm_above_since = None
-    online_rows = 0
-    # Хибні оберти: 40-й процентиль за ±0,5 с, рахуємо по блоках 0,1 с
-    win = F["rpm_false_win_s"] * 1000
-    blocks: dict[int, list] = {}
-    for r in rows:
-        blocks.setdefault(int(r[T] // 100), []).append(r[RPM])
-    p40_cache: dict[int, float] = {}
-
-    def p40(t):
-        b = int(t // 100)
-        if b not in p40_cache:
-            vals = []
-            for k in range(b - int(win // 100), b + int(win // 100) + 1):
-                vals.extend(blocks.get(k, ()))
-            p40_cache[b] = percentile(vals, 0.40)
-        return p40_cache[b]
-
-    def close_frame():
-        nonlocal cur, cur_t0
-        if cur and len(cur) >= 3:
-            ts = [x[T] for x in cur]
-            frames.append((
-                (ts[0] + ts[-1]) / 2, median([x[RPM] for x in cur]), median([x[MAP] for x in cur]),
-                median([x[MAF] for x in cur]), max(x[ECU] for x in cur), seg, len(cur),
-                any(x[FL] & 128 for x in cur), ts[0], ts[-1]))
-        cur, cur_t0 = [], None
-
-    for r in rows:
-        t = r[T]
-        if prev_t is not None and (t - prev_t > F["gap_ms"] or t < prev_t or r[FL] & 16):
-            close_frame()
-            seg += 1
-            if r[RPM] >= F["rpm_min"]:      # двигун стоїть — плата пише раз на секунду, це не розрив
-                rej("розрив або відкинуті записи — вікна заново")
-        prev_t = t
-        if r[FL] & 128:
-            online_rows += 1
-        if r[BYP]:
-            rej("байпас")
-            close_frame()
-            rpm_above_since = None
-            continue
-        if r[FL] & 3:
-            rej("помилка АЦП ДАД/ДМРВ")
-            continue
-        if r[MAP] is None or r[MAF] is None:
-            rej("порожній ДАД або ДМРВ")
-            continue
-        if r[RPM] < F["rpm_min"]:
-            rej("оберти нижче " + str(F["rpm_min"]))
-            rpm_above_since = None
-            close_frame()
-            continue
-        if rpm_above_since is None:
-            rpm_above_since = t
-        if t - rpm_above_since < F["rpm_settle_s"] * 1000:
-            rej("перші " + str(F["rpm_settle_s"]).replace(".0", "") + " с після пуску")
-            continue
-        q = p40(t)
-        if r[RPM] > F["rpm_false_k"] * q and r[RPM] - q > F["rpm_false_min"]:
-            rej("хибні оберти (стрибок угору)")
-            continue
-        if cur_t0 is None:
-            cur_t0 = t
-        if t - cur_t0 >= frame_ms:
-            close_frame()
-            cur_t0 = t
-        cur.append(r)
-    close_frame()
-
-    # --- кадри: сталий режим, різка зміна ДАД, межі ДМРВ, позначки ---
-    accepted = []
-    n = len(frames)
-    hold_until = -1e18
-    steady_ms = F["steady_s"] * 1000
-    lo = 0
-    for i, fr in enumerate(frames):
-        t, rpm, mv, maf, ecu, sg = fr[0], fr[1], fr[2], fr[3], fr[4], fr[5]
-        if i and frames[i - 1][5] == sg:
-            dtt = (t - frames[i - 1][0]) / 1000
-            if dtt > 0 and abs(mv - frames[i - 1][2]) / dtt > F["dudt_v_s"]:
-                hold_until = t + F["dudt_hold_s"] * 1000
-        if t < hold_until:
-            rej("різка зміна ДАД", fr[6])
-            continue
-        while frames[lo][0] < t - steady_ms or frames[lo][5] != sg:
-            lo += 1
-        hi = i
-        while hi + 1 < n and frames[hi + 1][5] == sg and frames[hi + 1][0] <= t + steady_ms:
-            hi += 1
-        mvs = [frames[k][2] for k in range(lo, hi + 1)]
-        rps = [frames[k][1] for k in range(lo, hi + 1)]
-        if hi - lo < 2 or max(mvs) - min(mvs) >= F["steady_map_v"] or \
-                (max(rps) - min(rps)) > F["steady_rpm_pct"] / 100 * max(1.0, median(rps)):
-            rej("не сталий режим", fr[6])
-            continue
-        if not F["maf_lo"] <= maf <= F["maf_hi"]:
-            rej("ДМРВ поза %.2f–%.2f В" % (F["maf_lo"], F["maf_hi"]), fr[6])
-            continue
-        code = marked(fr[8], fr[9])
-        if code:
-            rej("позначено перевіркою: " + code, fr[6])
-            continue
-        accepted.append(fr)
-
-    # --- лямбда-фільтр (лише ecu_src = 1, коли лямбда перемикається) ---
-    lam_rows = [(r[T], lam_corr(r), r[FL]) for r in rows if r[LAM] is not None] if lam_valid else []
-    lam_t = [x[0] for x in lam_rows]
-    crossings = []      # моменти перетину порогів 0,30 / 0,60
-    state = None
-    for t, v, _fl in lam_rows:
-        if v is None:
-            continue
-        s = "hi" if v >= L["hi"] else "lo" if v <= L["lo"] else None
-        if s and s != state:
-            if state is not None:
-                crossings.append(t)
-            state = s
-    lam_stats = {"ecu1": 0, "ecu3": 0, "checked": 0, "rejected": 0}
-    out = []
-    for fr in accepted:
-        t, rpm, mv, maf, ecu = fr[0], fr[1], fr[2], fr[3], fr[4]
-        kpa = kpa_off + kpa_slope * mv
-        rich = None
-        if lam_valid and lam_rows:
-            if ecu == 3:
-                lam_stats["ecu3"] += 1
-            else:
-                lam_stats["ecu1"] += 1
-                lag = lam_lag(L["lag"], rpm) * 1000
-                a = bisect.bisect_left(lam_t, t + lag - L["win_s"] * 1000)
-                b = bisect.bisect_right(lam_t, t + lag + L["win_s"] * 1000)
-                vals = [lam_rows[k][1] for k in range(a, b) if lam_rows[k][1] is not None]
-                k0 = bisect.bisect_left(crossings, t - L["switch_s"] * 1000)
-                k1 = bisect.bisect_right(crossings, t)
-                switching = k1 - k0 >= L["switch_n"]
-                bad_lam = any(not 0 < v <= L["max_v"] for v in vals) or \
-                    any(lam_rows[k][2] & 32 for k in range(a, b))
-                skip = (not switching or kpa > L["kpa_max"] or
-                        (rpm > L["overrun_rpm"] and kpa < L["overrun_kpa"]) or bad_lam or not vals)
-                if vals:
-                    rich = sum(1 for v in vals if v >= L["hi"]) / len(vals)
-                if not skip:
-                    lam_stats["checked"] += 1
-                    if not (max(vals) >= L["hi"] and min(vals) <= L["lo"]):
-                        lam_stats["rejected"] += 1
-                        rej("лямбда стійко " + ("багата" if min(vals) > L["lo"] else "бідна"), fr[6])
-                        continue
-        out.append((t, rpm, kpa, maf * 1000, rich, fr[7], fr[6]))
-
-    # --- викиди: > 4 × MAD від медіани найближчої комірки у файлі ---
-    # Відхилення рахуємо від кривої «кПа × об/хв → мВ», щоб положення кадру всередині комірки не
-    # вважалося викидом; поза кривою — від самої напруги.
-    by_cell: dict[int, list] = {}
-    dev = []
-    for k, x in enumerate(out):
-        by_cell.setdefault(nearest(KPA_AXIS, x[2]) * N + nearest(RPM_AXIS, x[1]), []).append(k)
-        cm = curve_mv(curve, x[2] * x[1])
-        dev.append(x[3] - cm if cm is not None else x[3])
-    drop = set()
-    for ks in by_cell.values():
-        if len(ks) < F["mad_min"]:
-            continue
-        vals = [dev[k] for k in ks]
-        med = median(vals)
-        mad = median([abs(v - med) for v in vals]) or 1.0
-        for k in ks:
-            if abs(dev[k] - med) > F["mad_k"] * mad * 1.4826:
-                drop.add(k)
-    for k in sorted(drop):
-        rej("викид у комірці (> %g × MAD)" % F["mad_k"], out[k][6])
-    out = [x for k, x in enumerate(out) if k not in drop]
-
-    # --- накопичення: 4 вузли з білінійними вагами; Σ для підбору вузлів (найменші квадрати) ---
-    dt_s = F["frame_s"]
-    node: dict[int, list] = {}      # i -> [Σw·dt, Σw·U·dt, Σw·U²·dt, min, max, Σw·e·dt, Σw·e²·dt, Σw·rich, Σw(rich), visits, last_t, ΣU·dt(online)]
-    gram: dict[str, float] = {}     # "i,j" (i ≤ j) -> Σ w_i w_j dt
-    rhs: dict[int, float] = {}      # i -> Σ w_i U dt
-    for t, rpm, kpa, u, rich, online, _nr in out:
-        r0, fr = axis_pos(KPA_AXIS, kpa)
-        c0, fc = axis_pos(RPM_AXIS, rpm)
-        ws = ((r0 * N + c0, (1 - fr) * (1 - fc)), (r0 * N + c0 + 1, (1 - fr) * fc),
-              ((r0 + 1) * N + c0, fr * (1 - fc)), ((r0 + 1) * N + c0 + 1, fr * fc))
-        cm = curve_mv(curve, kpa * rpm)
-        e = u - cm if cm is not None else None
-        for i, w in ws:
-            if w <= 1e-6:
-                continue
-            p = node.get(i)
-            if p is None:
-                p = node[i] = [0.0, 0.0, 0.0, u, u, 0.0, 0.0, 0.0, 0.0, 0, -1e18, 0.0]
-            wd = w * dt_s
-            p[0] += wd
-            p[1] += wd * u
-            p[2] += wd * u * u
-            p[3] = min(p[3], u)
-            p[4] = max(p[4], u)
-            if e is not None:
-                p[5] += wd * e
-                p[6] += wd * e * e
-            if rich is not None:
-                p[7] += w * rich
-                p[8] += w
-            if w >= 0.25 and t - p[10] > 10000:
-                p[9] += 1
-            if w >= 0.25:
-                p[10] = t
-            rhs[i] = rhs.get(i, 0.0) + wd * u
-        for a, wa in ws:
-            if wa <= 1e-6:
-                continue
-            for b, wb in ws:
-                if wb <= 1e-6 or b < a:
-                    continue
-                key = f"{a},{b}"
-                gram[key] = gram.get(key, 0.0) + wa * wb * dt_s
-    for p in node.values():
-        p[10] = 0
-    total_rows = len(rows)
-    return {
-        "meta": {k: v for k, v in meta.items() if k not in ("has_lamoff",)},
-        "rows": total_rows, "frames": len(frames), "accepted": len(out),
-        "accepted_s": round(len(out) * dt_s, 1), "reasons": reasons, "lambda": lam_stats,
-        "lambda_valid": lam_valid, "online_rows": online_rows,
-        "node": {str(k): [round(x, 4) for x in v] for k, v in node.items()},
-        "gram": {k: round(v, 5) for k, v in gram.items()}, "rhs": {str(k): round(v, 3) for k, v in rhs.items()},
-        "kpa_scale": [kpa_off, kpa_slope],
-    }
 
 
 # ---------------------------------------------------------------------------
 # Навчена карта: підбір вузлів (найменші квадрати зі згладжуванням) і впевненість
 # ---------------------------------------------------------------------------
-def solve_cg(apply, b: list, x0: list, iters: int = 400, tol: float = 1e-9) -> list:
-    x = list(x0)
-    ax = apply(x)
-    r = [bi - ai for bi, ai in zip(b, ax)]
-    p = list(r)
-    rr = sum(v * v for v in r)
-    b2 = sum(v * v for v in b) or 1.0
-    for _ in range(iters):
-        if rr / b2 < tol:
-            break
-        ap = apply(p)
-        pap = sum(a * c for a, c in zip(p, ap))
-        if pap <= 0:
-            break
-        al = rr / pap
-        x = [xi + al * pi for xi, pi in zip(x, p)]
-        r = [ri - al * api for ri, api in zip(r, ap)]
-        rr2 = sum(v * v for v in r)
-        p = [ri + rr2 / rr * pi for ri, pi in zip(r, p)]
-        rr = rr2
-    return x
 
 
-def learned_map(contribs: list, prior: list, cfg: dict) -> dict:
-    """Сума внесків логів → значення вузлів. Плата і VanKo змішують 4 сусідні вузли, тож вузли
-    підбираються так, щоб ця суміш збігалась з рідним ДМРВ (найменші квадрати зі згладжуванням),
-    а не беруть просте середнє (доповнення чату ідеальної карти, 21.12.2026)."""
-    LC = cfg["learn"]
-    G = [dict() for _ in range(N * N)]
-    h = [0.0] * (N * N)
-    node = [[0.0, 0.0, 0.0, 1e9, -1e9, 0.0, 0.0, 0.0, 0.0, 0] for _ in range(N * N)]
-    trips = [set() for _ in range(N * N)]
-    for c in contribs:
-        for k, v in c["gram"].items():
-            a, b = map(int, k.split(","))
-            G[a][b] = G[a].get(b, 0.0) + v
-            if a != b:
-                G[b][a] = G[b].get(a, 0.0) + v
-        for k, v in c["rhs"].items():
-            h[int(k)] += v
-        for k, v in c["node"].items():
-            i = int(k)
-            p = node[i]
-            for j in (0, 1, 2, 5, 6, 7, 8):
-                p[j] += v[j]
-            p[3] = min(p[3], v[3])
-            p[4] = max(p[4], v[4])
-            p[9] += v[9]
-            if v[0] > 0.05:
-                trips[i].add(c.get("trip", c.get("name")))
-    lam = float(LC.get("smooth", 0.05))
-    mu = 1e-3
-    pri = [(prior[i // N][i % N] if prior[i // N][i % N] is not None else VANKO_MV[i // N][i % N]) for i in range(N * N)]
-
-    def neigh(i):
-        r, c = divmod(i, N)
-        return r, c
-
-    # Згладжування: другі різниці вздовж рядка і стовпця (індекси сітки)
-    triples = []
-    for r in range(N):
-        for c in range(1, N - 1):
-            triples.append((r * N + c - 1, r * N + c, r * N + c + 1))
-    for c in range(N):
-        for r in range(1, N - 1):
-            triples.append(((r - 1) * N + c, r * N + c, (r + 1) * N + c))
-
-    def apply(x):
-        y = [mu * xi for xi in x]
-        for i in range(N * N):
-            gi = G[i]
-            if gi:
-                y[i] += sum(v * x[j] for j, v in gi.items())
-        for a, b, c in triples:
-            d = lam * (x[a] - 2 * x[b] + x[c])
-            y[a] += d
-            y[b] -= 2 * d
-            y[c] += d
-        return y
-
-    rhs = [h[i] + mu * pri[i] for i in range(N * N)]
-    x = solve_cg(apply, rhs, pri)
-    out = {"mv": empty_grid(), "fit": empty_grid(), "mean": empty_grid(), "cells": empty_grid()}
-    for i in range(N * N):
-        r, c = divmod(i, N)
-        p = node[i]
-        if p[0] <= 0:
-            continue
-        mean = p[1] / p[0]
-        sig_e = math.sqrt(max(0.0, p[6] / p[0] - (p[5] / p[0]) ** 2)) if p[6] > 0 else \
-            math.sqrt(max(0.0, p[2] / p[0] - mean * mean))
-        tw = p[0]
-        visits, ntrips = p[9], len(trips[i])
-        if tw >= LC["high_s"] and visits >= LC["high_visits"] and ntrips >= LC["high_trips"] and sig_e <= LC["high_sigma"]:
-            level = "high"
-        elif tw >= LC["mid_s"] and visits >= LC["mid_visits"] and sig_e <= LC["mid_sigma"]:
-            level = "mid"
-        else:
-            level = "low"
-        val = x[i] if LC.get("method", "fit") == "fit" else mean
-        val = max(CELL_MIN_MV, min(CELL_MAX_MV, val))
-        out["fit"][r][c] = round(x[i])
-        out["mean"][r][c] = round(mean)
-        out["mv"][r][c] = round(val)
-        out["cells"][r][c] = {"t_s": round(tw, 1), "visits": visits, "trips": ntrips, "sigma": round(sig_e, 1),
-                              "level": level, "min": round(p[3]), "max": round(p[4]),
-                              "rich": round(p[7] / p[8], 3) if p[8] else None}
-    return out
 
 
-def merge_plan(draft: list, states: list, learned: dict, cfg: dict, mask: set, allow_big: bool = False) -> list:
-    """Що зміниться в чернетці (п. 16): нове = старе + k × (навчене − старе); старе — чернетка,
-    порожня → VanKo. Не більше ±step_cap мВ за раз (більше — лише з галочкою). Порожні не чіпати."""
-    LC = cfg["learn"]
-    plan = []
-    for r in range(N):
-        for c in range(N):
-            cell = learned["cells"][r][c]
-            if not cell or cell["level"] == "low" or (r * N + c) in mask:
-                continue
-            old = draft[r][c] if draft[r][c] is not None else VANKO_MV[r][c]
-            k = 1.0 if cell["level"] == "high" else LC["mid_k"]
-            new = old + k * (learned["mv"][r][c] - old)
-            d = new - old
-            big = abs(d) > LC["step_cap"]
-            if big and not allow_big:
-                d = math.copysign(LC["step_cap"], d)
-            if LC.get("vanko_limit_on"):
-                lim = LC["vanko_limit_mv"]
-                d = max(VANKO_MV[r][c] - lim - old, min(VANKO_MV[r][c] + lim - old, d))
-            new = round(max(CELL_MIN_MV, min(CELL_MAX_MV, old + d)))
-            if new == draft[r][c] and states[r][c] == "learned":
-                continue
-            plan.append({"r": r, "c": c, "old": draft[r][c], "new": new, "level": cell["level"],
-                         "full": round(learned["mv"][r][c]), "capped": big and not allow_big})
-    return plan
 
 
-def order_issues(mv: list, tol: int) -> list:
-    """Комірки, нижчі за сусідню з меншим тиском (ті самі оберти) більш ніж на tol мВ."""
-    out = []
-    for c in range(N):
-        for r in range(1, N):
-            a, b = mv[r - 1][c], mv[r][c]
-            if a is not None and b is not None and b < a - tol:
-                out.append([r, c, round(b - a)])
-    return out
 
 
-def compute_cells(mv: list, states: list, cfg: dict) -> tuple[list, list, dict]:
-    """П. 27 (зі змінами чату ідеальної карти 21.12.2026): напруга рідного ДМРВ майже повністю залежить
-    від добутку тиск × оберти, тож порожню комірку рахуємо з кривої в точці (1 + запас) × кПа × об/хв,
-    з місцевою поправкою за найближчими навченими комірками (не далі reach). Стовпці 0 і 468 об/хв та
-    рядок 10,7 кПа — завжди VanKo (працюють на пуску). Далі — VanKo. Повертає (мВ, стани, звіт)."""
-    C = cfg["computed"]
-    reach = int(C.get("reach", 3))
-    margin = 1 + float(C.get("margin_pct", 3)) / 100
-    curve = C.get("curve") or CURVE_DEFAULT
-    mv = [list(r) for r in mv]
-    st = [list(r) for r in states]
-    learned = [(r, c) for r in range(N) for c in range(N) if st[r][c] == "learned" and mv[r][c] is not None]
-    rep = {"computed": 0, "vanko": 0, "from": {}}
-    for r in range(N):
-        for c in range(N):
-            if st[r][c] in ("learned", "manual"):
-                continue
-            if r == 0 or c < 2 or not C.get("on", True):
-                if st[r][c] in ("computed", "empty", "vanko") or mv[r][c] is None:
-                    mv[r][c] = VANKO_MV[r][c]
-                    st[r][c] = "vanko"
-                continue
-            near = [(max(abs(r - a), abs(c - b)), a, b) for a, b in learned if max(abs(r - a), abs(c - b)) <= reach]
-            p = KPA_AXIS[r] * RPM_AXIS[c]
-            base = curve_mv(curve, p * margin)
-            if not near or base is None:
-                mv[r][c] = VANKO_MV[r][c]
-                st[r][c] = "vanko"
-                rep["vanko"] += 1
-                continue
-            num = den = 0.0
-            for d, a, b in near:
-                cm = curve_mv(curve, KPA_AXIS[a] * RPM_AXIS[b])
-                if cm is None:
-                    continue
-                w = 1.0 / (d * d)
-                num += w * mv[a][b] / cm
-                den += w
-            corr = num / den if den else 1.0
-            mv[r][c] = round(max(CELL_MIN_MV, min(CELL_MAX_MV, base * corr)))
-            st[r][c] = "computed"
-            rep["computed"] += 1
-            rep["from"][f"{r},{c}"] = [[a, b] for _d, a, b in sorted(near)[:6]]
-    # Порядок за тиском: розрахована не нижча за сусідню з меншим тиском більш ніж на допуск
-    tol = cfg["learn"]["order_tol"]
-    for c in range(N):
-        for r in range(1, N):
-            if st[r][c] == "computed" and mv[r - 1][c] is not None and mv[r][c] < mv[r - 1][c] - tol:
-                mv[r][c] = mv[r - 1][c] - tol
-    return mv, st, rep
 
 
 # ---------------------------------------------------------------------------
@@ -1192,8 +602,7 @@ class Store:
             j = {"format": "DigifantMAP.Learned.1", "version": num, "created": now.isoformat(timespec="seconds"),
                  "source": source, "note": note, "rpm_axis": RPM_AXIS, "kpa_axis": [round(k, 2) for k in KPA_AXIS],
                  "adc_axis": VK_ADC, "kpa_scale": [cfg["kpa_off"], cfg["kpa_slope"]], "mv": mv, "state": state,
-                 "cells": cells, "thresholds": {"filters": cfg["filters"], "learn": cfg["learn"],
-                                                "lambda": cfg["lambda"], "computed": {k: v for k, v in cfg["computed"].items()}},
+                 "cells": cells,
                  "logs": logs or [], "prev": prev, "work_map_crc32": crc}
             if extra:
                 j.update(extra)
@@ -1364,9 +773,8 @@ class Learner:
         self.lock = threading.RLock()
         self.stop_ev = threading.Event()
         self.thread: threading.Thread | None = None
-        self.last: dict = {}            # навчена карта й план
         self.ideal: dict | None = None
-        self.online_on = False          # онлайн-навчання на платі (крок 4): тоді самонавчання лише показує
+        self.online_on = False          # онлайн-навчання на платі (крок 4) — показуємо стан
         self.load_ideal_local()
 
     # --- допоміжне ---
@@ -1376,10 +784,6 @@ class Learner:
     def busy(self) -> bool:
         return bool(self.thread and self.thread.is_alive())
 
-    def settings_sig(self, cfg: dict) -> str:
-        key = json.dumps([PARSE_VERSION, cfg["filters"], cfg["lambda"], cfg["kpa_off"], cfg["kpa_slope"],
-                          cfg["computed"]["curve"]], sort_keys=True)
-        return hashlib.sha1(key.encode()).hexdigest()[:12]
 
     def draft(self) -> dict:
         d = self.st.load_draft()
@@ -1389,6 +793,7 @@ class Learner:
 
     # --- синхронізація ---
     def start_sync(self, password: str | None = None, parse_only: bool = False):
+        """Логи з NAS в архів, позначки чату перевірки, остання ідеальна карта. Нічого не розбирає й не вчить."""
         if self.busy():
             raise RuntimeError("синхронізація вже йде")
         self.stop_ev.clear()
@@ -1421,18 +826,10 @@ class Learner:
                     ftp_quit(ftp)
             self.st.scan_manual()
             self._attach_marks()
-            self._parse_all(cfg, report)
-            res = self.recompute(cfg)
-            applied = None
-            if cfg["learn"].get("auto_apply") and not self.online_on:
-                applied = self.apply(auto=True)
-            elif self.online_on:
-                self.msg("info", "Онлайн-навчання на платі ввімкнене: самонавчання з логів лише показує зміни, "
-                                 "застосувати — кнопкою.")
-            n_hi = sum(1 for row in res["learned"]["cells"] for c in row if c and c["level"] == "high")
+            self.emit("learn_map", self.public())
             line = (f"FTP: на NAS {report['nas_total']} логів, нових {report['new']}, завантажено {report['downloaded']}"
-                    f", позначок {report['marks']}, розібрано {report['parsed']}; висока впевненість — {n_hi} комірок"
-                    + (f"; застосовано {applied['cells']} комірок, версія v{applied['version']:04d}" if applied and applied.get("cells") else "")
+                    f", позначок {report['marks']}" + (f", неповних {report['incomplete']}" if report["incomplete"] else "")
+                    + (f"; ідеальна карта {self.ideal['file']}" if self.ideal and self.ideal.get("file") else "")
                     + f" ({time.monotonic() - t0:.0f} с)")
             self.msg("info", line)
             self.emit("learn_done", {"report": report, "summary": line})
@@ -1590,137 +987,13 @@ class Learner:
         p = os.path.join(self.st.review, "marks", base + ".marks.csv")
         return read_marks(p) if os.path.exists(p) else None
 
-    def eligible(self, r: dict, cfg: dict) -> tuple[bool, str]:
-        LC = cfg["learn"]
-        if r["state"] not in ("whole", "truncated"):
-            return False, "неповний — наступного разу знову"
-        if r["skip"]:
-            return False, "галочка «не брати»"
-        if LC.get("cutoff"):
-            t = name_time(r["name"])
-            try:
-                if t and t.date() < dt.date.fromisoformat(LC["cutoff"]):
-                    return False, "старіший за дату відсічки"
-            except ValueError:
-                pass
-        if r["review"] == "rejected":
-            return False, "перевірка: REJECT"
-        if r["review"] == "mismatch":
-            return False, "позначки не до цього файлу"
-        if r["review"] != "checked" and LC.get("only_checked", True):
-            return False, "не перевірено"
-        return True, ""
 
-    def _parse_all(self, cfg, report):
-        sig = self.settings_sig(cfg)
-        rows = [r for r in self.st.rows() if self.eligible(r, cfg)[0]]
-        need = []
-        for r in rows:
-            full = self.st.row(r["name"])
-            if full.get("contrib") is None or (full.get("report") and json.loads(full["report"]).get("sig") != sig) or not full["parse_ver"]:
-                need.append(r)
-        for i, r in enumerate(need):
-            if self.stop_ev.is_set():
-                raise InterruptedError
-            self.emit("learn_stage", {"stage": "parse", "i": i + 1, "of": len(need), "name": r["name"],
-                                      "text": f"Розбір {i + 1} з {len(need)}: {r['name']}"})
-            try:
-                t = name_time(r["name"])
-                res = parse_log(r["path"], cfg, self.marks_for(r["name"]) if r["review"] == "checked" else None,
-                                t.date() if t else None)
-            except Exception as e:  # noqa: BLE001
-                report["errors"].append(f"{r['name']}: {e}")
-                self.st.upsert(r["name"], state="error", report=json.dumps({"error": str(e)}, ensure_ascii=False))
-                continue
-            contrib = {"node": res.pop("node"), "gram": res.pop("gram"), "rhs": res.pop("rhs")}
-            res["sig"] = sig
-            self.st.upsert(r["name"], parse_ver=PARSE_VERSION, report=json.dumps(res, ensure_ascii=False),
-                           contrib=json.dumps(contrib))
-            report["parsed"] += 1
 
-    def trips(self, rows: list) -> dict:
-        """Поїздка — логи, між початками яких не більше 15 хв (плата пише файли по 5 хв)."""
-        out, trip, prev = {}, 0, None
-        for r in sorted(rows, key=lambda x: x["name"]):
-            t = name_time(r["name"])
-            if t is None or prev is None or (t - prev).total_seconds() > 900:
-                trip += 1
-            prev = t or prev
-            out[r["name"]] = f"T{trip:04d}"
-        return out
-
-    def recompute(self, cfg: dict | None = None) -> dict:
-        cfg = cfg or self.S.get()
-        with self.lock:
-            rows = self.st.rows()
-            elig = [r for r in rows if self.eligible(r, cfg)[0]]
-            tr = self.trips(elig)
-            contribs, logs = [], []
-            sig = self.settings_sig(cfg)
-            for r in elig:
-                full = self.st.row(r["name"])
-                if not full.get("contrib"):
-                    continue
-                rep = json.loads(full["report"] or "{}")
-                if rep.get("sig") != sig:
-                    continue
-                c = json.loads(full["contrib"])
-                c["trip"] = tr.get(r["name"])
-                c["name"] = r["name"]
-                contribs.append(c)
-                logs.append({"name": r["name"], "sha256": r["sha256"]})
-            d = self.draft()
-            learned = learned_map(contribs, d["mv"], cfg)
-            mask = set(d.get("mask") or [])
-            plan = merge_plan(d["mv"], d["state"], learned, cfg, mask)
-            self.last = {"learned": learned, "plan": plan, "logs": logs, "at": time.time()}
-            self.emit("learn_map", self.public())
-            return self.last
 
     def public(self) -> dict:
-        L = self.last or {}
-        return {"learned": L.get("learned"), "plan": L.get("plan", []), "logs": len(L.get("logs", [])),
-                "online": self.online_on, "ideal": self.ideal_brief()}
+        return {"online": self.online_on, "ideal": self.ideal}
 
-    def apply(self, auto: bool = False, cells: list | None = None, allow_big: bool = False, note: str = "") -> dict:
-        """Застосувати навчене в чернетку. auto — лише висока впевненість і зміна до step_cap (п. 18)."""
-        cfg = self.S.get()
-        with self.lock:
-            if not self.last:
-                self.recompute(cfg)
-            d = self.draft()
-            mask = set(d.get("mask") or [])
-            plan = merge_plan(d["mv"], d["state"], self.last["learned"], cfg, mask, allow_big=allow_big)
-            if auto:
-                plan = [p for p in plan if p["level"] == "high" and not p["capped"]]
-            if cells is not None:
-                want = {(a, b) for a, b in cells}
-                plan = [p for p in plan if (p["r"], p["c"]) in want]
-            if not plan:
-                return {"cells": 0}
-            mv = [list(r) for r in d["mv"]]
-            st = [list(r) for r in d["state"]]
-            for p in plan:
-                mv[p["r"]][p["c"]] = p["new"]
-                st[p["r"]][p["c"]] = "learned"
-            mv, st, rep = compute_cells(mv, st, cfg)
-            d["mv"], d["state"] = mv, st
-            self.st.save_draft(d)
-            ver = self.st.save_version(mv, st, "logs", cfg, cells=self.last["learned"]["cells"], logs=self.last["logs"],
-                                       note=note or ("самонавчання" if auto else "застосовано вручну"),
-                                       extra={"computed_from": rep["from"]})
-            self.recompute(cfg)
-            self.emit("draft", d)
-            return {"cells": len(plan), "version": ver["version"], "file": ver["file"], "computed": rep["computed"]}
 
-    def recompute_computed(self) -> dict:
-        cfg = self.S.get()
-        d = self.draft()
-        mv, st, rep = compute_cells(d["mv"], d["state"], cfg)
-        d["mv"], d["state"] = mv, st
-        self.st.save_draft(d)
-        self.emit("draft", d)
-        return rep
 
     # --- ідеальна карта чату перевірки (review/maps/ideal_map_v*.json + _cells.csv) ---
     def load_ideal_local(self):
@@ -1753,5 +1026,3 @@ class Learner:
         except (OSError, ValueError) as e:
             self.ideal = {"file": n, "error": str(e)}
 
-    def ideal_brief(self):
-        return self.ideal

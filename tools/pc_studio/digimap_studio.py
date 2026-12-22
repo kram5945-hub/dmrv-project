@@ -43,7 +43,7 @@ except ImportError:  # програма працює і без pyserial: лиш�
     serial = None
 
 APP_NAME = "Digifant MAP Studio"
-APP_VERSION = "0.9.0"
+APP_VERSION = "0.9.1"
 BAUD = 921600              # SERIAL_BAUD у firmware/dmrv_logger/config.h
 WIFI_POLL_S = 0.1          # як PC_INTERVAL_MS у прошивці
 MAP_POLL_S = 2.0           # карта з плати — не частіше
@@ -914,7 +914,6 @@ def main():
     url = f"http://127.0.0.1:{srv.server_address[1]}/"
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     state("offline")
-    threading.Thread(target=LEARNER.recompute, daemon=True).start()   # навчена карта з архіву — одразу
     print(f"{APP_NAME} {APP_VERSION}: {url}", flush=True)
 
     try:
@@ -958,15 +957,8 @@ def archive_rows() -> list:
     cfg = SETTINGS.get()
     out = []
     for r in STORE.rows():
-        ok, why = LEARNER.eligible(r, cfg)
-        rep = json.loads(r.get("report") or "{}")
-        out.append({k: r[k] for k in ("name", "size", "state", "start_time", "fw", "crc", "rows", "skip", "review")} |
-                   {"review_info": json.loads(r["review_info"]) if r.get("review_info") else None,
-                    "used": ok, "why": why, "accepted_s": rep.get("accepted_s"), "reasons": rep.get("reasons"),
-                    "lambda": rep.get("lambda"), "lambda_valid": rep.get("lambda_valid"),
-                    "lambda_offset_v": (rep.get("meta") or {}).get("lambda_offset_v"),
-                    "lambda_note": (rep.get("meta") or {}).get("lambda_note"),
-                    "online_rows": rep.get("online_rows"), "error": rep.get("error")})
+        out.append({k: r[k] for k in ("name", "size", "state", "start_time", "fw", "crc", "rows", "review")} |
+                   {"review_info": json.loads(r["review_info"]) if r.get("review_info") else None})
     return out
 
 
@@ -1023,8 +1015,6 @@ def api_post(path: str, b: dict):
         if isinstance(b.get("mask"), list):
             d["mask"] = sorted({int(i) for i in b["mask"] if 0 <= int(i) < 256})
         STORE.save_draft(d)
-        if b.get("recompute", True):
-            LEARNER.recompute()
         return draft_get()
     if path == "/api/learn/sync":
         pw = b.get("pass") or None
@@ -1033,18 +1023,6 @@ def api_post(path: str, b: dict):
         return {"ok": True}
     if path == "/api/learn/stop":
         LEARNER.stop()
-        return {"ok": True}
-    if path == "/api/learn/recompute":
-        LEARNER.recompute()
-        return LEARNER.public()
-    if path == "/api/learn/apply":
-        cells = b.get("cells")
-        return LEARNER.apply(auto=False, cells=cells, allow_big=bool(b.get("allow_big")))
-    if path == "/api/learn/computed":
-        return LEARNER.recompute_computed()
-    if path == "/api/archive/skip":
-        STORE.upsert(os.path.basename(str(b.get("name"))), skip=1 if b.get("skip") else 0)
-        LEARNER.recompute()
         return {"ok": True}
     if path == "/api/nas/forget":
         SETTINGS.forget_password()
@@ -1057,7 +1035,6 @@ def api_post(path: str, b: dict):
         d["mv"] = v["mv"]
         d["state"] = v.get("state") or [["manual" if x is not None else "empty" for x in r] for r in v["mv"]]
         STORE.save_draft(d)
-        LEARNER.recompute()
         BUS.emit("versions", STORE.versions())
         return draft_get()
     if path == "/api/versions/save":
@@ -1079,7 +1056,6 @@ def api_post(path: str, b: dict):
         src = {"data": "learned", "computed": "computed", "floor": "computed", "vanko": "vanko", "vanko_raised": "vanko"}
         d["state"] = [[src.get((cells[r][c] or {}).get("source"), "manual") for c in range(16)] for r in range(16)]
         STORE.save_draft(d)
-        LEARNER.recompute()
         return draft_get()
     if path == "/api/board/learn":
         link = LINK
