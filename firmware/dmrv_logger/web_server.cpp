@@ -279,6 +279,16 @@ void printNav(Print& out, int active) {
              // Перемикач «Екран не гасне» (прохання власника 16.12.2026): працює телефон, плата лише віддає /ns.js.
              "<a href=# id=nsb class=nsb>Екран</a></nav><script src=/ns.js defer></script>",
              active == 0 ? " class=on" : "", active == 1 ? " class=on" : "", active == 2 ? " class=on" : "");
+  // Час з телефона (власник 23.12.2026): у режимі точки доступу NTP немає. Поки плата часу не має, кожна
+  // сторінка один раз надсилає час телефона; плата бере його лише тоді, коли свого ще немає.
+  if (!home_net::timeSynced()) out.print("<script>fetch('/time',{method:'POST',body:String(Date.now())})</script>");
+}
+
+// POST /time, тіло — мс від 1970 (час телефона). Приймається лише без власного часу (NTP пріоритетніший).
+void handleTime() {
+  const int64_t ms = atoll(server.arg("plain").c_str());
+  if (!home_net::timeSynced() && ms > 1700000000000LL && ms < 4100000000000LL) home_net::setTimeFromClient(ms);
+  server.send(204);
 }
 
 void handleRoot() {
@@ -1717,6 +1727,7 @@ void registerRoutes() {
     server.on("/map/work", HTTP_POST, handleMapWorkImport);
     server.on("/map/work/seed", HTTP_POST, handleMapWorkSeed);
     server.on("/map/learn", HTTP_POST, handleMapLearn);
+    server.on("/time", HTTP_POST, handleTime);
     server.on("/pc/learn", handlePcLearn);
     g_routes = true;
   }

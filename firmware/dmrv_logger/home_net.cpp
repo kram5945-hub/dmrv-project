@@ -112,16 +112,21 @@ void loop() {
     radioOn();
   }
 
-  // Перша синхронізація часу: дописати час початку для файлу, що пишеться зараз
-  // (наступні файли отримають час уже при відкритті — flash::openNewCapture).
+  // Перша синхронізація часу (NTP або телефон): дописати час початку всім файлам цього запуску, що ще
+  // без часу, — і тому, що пишеться зараз (наступні отримають час уже при відкритті — flash::openNewCapture).
   if (!g_synced) {
     struct timeval tv;
     gettimeofday(&tv, nullptr);
     if (tv.tv_sec >= 1700000000) {
       g_synced = true;
       const int64_t now_ms = static_cast<int64_t>(tv.tv_sec) * 1000 + tv.tv_usec / 1000;
-      const uint16_t idx = capture::currentFileIndex();
-      if (idx) flash::setStartEpochMs(idx, now_ms - capture::currentFileElapsedMs());
+      const uint32_t now_up = millis();
+      struct Ctx { int64_t now_ms; uint32_t now_up; } ctx{now_ms, now_up};
+      capture::forEachUntimed([](uint16_t idx, uint32_t open_ms, void* p) {
+        const Ctx& c = *static_cast<Ctx*>(p);
+        int64_t have = 0;
+        if (!flash::startEpochMs(idx, have)) flash::setStartEpochMs(idx, c.now_ms - (c.now_up - open_ms));
+      }, &ctx);
       char buf[24];
       formatLocal(now_ms, "%Y-%m-%d %H:%M:%S", buf, sizeof(buf));
       Serial.printf("# time synchronised: %s\n", buf);
@@ -133,6 +138,17 @@ bool connected() { return g_connected; }
 const char* ip() { return g_ip; }
 const char* ssid() { return g_ssid; }
 bool timeSynced() { return g_synced; }
+
+void setTimeFromClient(int64_t epoch_ms) {
+  if (g_synced) return;
+  struct timeval tv;
+  tv.tv_sec = static_cast<time_t>(epoch_ms / 1000);
+  tv.tv_usec = static_cast<suseconds_t>((epoch_ms % 1000) * 1000);
+  settimeofday(&tv, nullptr);
+  setenv("TZ", NET_TZ, 1);   // місцевий час для назв файлів (у домашній мережі це робить configTzTime)
+  tzset();
+  Serial.println("# time taken from the phone (no NTP in access point mode)");
+}
 bool mdnsOn() { return g_mdns; }
 
 bool formatLocal(int64_t epoch_ms, const char* fmt, char* buf, size_t len) {

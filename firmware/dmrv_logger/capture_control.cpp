@@ -2,6 +2,7 @@
 #include "config.h"
 #include "flash_store.h"
 #include "rpm_counter.h"
+#include "home_net.h"
 #include "pc_link.h"
 
 // Дві задачі:
@@ -53,6 +54,12 @@ struct Lock {
 uint32_t g_rej_base = 0;   // лічильник відкинутих імпульсів на момент відкриття файлу (п. 14)
 
 volatile uint32_t g_queue_max = 0;   // найбільше записів у черзі з моменту старту (ядро 1 пише)
+// Файли цього запуску, відкриті без реального часу (до 64 останніх): номер і millis() відкриття.
+struct Untimed { uint16_t idx; uint32_t open_ms; };
+constexpr uint16_t UNTIMED_MAX = 64;
+Untimed g_untimed[UNTIMED_MAX];
+uint16_t g_untimed_n = 0;
+
 void openNewFileLocked() {
   batch::clear();
   g_file_records = 0;
@@ -62,6 +69,10 @@ void openNewFileLocked() {
   g_rej_base = rpm::read().rejected_pulses;
   g_file_index = flash::openNewCapture(currentFixedMeta());
   g_file_open_ms = millis();
+  if (g_file_index && !home_net::timeSynced()) {   // файл без часу — запам'ятати, щоб дописати час пізніше
+    g_untimed[g_untimed_n % UNTIMED_MAX] = {g_file_index, g_file_open_ms};
+    g_untimed_n++;
+  }
   g_last_flush_ms = g_file_open_ms;
   g_file_had_rpm = false;
   g_active = g_file_index != 0;
@@ -272,6 +283,18 @@ uint32_t currentFileRecords() { return g_file_records; }
 uint32_t currentFileElapsedMs() { return g_active ? millis() - g_file_open_ms : 0; }
 uint32_t currentFileMaxCycleUs() { return g_max_cycle_us; }
 uint32_t queueMax() { return g_queue_max; }
+
+void forEachUntimed(void (*fn)(uint16_t, uint32_t, void*), void* ctx) {
+  Untimed copy[UNTIMED_MAX];
+  uint16_t n;
+  {
+    Lock l;
+    n = g_untimed_n < UNTIMED_MAX ? g_untimed_n : UNTIMED_MAX;
+    for (uint16_t k = 0; k < n; k++) copy[k] = g_untimed[k];
+    g_untimed_n = 0;
+  }
+  for (uint16_t k = 0; k < n; k++) fn(copy[k].idx, copy[k].open_ms, ctx);
+}
 
 uint32_t droppedTotal() { return g_dropped_total; }
 uint32_t currentFileOverruns() { return g_overruns; }
