@@ -19,8 +19,7 @@ bool g_synced = false;
 char g_ip[16] = "";
 char g_ssid[33] = "";
 uint32_t g_last_check_ms = 0;
-uint32_t g_last_begin_ms = 0;
-   // остання спроба підключення (повтор не частіше STA_RETRY_MS)
+uint32_t g_last_begin_ms = 0;   // остання спроба підключення (повтор не частіше STA_RETRY_MS)
 bool g_mdns_ap = false;         // mDNS запущено для режиму точки доступу
 
 }  // namespace
