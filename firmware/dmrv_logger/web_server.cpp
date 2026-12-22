@@ -93,7 +93,7 @@ void forEachProblem(F item) {
     item("warn", "Програмний байпас увімкнено: вихід G19 повторює вхід ДМРВ; ДАД і лямбда не пишуться в лог.");
   else if (!g19::eepromMatchesStart())
     item("warn", "Пам'ять ЦАП (EEPROM) не збігається зі стартовим значенням G19 — див. «Налаштування».");
-  if (settings::get().upload_on && settings::ftpConfigured()) {
+  if (settings::get().upload_on && settings::ftpConfigured() && !apOn()) {   // у режимі точки доступу NAS немає
     const nas::Status ns = nas::status();
     if (ns.last_err[0]) {
       snprintf(buf, sizeof(buf), "NAS: %s", ns.last_err);
@@ -713,7 +713,7 @@ void handleSettings() {
                  "<div class=muted style='margin-top:6px;word-break:break-all'>%s</div>",
                  static_cast<unsigned long>(ns.sent_count), when, ns.last_name);
     }
-    if (ns.last_err[0]) out.printf("<div class=bad style='margin-top:8px'>%s</div>", ns.last_err);
+    if (ns.last_err[0] && !apOn()) out.printf("<div class=bad style='margin-top:8px'>%s</div>", ns.last_err);
     if (ns.prune_info[0])
       out.printf("<div class=muted style='margin-top:6px'>Ліміт %u логів: %s</div>", NAS_KEEP_FILES, ns.prune_info);
     if (n.upload_on && home_net::connected())
@@ -1226,7 +1226,9 @@ void handleMap() {
     const nas::Status ns = nas::status();
     char when[24] = "";
     if (ns.map_ok_ms) home_net::formatLocal(ns.map_ok_ms, "%d.%m %H:%M", when, sizeof(when));
-    if (ns.map_err[0])
+    if (apOn())
+      snprintf(nasmap, sizeof(nasmap), "<p class=muted style='margin:8px 0 0'>На NAS: режим точки доступу — надішлеться в домашній мережі.</p>");
+    else if (ns.map_err[0])
       snprintf(nasmap, sizeof(nasmap), "<p class=muted style='margin:8px 0 0'>На NAS: <span class=bad>не надіслано — %s</span></p>", ns.map_err);
     else if (ns.map_name[0])
       snprintf(nasmap, sizeof(nasmap), "<p class=muted style='margin:8px 0 0'>На NAS: %s%s%s</p>", ns.map_name, when[0] ? " · " : "", when);

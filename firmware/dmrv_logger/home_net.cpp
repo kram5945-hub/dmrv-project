@@ -20,6 +20,7 @@ char g_ip[16] = "";
 char g_ssid[33] = "";
 uint32_t g_last_check_ms = 0;
 uint32_t g_last_begin_ms = 0;   // остання спроба підключення (повтор не частіше STA_RETRY_MS)
+bool g_mdns_ap = false;         // mDNS запущено для режиму точки доступу
 
 }  // namespace
 
@@ -72,7 +73,9 @@ void loop() {
     IPAddress a = WiFi.localIP();
     snprintf(g_ip, sizeof(g_ip), "%u.%u.%u.%u", a[0], a[1], a[2], a[3]);
     const settings::Net n = settings::get();
-    if (n.mdns_on && !g_mdns && MDNS.begin(NET_HOSTNAME)) {
+    if (g_mdns) { MDNS.end(); g_mdns = false; }   // могло працювати в режимі точки доступу — заново для мережі
+    g_mdns_ap = false;
+    if (n.mdns_on && MDNS.begin(NET_HOSTNAME)) {
       MDNS.addService("http", "tcp", WEB_PORT);
       g_mdns = true;
     }
@@ -88,6 +91,21 @@ void loop() {
     Serial.println("# home network: disconnected");
   }
   g_connected = c;
+  // Режим точки доступу (власник 23.12.2026): digimap.local має працювати й тут, не лише в домашній мережі.
+  {
+    const bool ap = WiFi.getMode() == WIFI_AP;
+    if (ap && !g_mdns_ap) {
+      if (g_mdns) { MDNS.end(); g_mdns = false; }
+      if (settings::get().mdns_on && MDNS.begin(NET_HOSTNAME)) {
+        MDNS.addService("http", "tcp", WEB_PORT);
+        g_mdns = true;
+        g_mdns_ap = true;
+      }
+    } else if (!ap && g_mdns_ap) {
+      if (g_mdns) { MDNS.end(); g_mdns = false; }
+      g_mdns_ap = false;
+    }
+  }
   // Режим домашньої мережі без підключення: нова спроба не частіше STA_RETRY_MS (крок 5).
   if (!c && WiFi.getMode() == WIFI_STA && settings::staConfigured() && now - g_last_begin_ms >= STA_RETRY_MS) {
     WiFi.disconnect(false, false);

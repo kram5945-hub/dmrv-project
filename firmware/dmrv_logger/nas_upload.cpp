@@ -577,7 +577,11 @@ void taskFn(void*) {
     }
     if (!n.upload_on) { sessionEnd(true); setState("вимкнено в налаштуваннях"); continue; }
     if (!settings::ftpConfigured()) { sessionEnd(false); setState("NAS не налаштовано"); continue; }
-    if (!home_net::connected()) { sessionEnd(false); setState("немає домашньої мережі"); continue; }
+    if (!home_net::connected()) {
+      sessionEnd(false);
+      setState(WiFi.getMode() == WIFI_AP ? "режим точки доступу: NAS не використовується" : "немає домашньої мережі");
+      continue;
+    }
     if (g_retry_wait && static_cast<int32_t>(millis() - g_next_try_ms) < 0) {
       setState("пауза після помилки");
       continue;
