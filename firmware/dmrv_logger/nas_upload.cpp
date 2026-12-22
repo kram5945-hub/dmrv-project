@@ -1,4 +1,7 @@
 #include "nas_upload.h"
+#include <Preferences.h>
+#include "sampler.h"
+#include "map16.h"
 #include "config.h"
 #include "settings.h"
 #include "home_net.h"
@@ -255,7 +258,8 @@ private:
     return true;
   }
 
-  // Переходить у папку (вкладені через '/'), створюючи відсутні.
+public:
+  // Переходить у папку (вкладені через '/'), створюючи відсутні (і для карти, п. 15).
   bool cwdPath(const char* dir) {
     if (!dir || !dir[0]) return true;
     char path[96];
@@ -449,6 +453,90 @@ bool uploadOne(Ftp& ftp, uint16_t idx, char* out_name, size_t name_len, char* er
   return ok;
 }
 
+// П. 15 (22.12.2026): робоча карта, збережена в NVS, — профіль VanKo в review/board/ (окреме з'єднання: вхід
+// у домашню папку FTP, без папки логів). Лише коли змінилась: CRC останньої надісланої — у NVS («dmrvnas»/«mcrc»).
+uint32_t s_map_sent_crc = 0;
+bool s_map_crc_loaded = false;
+uint32_t s_map_next_try = 0;
+
+void mapStatus(const char* name, const char* err) {
+  xSemaphoreTake(g_mtx, portMAX_DELAY);
+  if (name) {
+    strlcpy(g_st.map_name, name, sizeof(g_st.map_name));
+    g_st.map_ok_ms = nowEpochMs();
+    g_st.map_err[0] = 0;
+  }
+  if (err) strlcpy(g_st.map_err, err, sizeof(g_st.map_err));
+  xSemaphoreGive(g_mtx);
+}
+
+// true — надсилати нічого не треба або надіслано; false — помилка (повтор пізніше).
+bool sendMapIfChanged(const settings::Net& n) {
+  if (!s_map_crc_loaded) {
+    Preferences p;
+    if (p.begin("dmrvnas", true)) { s_map_sent_crc = p.getUInt("mcrc", 0); p.end(); }
+    s_map_crc_loaded = true;
+  }
+  const uint32_t crc = map16::workSavedCrc();
+  if (!crc || crc == s_map_sent_crc) return true;          // порожня або вже надіслана
+  if (sampler::engineRunning()) return true;               // лише на зупиненому двигуні
+  if (map16::workCrc() != crc) return true;                // у RAM є ще не збережені зміни — дочекатися запису
+  if (static_cast<int32_t>(millis() - s_map_next_try) < 0) return true;
+
+  char name[56], tmp[64], stamp[24];
+  if (home_net::formatLocal(nowEpochMs(), "%Y-%m-%d_%H-%M-%S", stamp, sizeof(stamp)))
+    snprintf(name, sizeof(name), "board_%s_%08lX.json", stamp, static_cast<unsigned long>(crc));
+  else
+    snprintf(name, sizeof(name), "board_notime_%08lX.json", static_cast<unsigned long>(crc));
+  snprintf(tmp, sizeof(tmp), ".%s.part", name);
+
+  Ftp ftp;
+  settings::Net home = n;
+  home.ftp_dir[0] = 0;                                     // вхід — домашня папка FTP
+  bool ok = ftp.open(home) && ftp.cwdPath(NAS_MAP_DIR);
+  if (ok) {
+    ok = ftp.store(tmp, name, [&](Print& out) {
+      out.print("{\"format\":\"VanKo.Flow.34\",\"rpmAxis\":[");
+      for (uint8_t c = 0; c < MAP16_N; c++) out.printf("%s%u", c ? "," : "", MAP16_RPM[c]);
+      out.print("],\"adcAxis\":[");
+      for (uint8_t r = 0; r < MAP16_N; r++) out.printf("%s%u", r ? "," : "", MAP16_VANKO_ADC[r]);
+      out.printf("],\"flags\":0,\"offset\":%u,\"map\":[", NAS_MAP_VANKO_OFFSET);
+      for (uint8_t r = 0; r < MAP16_N; r++) {
+        out.print(r ? ",[" : "[");
+        for (uint8_t c = 0; c < MAP16_N; c++) {
+          uint16_t mv = map16::workCell(r, c);
+          if (mv == map16::WORK_EMPTY) mv = map16::vankoMv(r, c);   // не задано на платі — VanKo
+          // K = мВ · 4096 / (16 · 5000) − offset, крок 0,1; K у 0..255, K + offset ≤ 255.
+          float k = mv * 4096.0f / 80000.0f - NAS_MAP_VANKO_OFFSET;
+          k = roundf(k * 10.0f) / 10.0f;
+          if (k < 0) k = 0;
+          if (k > 255 - NAS_MAP_VANKO_OFFSET) k = 255 - NAS_MAP_VANKO_OFFSET;
+          out.printf("%s%.1f", c ? "," : "", k);
+        }
+        out.print("]");
+      }
+      out.print("]}\n");
+      return true;
+    });
+  }
+  ftp.close();
+  if (!ok) {
+    mapStatus(nullptr, ftp.err);
+    s_map_next_try = millis() + NAS_RETRY_MS;
+    Serial.printf("# NAS: work map not sent: %s\n", ftp.err_en);
+    return false;
+  }
+  s_map_sent_crc = crc;
+  {
+    sampler::NvsMark nvs_mark;
+    Preferences p;
+    if (p.begin("dmrvnas", false)) { p.putUInt("mcrc", crc); p.end(); }
+  }
+  mapStatus(name, nullptr);
+  Serial.printf("# NAS: work map sent as %s/%s\n", NAS_MAP_DIR, name);
+  return true;
+}
+
 // Одне з'єднання FTP на всю чергу файлів (оптимізація 17.12.2026): вхід і папка — один раз, далі файл за
 // файлом; закривається, коли черга порожня (тоді ж — очищення старих файлів на NAS), після помилки, на час
 // оновлення прошивки або коли змінились налаштування NAS. Менше з'єднань — швидше й менше завислих сеансів.
@@ -497,7 +585,12 @@ void taskFn(void*) {
     g_retry_wait = false;
 
     const uint16_t idx = flash::oldestClosed();
-    if (!idx) { sessionEnd(true); setState("усе відправлено"); continue; }
+    if (!idx) {
+      sessionEnd(true);
+      sendMapIfChanged(n);   // п. 15: після логів — робоча карта, якщо змінилась
+      setState("усе відправлено");
+      continue;
+    }
 
     char key[sizeof(s_ftp_key)];
     ftpKey(n, key, sizeof(key));

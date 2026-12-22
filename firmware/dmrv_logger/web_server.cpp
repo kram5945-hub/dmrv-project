@@ -1220,6 +1220,19 @@ void handleMap() {
   if (const uint32_t crc = map16::workCrc()) snprintf(wcrc, sizeof(wcrc), "%08lX", static_cast<unsigned long>(crc));
   else strcpy(wcrc, "порожня");
   // Робоча карта: заповнення, таблиця 16×16 для правок, імпорт (рішення власника 16.12.2026).
+  // П. 15: коли робочу карту востаннє надіслано на NAS (review/board/).
+  char nasmap[256];
+  {
+    const nas::Status ns = nas::status();
+    char when[24] = "";
+    if (ns.map_ok_ms) home_net::formatLocal(ns.map_ok_ms, "%d.%m %H:%M", when, sizeof(when));
+    if (ns.map_err[0])
+      snprintf(nasmap, sizeof(nasmap), "<p class=muted style='margin:8px 0 0'>На NAS: <span class=bad>не надіслано — %s</span></p>", ns.map_err);
+    else if (ns.map_name[0])
+      snprintf(nasmap, sizeof(nasmap), "<p class=muted style='margin:8px 0 0'>На NAS: %s%s%s</p>", ns.map_name, when[0] ? " · " : "", when);
+    else
+      snprintf(nasmap, sizeof(nasmap), "<p class=muted style='margin:8px 0 0'>На NAS (review/board/): надсилається сама, коли змінилась і двигун стоїть.</p>");
+  }
   out.printf(
       "<h2>Робоча карта</h2><div class=card>"
       "<p style='margin:0 0 10px'>Контрольна сума: <b>%s</b> "
@@ -1236,10 +1249,10 @@ void handleMap() {
       "<button class='btn sec full' style='margin-top:10px' onclick='wexp()'>Зберегти робочу карту в профіль VanKo</button>"
       "<p class=muted style='margin:8px 0 0'>Профіль VanKo Flow (.json) підходить без перетворень: з нього береться лише карта "
       "з поправкою. Для збереження оберіть той самий файл вище: у ньому зміниться лише карта.</p>"
-      "<div class=muted id=wst style='margin-top:8px'></div></div>"
+      "<div class=muted id=wst style='margin-top:8px'></div>%s</div>"
       // Крок 4: онлайн-навчання (вимикач — у «Налаштуваннях»; вид «Онлайн» — кнопка над картою, режим «Робоча»).
       "<h2>Онлайн-навчання</h2><div class=card><p class=muted id=ol style='margin:0 0 10px'>Оберіть «Робоча» — покажу стан.</p>"
-      "<p class=muted style='margin:0 0 10px'>Поки ЕБУ працює від рідного ДМРВ (SA1 = 1, у налаштуваннях «Що бачить ЕБУ» — 1), "
+      "<p class=muted style='margin:0 0 10px'>Поки ЕБУ працює від рідного ДМРВ (SA1 = 1, перемикач угорі — на 1), "
       "плата в сталих режимах потроху підтягує робочу карту до рідного ДМРВ: не більше 10 мВ за раз і 150 мВ за поїздку. "
       "Вид «Онлайн» — зміна за поїздку, мВ. Перед першою зміною в поїздці попередня карта йде в резервні (3 останні).</p>"
       "<div style='display:flex;gap:10px;flex-wrap:wrap'>"
@@ -1248,7 +1261,7 @@ void handleMap() {
       "<button class='btn sec'>Повернути попередню версію</button></form>"
       "<form method=post action=/map/learn style='margin:0'><input type=hidden name=a value=reset>"
       "<button class='btn ghost'>Скинути лічильники</button></form></div></div>",
-      wcrc, MAP16_SEED_MIN_FRAMES);
+      wcrc, MAP16_SEED_MIN_FRAMES, nasmap);
   if (server.hasArg("wi")) out.printf("<p><span class='pill ok'>Робочу карту імпортовано: %s комірок</span></p>",
                                       server.arg("wi").c_str());
   if (map16::saveFailed()) out.print("<p><span class='pill bad'>Карта не зберігається в пам'ять плати</span></p>");
