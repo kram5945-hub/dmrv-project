@@ -224,7 +224,7 @@ label.chk{display:inline-flex;align-items:center;gap:7px;font-size:13px}
      <div class="subtle" id="syncText"></div>
     </div>
     <div class="row between">
-     <div class="seg" id="mapPick"><button data-m="d" class="sel" title="Карта на ПК: її можна редагувати, зберігати версіями, записати на плату">Чернетка ПК</button><button data-m="0" title="Зібрана платою: напруга рідного ДМРВ у сталих режимах">Зібрана</button><button data-m="2" title="Робоча карта в пам’яті плати">Робоча</button><button data-m="i" title="Ідеальна карта чату перевірки з NAS (з усіх поїздок)">Ідеальна</button></div>
+     <div class="seg" id="mapPick"><button data-m="d" class="sel" title="Карта на ПК: її можна редагувати, зберігати версіями, записати на плату">Чернетка ПК</button><button data-m="0" title="Зібрана платою: напруга рідного ДМРВ у сталих режимах">Зібрана</button><button data-m="2" title="Робоча карта в пам’яті плати">Робоча</button><button data-m="i" title="Ідеальна карта чату перевірки з NAS (з усіх поїздок)">Ідеальна</button><button data-m="b" title="Остання карта, яку плата сама надіслала на NAS (review/board/) — після поїздок з онлайн-навчанням">З плати (NAS)</button></div>
      <div class="row"><span class="subtle">Рядки</span><div class="seg" id="rowAxis"><button data-a="kpa" class="sel">кПа</button><button data-a="v">ДАД, В</button></div></div>
     </div>
     <div class="row between">
@@ -255,7 +255,7 @@ label.chk{display:inline-flex;align-items:center;gap:7px;font-size:13px}
      </div>
      <div class="editLine">
       <span class="subtle">Заповнити:</span>
-      <button id="fillVanko">VanKo</button><button id="fillColl" title="Комірки зібраної карти від 5 кадрів, решта — VanKo">Зібрана + VanKo</button><button id="fillWork">Робоча з плати</button><button id="fillIdeal" title="Ідеальна карта чату перевірки з NAS">Ідеальна з NAS</button><button id="fillClear" class="danger">Очистити</button>
+      <button id="fillVanko">VanKo</button><button id="fillColl" title="Комірки зібраної карти від 5 кадрів, решта — VanKo">Зібрана + VanKo</button><button id="fillWork">Робоча з плати</button><button id="fillIdeal" title="Ідеальна карта чату перевірки з NAS">Ідеальна з NAS</button><button id="fillBoardNas" title="Остання карта, яку плата надіслала на NAS (review/board/)">З плати (NAS)</button><button id="fillClear" class="danger">Очистити</button>
       <span style="flex:1"></span>
       <button id="saveVer" title="Зберегти чернетку новою версією в maps/">Зберегти версію</button><button id="boardWrite" title="Записати чернетку робочою картою на плату (лише Wi-Fi)">Записати на плату</button>
      </div>
@@ -742,7 +742,7 @@ new ResizeObserver(()=>{drawLive();drawLog();}).observe(document.body);
 let mapM=store.get('mapM2','d');if(!['d','0','2','i'].includes(mapM))mapM='d';let mapView='val',rowAxis='kpa',sel=[8,6];
 let draft=Array.from({length:16},()=>Array(16).fill(null));
 let dState=Array.from({length:16},()=>Array(16).fill('empty')),dMask=new Set(),dFrom={},draftCrc='';
-let learnInfo={ideal:null,online:false},olearn=null;
+let learnInfo={ideal:null,online:false,board:null},olearn=null;
 let undos=[],pushTimer=null;
 const STATE_NAMES={learned:'з поїздок (ідеальна)',computed:'розрахована',vanko:'VanKo',manual:'вручну',empty:'порожня',online:'з плати'};
 function setDraft(d){
@@ -782,6 +782,7 @@ const idealMv=(r,c)=>learnInfo.ideal?.mv?.[r]?.[c]??null;
 function cellOf(m,r,c){
  if(m==='d')return {mv:draft[r][c],st:dState[r][c]};
  if(m==='i'){const v=idealMv(r,c);return {mv:v,x:learnInfo.ideal?.cells?.[r]?.[c]};}
+ if(m==='b'){const v=learnInfo.board?.mv?.[r]?.[c];return {mv:v==null||v===0xFFFF?null:v};}
  const src=mapSource(+m);const x=src?.c?.[r*16+c];return x&&x[1]?{mv:x[0],n:x[1],min:x[2],max:x[3]}:{mv:null};
 }
 function hotCells(){
@@ -816,11 +817,12 @@ function drawMap(){
   for(const s of ['learned','computed','vanko','manual'])td.classList.toggle('s-'+s,isDraft&&dState[r][c]===s&&mapView==='val');
   td.classList.toggle('masked',dMask.has(i));
  }
- const name={d:'Чернетка ПК',0:'Зібрана (плата)',2:'Робоча (плата)',i:'Ідеальна'+(learnInfo.ideal?.file?' · '+learnInfo.ideal.file:'')}[mapM];
+ const name={d:'Чернетка ПК',0:'Зібрана (плата)',2:'Робоча (плата)',i:'Ідеальна'+(learnInfo.ideal?.file?' · '+learnInfo.ideal.file:''),b:'З плати (NAS)'+(learnInfo.board?.last?' · '+learnInfo.board.last:'')}[mapM];
  const cnt=s=>dState.flat().filter(v=>v===s).length;
  const notes=[name+' · '+filled+' із 256'];
  if(isDraft)notes.push((cnt('learned')||cnt('computed')?'з поїздок '+cnt('learned')+', розрахованих '+cnt('computed')+', ':'')+'VanKo '+cnt('vanko')+', вручну '+cnt('manual')+(draftCrc?' · CRC '+draftCrc:''));
  if((mapM==='0'||mapM==='2')&&!mapSource(+mapM))notes.push('немає даних з плати');
+ if(mapM==='b'){if(!learnInfo.board?.mv)notes.push(learnInfo.board?.error?'файл не відкрився: '+learnInfo.board.error:'карти з плати ще немає: «Отримати логи з FTP» бере її з NAS (review/board/)');else{const n=learnInfo.board.files?.length||0;notes.push('CRC '+learnInfo.board.crc+(info._default?'':' · '+(String(info.work_crc||'').toUpperCase()===learnInfo.board.crc?'та сама, що робоча на платі зараз':'на платі зараз інша робоча ('+info.work_crc+')'))+' · файлів на NAS '+n);}}
  if(mapM==='i'&&!learnInfo.ideal?.mv)notes.push('ідеальну карту бере «Отримати логи з FTP» з NAS (review/maps/)');
  if(mapView==='ideal')notes.push('понад '+diffMv+' мВ: '+flagged.length);
  if(mapView==='online')notes.push(olearn?.supported?'лічильники з плати · оновлень '+fint(olearn.updates):'немає даних онлайн-навчання з плати');
@@ -838,6 +840,7 @@ function drawCellInfo(){
   $('cellInput').value=x.mv==null?'':(x.mv/1000).toFixed(3);txt('selCell',info.rpm[c]+' об/хв · '+fmt(info.kpa[r],0)+' кПа');}
  else if(mapM==='0'||mapM==='2'){if(x.mv!=null)s.push((mapM==='2'?'робоча ':'ДМРВ ')+fmt(x.mv/1000)+' В'+(mapM==='0'?' ('+fmt(x.min/1000,2)+'–'+fmt(x.max/1000,2)+') · '+x.n+' кадрів':''));else s.push('немає даних');}
  else if(mapM==='i'){if(x.mv!=null)s.push('ідеальна '+fmt(x.mv/1000)+' В'+(x.x?' · '+({data:'з поїздок',computed:'розрахована',floor:'нижня межа',vanko:'VanKo',vanko_raised:'VanKo, піднята'}[x.x.source]||x.x.source)+' · знімків '+fint(x.x.snapshots)+' · поїздок '+x.x.trips:''));}
+ else if(mapM==='b'){s.push(x.mv!=null?'з плати (NAS) '+fmt(x.mv/1000)+' В':'порожньо');}
  const im=idealMv(r,c);if(im!=null&&mapM!=='i')s.push('ідеальна '+fmt(im/1000)+' В');
  const o=olCell(i);if(o)s.push('онлайн: за поїздку '+o[0]+' онов. '+sgn(o[1])+' мВ, від скидання '+o[2]+' онов. '+sgn(o[3])+' мВ, '+fint(o[4])+' с');
  txt('cellInfo',s.join(' · '));
@@ -874,9 +877,10 @@ $('applyShift').onclick=async()=>{const d=Math.round(Number($('shift').value));i
 $('cellMask').onchange=e=>{const i=sel[0]*16+sel[1];if(e.target.checked)dMask.add(i);else dMask.delete(i);pushDraft();drawMap();
  if(olearn?.supported)addMsg('info','Маску «не змінювати» змінено: щоб вона діяла й на платі, натисніть «Маску на плату».');};
 async function fillDraft(kind){
- const names={vanko:'базовою картою VanKo',coll:'зібраною картою плати (від 5 кадрів), решта — VanKo',work:'робочою картою з плати',clear:'порожніми комірками',ideal:'ідеальною картою чату перевірки з NAS'};
+ const names={vanko:'базовою картою VanKo',coll:'зібраною картою плати (від 5 кадрів), решта — VanKo',work:'робочою картою з плати',clear:'порожніми комірками',ideal:'ідеальною картою чату перевірки з NAS',boardnas:'картою, яку плата надіслала на NAS'};
  if(kind==='coll'&&!mapSource(0)){toast('Немає зібраної карти з плати. Під’єднайте плату й відкрийте «Зібрана».',true);return;}
  if(kind==='work'&&!mapSource(2)){toast('Немає робочої карти з плати. Під’єднайте плату й відкрийте «Робоча».',true);return;}
+ if(kind==='boardnas'){if(!learnInfo.board?.mv){toast('Карти з плати на NAS ще немає: «Отримати логи з FTP» бере її з review/board/.',true);return;}try{const r=await fetch('/api/board_nas/to_draft',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const j=await r.json();if(!r.ok)throw Error(j.error);setDraft(j);toast('Чернетка = карта з плати ('+learnInfo.board.last+').');}catch(e){toast(e.message,true);}drawMap();return;}
  if(kind==='ideal'&&!learnInfo.ideal?.mv){toast('Ідеальної карти ще немає: «Отримати логи з FTP» бере її з NAS.',true);return;}
  if(!await ask('Заповнити чернетку?','Уся чернетка буде замінена '+names[kind]+'. Поточна чернетка перед цим збережеться версією (для ідеальної) або скасовується кнопкою «Скасувати».','Заповнити'))return;
  if(kind==='ideal'){try{const r=await fetch('/api/ideal/to_draft',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});const j=await r.json();if(!r.ok)throw Error(j.error);setDraft(j);toast('Чернетка = ідеальна карта.');}catch(e){toast(e.message,true);}drawMap();return;}
@@ -891,7 +895,7 @@ async function fillDraft(kind){
  }
  saveDraft();drawMap();
 }
-$('fillVanko').onclick=()=>fillDraft('vanko');$('fillColl').onclick=()=>fillDraft('coll');$('fillWork').onclick=()=>fillDraft('work');$('fillIdeal').onclick=()=>fillDraft('ideal');$('fillClear').onclick=()=>fillDraft('clear');
+$('fillVanko').onclick=()=>fillDraft('vanko');$('fillColl').onclick=()=>fillDraft('coll');$('fillWork').onclick=()=>fillDraft('work');$('fillIdeal').onclick=()=>fillDraft('ideal');$('fillBoardNas').onclick=()=>fillDraft('boardnas');$('fillClear').onclick=()=>fillDraft('clear');
 async function api(path,body){const r=await fetch(path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)});const j=await r.json();if(!r.ok)throw Error(j.error||('HTTP '+r.status));return j;}
 $('saveVer').onclick=async()=>{try{await pushDraft(true);const j=await api('/api/versions/save',{note:'збережено вручну'});toast('Збережено версією v'+String(j.version).padStart(4,'0')+' · CRC '+j.crc);}catch(e){toast(e.message,true);}};
 /* Профіль VanKo Flow (.json) — один файл карти для всіх пристроїв (рішення власника 21.12.2026). */

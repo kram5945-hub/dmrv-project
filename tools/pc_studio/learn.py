@@ -295,8 +295,9 @@ def profile_dump(p: dict) -> str:
 
 
 def base_profile() -> dict:
-    """Базовий профіль VanKo 3.2 (карта як у прошивці, offset +3) — коли шаблону VanKo ще немає."""
-    return {"format": "VanKo.Flow.34", "rpmAxis": list(RPM_AXIS), "adcAxis": list(VK_ADC), "flags": 0,
+    """Базовий профіль VanKo 3.2 (карта як у прошивці, offset +3) — коли шаблону VanKo ще немає.
+    flags = 384: дві пускові функції Nano ввімкнені (рішення власника 23.12.2026, review/README.md)."""
+    return {"format": "VanKo.Flow.34", "rpmAxis": list(RPM_AXIS), "adcAxis": list(VK_ADC), "flags": 384,
             "map": [[(k / 10 if k % 10 else k // 10) for k in row] for row in VANKO_K10], "offset": 3}
 
 
@@ -781,6 +782,7 @@ def review_dirs(nas: dict) -> list:
 
 
 IDEAL_RE = re.compile(r"ideal_map_v(\d+)_.*\.json$")
+BOARD_RE = re.compile(r"board_(\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d|notime)_([0-9A-Fa-f]{8})\.json$")
 
 
 # ---------------------------------------------------------------------------
@@ -796,7 +798,9 @@ class Learner:
         self.thread: threading.Thread | None = None
         self.ideal: dict | None = None
         self.online_on = False          # онлайн-навчання на платі (крок 4) — показуємо стан
+        self.board: dict = {"files": []}
         self.load_ideal_local()
+        self.load_board_local()
 
     # --- допоміжне ---
     def msg(self, kind: str, text: str):
@@ -979,6 +983,24 @@ class Learner:
                 sigs["maps/" + n] = [s, m]
                 self.msg("info", f"Ідеальна карта з NAS: {n}")
             self.load_ideal_local()
+        # Карти, які плата надсилає сама (п. 15 завдань прошивки), і профіль-основа VanKo (review/base/)
+        for sub, rx in (("board", BOARD_RE), ("base", re.compile(r".+\.json$"))):
+            lst = ftp_listdir(ftp, base + "/" + sub) or []
+            ldir = os.path.join(self.st.review, sub)
+            os.makedirs(ldir, exist_ok=True)
+            got = 0
+            for n, sz, m in lst:
+                if not rx.match(n) or self.stop_ev.is_set():
+                    continue
+                key = sub + "/" + n
+                if sigs.get(key) == [sz, m] and os.path.exists(os.path.join(ldir, n)):
+                    continue
+                ftp_fetch(ftp, base + "/" + sub, n, os.path.join(ldir, n), sz or None)
+                sigs[key] = [sz, m]
+                got += 1
+            if got and sub == "board":
+                self.msg("info", f"Карт з плати на NAS нових: {got}")
+        self.load_board_local()
         with open(sig_path, "w", encoding="utf-8") as f:
             json.dump(sigs, f)
         self.emit("learn_stage", {"stage": "review", "text": f"Позначок нових або змінених: {report['marks']}"})
@@ -1027,7 +1049,35 @@ class Learner:
 
 
     def public(self) -> dict:
-        return {"online": self.online_on, "ideal": self.ideal}
+        return {"online": self.online_on, "ideal": self.ideal, "board": self.board}
+
+    # --- карти, які плата сама надсилає на NAS: review/board/board_<час>_<CRC>.json ---
+    def load_board_local(self):
+        bdir = os.path.join(self.st.review, "board")
+        files = []
+        if os.path.isdir(bdir):
+            for n in os.listdir(bdir):
+                m = BOARD_RE.match(n)
+                if m:
+                    files.append({"file": n, "time": m.group(1).replace("_", " "), "crc": m.group(2).upper()})
+        files.sort(key=lambda x: (x["time"] != "notime", x["time"], x["file"]))
+        self.board = {"files": files}
+        if files:
+            last = files[-1]
+            try:
+                with open(os.path.join(bdir, last["file"]), encoding="utf-8-sig") as f:
+                    p = profile_check(json.load(f))
+                self.board.update(last=last["file"], crc=last["crc"], mv=profile_to_mv(p, float((self.S.get().get("vanko") or {}).get("vref_mv") or 5000)))
+            except (OSError, ValueError) as e:
+                self.board.update(last=last["file"], error=str(e))
+
+    def base_profile_path(self) -> str | None:
+        """Найновіший профіль-основа VanKo з review/base/ (з нього береться структура файлу карти)."""
+        bdir = os.path.join(self.st.review, "base")
+        if not os.path.isdir(bdir):
+            return None
+        names = sorted(n for n in os.listdir(bdir) if n.lower().endswith(".json"))
+        return os.path.join(bdir, names[-1]) if names else None
 
 
 

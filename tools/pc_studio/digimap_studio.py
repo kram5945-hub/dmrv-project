@@ -43,7 +43,7 @@ except ImportError:  # програма працює і без pyserial: лиш�
     serial = None
 
 APP_NAME = "Digifant MAP Studio"
-APP_VERSION = "0.9.3"
+APP_VERSION = "0.9.4"
 BAUD = 921600              # SERIAL_BAUD у firmware/dmrv_logger/config.h
 WIFI_POLL_S = 0.1          # як PC_INTERVAL_MS у прошивці
 MAP_POLL_S = 2.0           # карта з плати — не частіше
@@ -1060,6 +1060,16 @@ def api_post(path: str, b: dict):
         d["state"] = [[src.get((cells[r][c] or {}).get("source"), "manual") for c in range(16)] for r in range(16)]
         STORE.save_draft(d)
         return draft_get()
+    if path == "/api/board_nas/to_draft":
+        b = LEARNER.board or {}
+        if not b.get("mv"):
+            raise RuntimeError("карти з плати на NAS ще немає — «Отримати логи з FTP» бере її з review/board/")
+        d = LEARNER.draft()
+        STORE.save_version(d["mv"], d["state"], "draft", SETTINGS.get(), note="чернетка перед картою з плати")
+        d["mv"] = [list(r) for r in b["mv"]]
+        d["state"] = [["online" if v is not None else "empty" for v in r] for r in d["mv"]]
+        STORE.save_draft(d)
+        return draft_get()
     if path == "/api/board/learn":
         link = LINK
         if not link or not link.ever_online:
@@ -1097,12 +1107,30 @@ def template_path() -> str:
     return os.path.join(learn.app_data_dir(), "vanko_template.json")
 
 
+FLAGS_START = 384   # дві пускові функції Nano ввімкнені — рішення власника 23.12.2026 (review/README.md)
+
+
 def load_template() -> tuple[dict, str]:
-    try:
-        with open(template_path(), encoding="utf-8") as f:
-            return learn.profile_check(json.load(f)), "шаблон — останній відкритий профіль VanKo"
-    except (OSError, ValueError):
-        return learn.base_profile(), "шаблону VanKo ще немає — базовий профіль 3.2 (offset +3, flags 0, без ve2e)"
+    tpl, note = _load_template()
+    if (tpl.get("flags", 0) & FLAGS_START) != FLAGS_START:
+        note += f"; flags {tpl.get('flags', 0)} → {tpl.get('flags', 0) | FLAGS_START} (пускові функції Nano ввімкнено)"
+        tpl = {**tpl, "flags": tpl.get("flags", 0) | FLAGS_START}
+    return tpl, note
+
+
+def _load_template() -> tuple[dict, str]:
+    """Шаблон для «Зберегти карту»: профіль-основа з NAS (review/base/ — з нього береться структура, рішення
+    власника 21.12.2026), інакше останній відкритий профіль VanKo, інакше вбудований (offset +3, flags 384)."""
+    for path, note in ((LEARNER.base_profile_path(), "шаблон — профіль-основа з NAS (review/base/{})"),
+                       (template_path(), "шаблон — останній відкритий профіль VanKo")):
+        if not path:
+            continue
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                return learn.profile_check(json.load(f)), note.format(os.path.basename(path))
+        except (OSError, ValueError):
+            continue
+    return learn.base_profile(), "шаблону VanKo ще немає — вбудований профіль 3.2 (offset +3, flags 384, без ve2e)"
 
 
 def profile_open(text: str, name: str) -> dict:
