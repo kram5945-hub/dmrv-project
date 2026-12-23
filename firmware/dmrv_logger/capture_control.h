@@ -14,7 +14,7 @@ namespace capture {
 // (стан як після «Пауза»; увімкнути — start()).
 bool begin(bool ads_ok, bool open_file = true);
 // Викликається із задачі збору щоцикл. measure_us — тривалість вимірювання в цьому циклі.
-void onSample(const Sample& s, uint32_t measure_us);
+void onSample(const Sample& s, uint32_t measure_us, bool nvs = false);   // nvs — цикл збігся із записом у NVS
 
 bool allowed();                  // false — ADS1115 не ініціалізувався, запис заблоковано
 bool active();                   // true — логування йде, false — пауза

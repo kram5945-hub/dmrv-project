@@ -1,5 +1,6 @@
 // online_learn.cpp — див. online_learn.h. Пункти — з завдання власника (крок 4).
 #include "online_learn.h"
+#include "boot_info.h"
 #include "config.h"
 #include "map16.h"
 #include "settings.h"
@@ -56,7 +57,7 @@ float median(float* a, uint8_t n) {
 void restart() { s_fn = 0; s_fbad = false; s_hn = 0; s_hh = 0; }
 
 // --- Ядро 0: вузли ---
-struct Acc { float sw, swu, swu2, swdt; };
+struct Acc { float sw, swu, swu2, swdt; };   // з 23.12.2026 swu/swu2 — по похибці e, не по напрузі
 struct CellStat { uint16_t upd; int16_t total_mv; uint32_t time_s; };   // п. 11: від скидання лічильників
 constexpr uint32_t STAT_MAGIC = 0x4F4C5301;
 struct StatBlob { uint32_t magic; CellStat c[NODES]; };
@@ -103,6 +104,7 @@ bool s_stat_dirty = false;
 // Лічильники вузлів (2 КБ) — лише коли двигун стоїть або навчання вимкнули: менше записів у flash на ходу.
 void saveStats() {
   if (!s_stat_dirty || !s_stat) return;
+  boot_info::mark("nvs:lstat");
   sampler::NvsMark nvs_mark;   // запис у flash зупиняє кеш обох ядер — рахуємо вплив на цикл G19
   Preferences p;
   if (p.begin("dmrvmap", false)) {
@@ -132,7 +134,9 @@ void tryUpdate(uint8_t r, uint8_t c) {
   const uint16_t i = r * MAP16_N + c;
   Acc& a = s_acc[i];
   if (a.swdt < OL_NODE_WDT_S) return;
-  const float mean = a.swu / a.sw;
+  // П. 16.3 (23.12.2026): накопичується ПОХИБКА карти в точці кадру (рідний ДМРВ − інтерполяція з 4 комірок),
+  // а не сама напруга: кадр далеко від вузла на схилі карти більше не тягне комірку до чужого значення.
+  const float mean = a.swu / a.sw;   // середня похибка, мВ
   const float var = a.swu2 / a.sw - mean * mean;
   const float sigma = var > 0 ? sqrtf(var) : 0;
   a = Acc{};
@@ -140,7 +144,7 @@ void tryUpdate(uint8_t r, uint8_t c) {
   const uint16_t old = map16::workCell(r, c);
   if (old == map16::WORK_EMPTY) { s_cnt.empty = s_cnt.empty + 1; return; }   // п. 5: порожні не чіпати
   if (masked(i)) { s_cnt.masked = s_cnt.masked + 1; return; }
-  int32_t d = lroundf(OL_K * (mean - old));
+  int32_t d = lroundf(OL_K * mean);
   if (d > OL_STEP_MAX_MV) d = OL_STEP_MAX_MV;
   if (d < -OL_STEP_MAX_MV) d = -OL_STEP_MAX_MV;
   if (!d) return;
@@ -150,6 +154,14 @@ void tryUpdate(uint8_t r, uint8_t c) {
   int32_t nv = old + d;
   if (nv > hi) nv = hi;
   if (nv < lo) nv = lo;
+  // П. 16.3: і сумарно від основи, залитої власником (не лише за поїздку).
+  {
+    const uint16_t base = map16::workBase(r, c);
+    if (base != map16::WORK_EMPTY) {
+      if (nv > base + OL_TOTAL_LIMIT_MV) nv = base + OL_TOTAL_LIMIT_MV;
+      if (nv < static_cast<int32_t>(base) - OL_TOTAL_LIMIT_MV) nv = static_cast<int32_t>(base) - OL_TOTAL_LIMIT_MV;
+    }
+  }
   if (nv < OL_CELL_MIN_MV) nv = OL_CELL_MIN_MV;
   if (nv > OL_CELL_MAX_MV) nv = OL_CELL_MAX_MV;
   if (nv == old) { s_cnt.limit = s_cnt.limit + 1; return; }
@@ -194,15 +206,26 @@ void learn(const Frame& f) {
   float fr, fc;
   axis(f.kpa, rows, r0, fr);
   axis(f.rpm, cols, c0, fc);
+  // Прогноз карти в точці кадру: потрібні всі 4 комірки (порожня поруч — кадр пропускається).
+  float pred = 0;
   for (uint8_t dr = 0; dr < 2; dr++)
     for (uint8_t dc = 0; dc < 2; dc++) {
       const float w = (dr ? fr : 1 - fr) * (dc ? fc : 1 - fc);
       if (w <= 0) continue;
+      const uint16_t v = map16::workCell(r0 + dr, c0 + dc);
+      if (v == map16::WORK_EMPTY) { s_cnt.empty = s_cnt.empty + 1; return; }
+      pred += w * v;
+    }
+  const float e = f.mv - pred;
+  for (uint8_t dr = 0; dr < 2; dr++)
+    for (uint8_t dc = 0; dc < 2; dc++) {
+      const float w = (dr ? fr : 1 - fr) * (dc ? fc : 1 - fc);
+      if (w < OL_MIN_W) continue;   // п. 16.3: далекий від вузла кадр вузол не вчить
       const uint8_t r = r0 + dr, c = c0 + dc;
       Acc& a = s_acc[r * MAP16_N + c];
       a.sw += w;
-      a.swu += w * f.mv;
-      a.swu2 += w * f.mv * f.mv;
+      a.swu += w * e;
+      a.swu2 += w * e * e;
       a.swdt += w * FRAME_S;
       tryUpdate(r, c);
     }

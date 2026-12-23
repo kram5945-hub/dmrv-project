@@ -24,6 +24,11 @@ void printBegin(Print& out, const CaptureFixedMeta& m, const CaptureStats& st, c
     out.printf("# period_ms=%u rows=%lu overruns=%lu ads_errors=%lu max_cycle_us=%lu\n", m.period_ms,
                static_cast<unsigned long>(st.count), static_cast<unsigned long>(st.overruns),
                static_cast<unsigned long>(st.ads_errors), static_cast<unsigned long>(st.max_cycle_us));
+    if (st.stalls_known)     // п. 16.2: затримки циклу за час файлу (і без двигуна)
+      out.printf("# stalls: cycles with measurement over %lu us %lu, of them during NVS writes %lu; longest %lu us "
+                 "near data row %lu\n", static_cast<unsigned long>(CAPTURE_STALL_US),
+                 static_cast<unsigned long>(st.stalls), static_cast<unsigned long>(st.stalls_nvs),
+                 static_cast<unsigned long>(st.stall_max_us), static_cast<unsigned long>(st.stall_max_row));
     if (st.rejected_known)   // п. 14: відкинуті імпульси обертів за час цього файлу
       out.printf("# rejected_pulses=%lu (RPM pulses dropped as noise in this file)\n",
                  static_cast<unsigned long>(st.rejected_pulses));
@@ -48,8 +53,9 @@ void printBegin(Print& out, const CaptureFixedMeta& m, const CaptureStats& st, c
     out.println("# work_map_crc32=none (work map empty when this file was opened)");
   if (m.ol_info & 1u) {   // крок 4: стан онлайн-навчання, коли файл відкрито
     if (m.ol_info & 2u)
-      out.printf("# online_learn=1 k=%.2f step_mv=%d trip_limit_mv=%d save_min=%u\n", OL_K, OL_STEP_MAX_MV,
-                 OL_TRIP_LIMIT_MV, static_cast<unsigned>(m.ol_info >> 4));
+      out.printf("# online_learn=1 k=%.2f step_mv=%d trip_limit_mv=%d total_limit_mv=%d min_w=%.2f mode=error "
+                 "save_min=%u\n", OL_K, OL_STEP_MAX_MV, OL_TRIP_LIMIT_MV, OL_TOTAL_LIMIT_MV, OL_MIN_W,
+                 static_cast<unsigned>(m.ol_info >> 4));
     else
       out.println("# online_learn=0");
   }

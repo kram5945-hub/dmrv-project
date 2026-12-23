@@ -1,4 +1,5 @@
 #include "map16.h"
+#include "boot_info.h"
 #include "sampler.h"
 #include <Preferences.h>
 #include <math.h>
@@ -90,6 +91,7 @@ bool readSlot(Preferences& p, const char* key, WorkSlot& s) {
 }
 
 bool saveWork() {
+  boot_info::mark("nvs:work");
   s_work.magic = WORK_MAGIC;
   s_slot.magic = SLOT_MAGIC;
   s_slot.ver = s_work_ver + 1;
@@ -175,6 +177,8 @@ void restartWindow() {
 
 }  // namespace
 
+void baseLoad();   // п. 16.3, нижче
+
 float rowKpa(uint8_t r) { return MAP16_VANKO_KPA0 + MAP16_VANKO_ADC[r] * MAP16_VANKO_KPA_PER_ADC; }
 float rowMapV(uint8_t r) { return (rowKpa(r) - MAP_KPA_EST_OFFSET) / MAP_KPA_EST_SLOPE; }
 
@@ -214,6 +218,7 @@ void begin() {
     for (uint8_t r = 0; r < MAP16_N; r++)
       for (uint8_t c = 0; c < MAP16_N; c++) s_mean[m][r][c] = s_cells[m][r][c].mean_mv;
   s_saved_crc = workCrc();
+  baseLoad();
 }
 
 bool resetNotice() { return s_reset_notice; }
@@ -384,6 +389,8 @@ uint32_t workVersion() { return s_work_ver; }
 uint32_t workSavedCrc() { return s_saved_crc; }
 uint32_t workSaveCount() { return s_work_saves; }
 
+bool baseSave();
+
 bool workBackup(uint32_t epoch_s) {
   sampler::NvsMark nvs_mark;   // запис у flash зупиняє кеш обох ядер — рахуємо вплив на цикл G19
   Preferences p;
@@ -426,7 +433,9 @@ bool workRestorePrevious() {
   p.remove(k);   // наступне «Повернути» візьме ще старішу
   p.end();
   memcpy(s_work.mv, s_bk.mv, sizeof(s_work.mv));
-  return saveWork();
+  const bool ok = saveWork();
+  baseSave();
+  return ok;
 }
 
 void printBackupsJson(Print& out) {
@@ -452,9 +461,43 @@ void printBackupsJson(Print& out) {
 
 void workSnapshot(uint16_t out[MAP16_N][MAP16_N]) { memcpy(out, s_work.mv, sizeof(s_work.mv)); }
 
+// П. 16.3 (23.12.2026): основа — карта, яку залив власник (імпорт, «Заповнити із зібраної», очищення,
+// «Повернути попередню версію»). Від неї рахується сумарна межа онлайн-навчання (OL_TOTAL_LIMIT_MV).
+constexpr uint32_t BASE_MAGIC = 0x4D314253;
+struct BaseBlob { uint32_t magic; uint16_t mv[MAP16_N][MAP16_N]; };
+BaseBlob s_base{};
+
+bool baseSave() {
+  s_base.magic = BASE_MAGIC;
+  memcpy(s_base.mv, s_work.mv, sizeof(s_base.mv));
+  sampler::NvsMark nvs_mark;
+  Preferences p;
+  bool ok = p.begin("dmrvmap", false);
+  if (ok) {
+    ok = p.putBytes("wbase", &s_base, sizeof(s_base)) == sizeof(s_base);
+    p.end();
+  }
+  return ok;
+}
+
+void baseLoad() {
+  Preferences p;
+  bool ok = false;
+  if (p.begin("dmrvmap", true)) {
+    ok = p.getBytesLength("wbase") == sizeof(BaseBlob) && p.getBytes("wbase", &s_base, sizeof(s_base)) == sizeof(s_base) &&
+         s_base.magic == BASE_MAGIC;
+    p.end();
+  }
+  if (!ok) baseSave();   // перший старт із цією прошивкою: основа = поточна робоча карта
+}
+
+uint16_t workBase(uint8_t r, uint8_t c) { return s_base.mv[r][c]; }
+
 bool workSet(const uint16_t in[MAP16_N][MAP16_N]) {
   memcpy(s_work.mv, in, sizeof(s_work.mv));
-  return saveWork();
+  const bool ok = saveWork();
+  baseSave();
+  return ok;
 }
 
 CellGrid& scratch() {
@@ -474,13 +517,17 @@ bool workSeedFromCollected(uint16_t min_frames) {
   for (uint8_t r = 0; r < MAP16_N; r++)
     for (uint8_t c = 0; c < MAP16_N; c++)
       s_work.mv[r][c] = warm[r][c].n >= min_frames ? warm[r][c].mean_mv : vankoMv(r, c);
-  return saveWork();
+  const bool ok = saveWork();
+  baseSave();
+  return ok;
 }
 
 bool workClear() {
   for (uint8_t r = 0; r < MAP16_N; r++)
     for (uint8_t c = 0; c < MAP16_N; c++) s_work.mv[r][c] = WORK_EMPTY;
-  return saveWork();
+  const bool ok = saveWork();
+  baseSave();
+  return ok;
 }
 
 uint32_t savedCount() { return s_saves; }

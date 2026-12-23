@@ -169,6 +169,7 @@ void taskFn(void*) {
     const bool on_time = xTaskDelayUntil(&wake, pdMS_TO_TICKS(period)) == pdTRUE;
     const int64_t start_us = esp_timer_get_time();
     const bool nvs_at_start = s_nvs_depth != 0;
+    bool nvs_cycle = false;
     if (s_reset_stats) { s_stats = Stats{}; s_reset_stats = false; due_us = 0; }
     uint32_t late_us = 0;
     if (due_us) {
@@ -305,7 +306,8 @@ void taskFn(void*) {
     // Збіг із записом у NVS: запис ішов на початку чи в кінці циклу або почався/скінчився після попереднього.
     {
       const uint32_t seq = s_nvs_seq;
-      if (nvs_at_start || s_nvs_depth || seq != s_nvs_seq_seen) {
+      nvs_cycle = nvs_at_start || s_nvs_depth || seq != s_nvs_seq_seen;
+      if (nvs_cycle) {
         s_stats.nvs_cycles++;
         if (work_us > s_stats.nvs_max_cycle_us) s_stats.nvs_max_cycle_us = work_us;
         if (late_us > s_stats.nvs_max_late_us) s_stats.nvs_max_late_us = late_us;
@@ -332,7 +334,7 @@ void taskFn(void*) {
     s_has_latest = true;
     portEXIT_CRITICAL(&s_mux);
 
-    capture::onSample(s, measure_us);   // лише кладе в чергу, не чекає на flash
+    capture::onSample(s, measure_us, nvs_cycle);   // лише кладе в чергу, не чекає на flash
 
     // Якщо цикли постійно запізнюються, задача не віддає процесор — даємо 1 тік
     // (на ядрі 1 є ще системна idle-задача зі сторожовим таймером).

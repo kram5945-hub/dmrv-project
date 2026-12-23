@@ -94,6 +94,16 @@ struct __attribute__((packed)) FileFooter2 {
   uint32_t max_cycle_us;
   uint32_t rejected_pulses;
 };
+// Футер v3 (23.12.2026, п. 16.2): + затримки циклу за файл (усі цикли, і без двигуна): скільки довших за
+// CAPTURE_STALL_US, скільки з них збіглися із записом у NVS, рядок даних з найдовшою.
+constexpr uint32_t FOOTER3_MAGIC = 0x33444E46;   // "FND3"
+struct __attribute__((packed)) FileFooter3 {
+  FileFooter2 v2;
+  uint32_t stalls;
+  uint32_t stalls_nvs;
+  uint32_t stall_max_us;
+  uint32_t stall_max_row;
+};
 
 bool s_ok = false;
 File s_open_file;
@@ -680,14 +690,19 @@ void flushOpen() {
 
 bool closeCurrent(const CaptureStats& stats) {
   if (!s_ok || !s_open_file) return false;
-  FileFooter2 f{};
-  f.magic = FOOTER2_MAGIC;
+  FileFooter3 f3{};
+  FileFooter2& f = f3.v2;
+  f.magic = FOOTER3_MAGIC;
   f.record_count = stats.count;
   f.overruns = stats.overruns;
   f.ads_errors = stats.ads_errors;
   f.max_cycle_us = stats.max_cycle_us;
   f.rejected_pulses = stats.rejected_pulses;
-  const bool ok = s_open_file.write(reinterpret_cast<const uint8_t*>(&f), sizeof(f)) == sizeof(f);
+  f3.stalls = stats.stalls;
+  f3.stalls_nvs = stats.stalls_nvs;
+  f3.stall_max_us = stats.stall_max_us;
+  f3.stall_max_row = stats.stall_max_row;
+  const bool ok = s_open_file.write(reinterpret_cast<const uint8_t*>(&f3), sizeof(f3)) == sizeof(f3);
   s_open_file.flush();
   s_open_file.close();
   s_open_index = 0;
@@ -766,7 +781,27 @@ bool Reader::open(uint16_t index) {
 
   // Штатно закритий файл має в кінці футер, і його розмір точно сходиться.
   bool footer_ok = false;
-  if (file_size >= header_size + sizeof(FileFooter2)) {
+  if (file_size >= header_size + sizeof(FileFooter3)) {
+    FileFooter3 ft{};
+    if (f->seek(file_size - sizeof(FileFooter3)) &&
+        f->read(reinterpret_cast<uint8_t*>(&ft), sizeof(ft)) == sizeof(ft) && ft.v2.magic == FOOTER3_MAGIC &&
+        header_size + static_cast<size_t>(ft.v2.record_count) * rec_size_ + sizeof(FileFooter3) == file_size) {
+      stats_.count = ft.v2.record_count;
+      stats_.overruns = ft.v2.overruns;
+      stats_.ads_errors = ft.v2.ads_errors;
+      stats_.max_cycle_us = ft.v2.max_cycle_us;
+      stats_.rejected_pulses = ft.v2.rejected_pulses;
+      stats_.rejected_known = true;
+      stats_.stalls = ft.stalls;
+      stats_.stalls_nvs = ft.stalls_nvs;
+      stats_.stall_max_us = ft.stall_max_us;
+      stats_.stall_max_row = ft.stall_max_row;
+      stats_.stalls_known = true;
+      stats_.stats_known = true;
+      footer_ok = true;
+    }
+  }
+  if (!footer_ok && file_size >= header_size + sizeof(FileFooter2)) {
     FileFooter2 ft{};
     if (f->seek(file_size - sizeof(FileFooter2)) &&
         f->read(reinterpret_cast<uint8_t*>(&ft), sizeof(ft)) == sizeof(ft) && ft.magic == FOOTER2_MAGIC &&

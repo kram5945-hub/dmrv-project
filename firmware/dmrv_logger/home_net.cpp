@@ -139,6 +139,12 @@ const char* ip() { return g_ip; }
 const char* ssid() { return g_ssid; }
 bool timeSynced() { return g_synced; }
 
+void beforeModeChange() {
+  if (g_mdns) { MDNS.end(); g_mdns = false; }
+  g_mdns_ap = false;
+  g_connected = false;
+}
+
 void setTimeFromClient(int64_t epoch_ms) {
   if (g_synced) return;
   struct timeval tv;

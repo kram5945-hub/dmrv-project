@@ -71,6 +71,9 @@ struct CaptureStats {
   // П. 14 (21.12.2026): відкинуто імпульсів обертів за час файлу (футер v2); старі файли — невідомо.
   uint32_t rejected_pulses = 0;
   bool     rejected_known = false;
+  // П. 16.2 (23.12.2026, футер v3): цикли довші за CAPTURE_STALL_US за час файлу (усі, не лише записані рядки).
+  uint32_t stalls = 0, stalls_nvs = 0, stall_max_us = 0, stall_max_row = 0;
+  bool     stalls_known = false;
   // Тривалість за часовими мітками першого й останнього запису (не з файлу —
   // рахується при читанні). Кількість×період не годиться: без RPM запис рідший.
   uint32_t duration_ms = 0;

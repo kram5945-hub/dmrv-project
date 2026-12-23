@@ -1,4 +1,5 @@
 #include "nas_upload.h"
+#include "boot_info.h"
 #include <Preferences.h>
 #include "sampler.h"
 #include "map16.h"
@@ -66,6 +67,7 @@ public:
   char err_en[64] = "";   // те саме англійською для Serial
 
   bool open(const settings::Net& n) {
+    boot_info::mark("nas:ftp");
     if (!ctrl_.connect(n.ftp_host, n.ftp_port, NAS_IO_TIMEOUT_MS)) return fail("NAS не відповідає (адреса/порт FTP)", "NAS not responding (FTP address/port)");
     // Що саме відповів NAS — у текст помилки (16.12.2026: «немає привітання», причину не видно).
     char t[200] = "";
@@ -490,6 +492,7 @@ bool sendMapIfChanged(const settings::Net& n) {
     snprintf(name, sizeof(name), "board_notime_%08lX.json", static_cast<unsigned long>(crc));
   snprintf(tmp, sizeof(tmp), ".%s.part", name);
 
+  boot_info::mark("nas:map");
   Ftp ftp;
   settings::Net home = n;
   home.ftp_dir[0] = 0;                                     // вхід — домашня папка FTP
