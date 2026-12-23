@@ -34,6 +34,7 @@ volatile uint32_t g_file_records = 0;
 uint32_t g_overruns = 0;
 uint32_t g_ads_errors = 0;
 volatile uint32_t g_max_cycle_us = 0;
+volatile uint32_t g_stalls = 0, g_stalls_nvs = 0, g_stall_max_us = 0, g_stall_max_row = 0;   // п. 16.2
 uint32_t g_last_flush_ms = 0;
 
 // Лог запуску (п. 10): перший файл після старту плати.
@@ -66,6 +67,10 @@ void openNewFileLocked() {
   g_overruns = 0;
   g_ads_errors = 0;
   g_max_cycle_us = 0;
+  g_stalls = 0;
+  g_stalls_nvs = 0;
+  g_stall_max_us = 0;
+  g_stall_max_row = 0;
   g_rej_base = rpm::read().rejected_pulses;
   g_file_index = flash::openNewCapture(currentFixedMeta());
   g_file_open_ms = millis();
@@ -110,6 +115,11 @@ void closeFileLocked() {
   st.overruns = g_overruns;
   st.ads_errors = g_ads_errors;
   st.max_cycle_us = g_max_cycle_us;
+  st.stalls = g_stalls;
+  st.stalls_nvs = g_stalls_nvs;
+  st.stall_max_us = g_stall_max_us;
+  st.stall_max_row = g_stall_max_row;
+  st.stalls_known = true;
   st.stats_known = true;
   st.rejected_pulses = rpm::read().rejected_pulses - g_rej_base;
   st.rejected_known = true;
@@ -213,9 +223,15 @@ bool begin(bool ads_ok, bool open_file) {
   return g_active;
 }
 
-void onSample(const Sample& sample, uint32_t measure_us) {
+void onSample(const Sample& sample, uint32_t measure_us, bool nvs) {
   pc::tap(sample);   // швидкий потік на ПК кабелем (якщо ввімкнено) — незалежно від логування
   if (!g_active || !g_queue) return;
+  // П. 16.2: затримки рахуються для КОЖНОГО циклу, і коли рядок не пишеться (двигун стоїть).
+  if (measure_us > CAPTURE_STALL_US) {
+    g_stalls = g_stalls + 1;
+    if (nvs) g_stalls_nvs = g_stalls_nvs + 1;
+    if (measure_us > g_stall_max_us) { g_stall_max_us = measure_us; g_stall_max_row = g_file_records; }
+  }
 
   // Двигун не працює (немає імпульсів RPM) — пишемо рідше. У лозі запуску — кожен запис.
   const uint32_t now = millis();

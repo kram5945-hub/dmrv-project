@@ -13,8 +13,8 @@ void begin();                                    // прочитати збер�
 // Ядро 1, кожен цикл: rpm, тиск (кПа за шкалою MAP_KPA_EST_*; < 0 — немає), lam_v (< -9 — у цьому рядку
 // лямбду не міряли). Лише пам'ять, без flash.
 void onSample(float rpm, float kpa, float lam_v, uint32_t now_ms);
-void service(uint32_t now_ms);                   // svc: зберегти в NVS, якщо змінився (не частіше LAMOFF_SAVE_MS)
-int16_t currentMv();                             // поточний зсув, мВ (додається до сирого значення)
+void service(uint32_t now_ms);                   // svc: на зупиненому двигуні — медіана оцінок поїздки в NVS (п. 16.4)
+int16_t currentMv();                             // зсув, що діє в цьому запуску (сталий; з NVS при старті), мВ
 uint32_t updates();                              // скільки разів оновлено з моменту старту
 
 }  // namespace lamoff

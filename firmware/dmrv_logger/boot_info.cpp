@@ -16,6 +16,9 @@ struct RtcBoot {
   uint32_t alive_s;          // скільки секунд працює поточний запуск (оновлюється раз на секунду)
   char wdt_tasks[40];        // заповнює обробник сторожового таймера
   uint32_t check;            // magic ^ boot_count — від сміття
+  // П. 16.1 (23.12.2026): остання помітна подія перед збоєм (Wi-Fi, NAS, запис NVS…) і коли (alive_s).
+  char last_ev[12];
+  uint32_t last_ev_s;
 };
 RTC_NOINIT_ATTR RtcBoot s_rtc;
 
@@ -58,12 +61,31 @@ void begin() {
       s_rtc.wdt_tasks[sizeof(s_rtc.wdt_tasks) - 1] = 0;
       strlcpy(s_wdt, s_rtc.wdt_tasks, sizeof(s_wdt));
     }
+    // Після збою (panic, сторожові таймери): що відбувалось останнім і за скільки секунд до збою.
+    if (s_reason == ESP_RST_PANIC || s_reason == ESP_RST_TASK_WDT || s_reason == ESP_RST_INT_WDT ||
+        s_reason == ESP_RST_WDT) {
+      s_rtc.last_ev[sizeof(s_rtc.last_ev) - 1] = 0;
+      if (s_rtc.last_ev[0] && s_rtc.last_ev_s <= s_rtc.alive_s) {
+        char ev[32];
+        snprintf(ev, sizeof(ev), "%s%s-%lus", s_wdt[0] ? " " : "", s_rtc.last_ev,
+                 static_cast<unsigned long>(s_rtc.alive_s - s_rtc.last_ev_s));
+        strlcat(s_wdt, ev, sizeof(s_wdt));
+      }
+    }
   }
   s_rtc.magic = MAGIC;
   s_rtc.boot_count = s_boot;
   s_rtc.check = MAGIC ^ s_boot;
   s_rtc.alive_s = 0;
   s_rtc.wdt_tasks[0] = 0;
+  s_rtc.last_ev[0] = 0;
+  s_rtc.last_ev_s = 0;
+}
+
+void mark(const char* ev) {
+  if (s_rtc.magic != MAGIC || !ev) return;
+  strlcpy(s_rtc.last_ev, ev, sizeof(s_rtc.last_ev));
+  s_rtc.last_ev_s = millis() / 1000;
 }
 
 void tick(uint32_t now_ms) {

@@ -6,10 +6,14 @@
 
 namespace lamoff {
 namespace {
-volatile int16_t s_off_mv = 0;
+// П. 16.4 (23.12.2026): поправка стала в межах поїздки. Діє значення з NVS на момент старту (s_applied);
+// оцінки з відсічок поїздки (до TRIP_N) накопичуються, і лише на зупиненому двигуні їхня медіана
+// входить у збережене значення ковзним середнім — для НАСТУПНОГО запуску.
+volatile int16_t s_applied = 0;
 int16_t s_saved_mv = 0;
-volatile bool s_dirty = false;
-uint32_t s_last_save = 0;
+constexpr uint8_t TRIP_N = 16;
+volatile int16_t s_trip[TRIP_N];
+volatile uint8_t s_trip_n = 0, s_trip_head = 0;
 volatile uint32_t s_updates = 0;
 // ядро 1
 uint32_t s_cut_since = 0;
@@ -25,14 +29,12 @@ void finishCut() {
       while (b >= 0 && s_buf[b] > v) { s_buf[b + 1] = s_buf[b]; b--; }
       s_buf[b + 1] = v;
     }
-    const float med = s_buf[s_n / 2];
-    float est = LAMOFF_TARGET_V - med;
+    float est = LAMOFF_TARGET_V - s_buf[s_n / 2];
     if (est > LAMOFF_MAX_V) est = LAMOFF_MAX_V;
     if (est < -LAMOFF_MAX_V) est = -LAMOFF_MAX_V;
-    const float cur = s_off_mv / 1000.0f;
-    const float nv = cur + LAMOFF_ALPHA * (est - cur);
-    s_off_mv = static_cast<int16_t>(lroundf(nv * 1000.0f));
-    s_dirty = true;
+    s_trip[s_trip_head] = static_cast<int16_t>(lroundf(est * 1000.0f));
+    s_trip_head = (s_trip_head + 1) % TRIP_N;
+    if (s_trip_n < TRIP_N) s_trip_n = s_trip_n + 1;
     s_updates = s_updates + 1;
   }
   s_n = 0;
@@ -42,10 +44,10 @@ void finishCut() {
 void begin() {
   Preferences p;
   if (p.begin("dmrv", true)) {
-    s_off_mv = p.getShort("lamoff", 0);
+    s_applied = p.getShort("lamoff", 0);
     p.end();
   }
-  s_saved_mv = s_off_mv;
+  s_saved_mv = s_applied;
 }
 
 void onSample(float rpm, float kpa, float lam_v, uint32_t now_ms) {
@@ -65,21 +67,32 @@ void onSample(float rpm, float kpa, float lam_v, uint32_t now_ms) {
 }
 
 void service(uint32_t now_ms) {
-  if (!s_dirty || now_ms - s_last_save < LAMOFF_SAVE_MS) return;
-  s_dirty = false;
-  const int16_t v = s_off_mv;
-  if (abs(v - s_saved_mv) < 2) return;   // практично без змін — flash не чіпаємо
-  s_last_save = now_ms;
+  (void)now_ms;
+  const uint8_t n = s_trip_n;
+  if (!n || sampler::engineRunning()) return;   // лише на зупиненому двигуні
+  int16_t v[TRIP_N];
+  for (uint8_t k = 0; k < n; k++) v[k] = s_trip[k];
+  s_trip_n = 0;
+  s_trip_head = 0;
+  for (uint8_t a = 1; a < n; a++) {
+    const int16_t x = v[a];
+    int8_t b = a - 1;
+    while (b >= 0 && v[b] > x) { v[b + 1] = v[b]; b--; }
+    v[b + 1] = x;
+  }
+  const int16_t med = v[n / 2];
+  const int16_t nv = static_cast<int16_t>(lroundf(s_saved_mv + LAMOFF_ALPHA * (med - s_saved_mv)));
+  if (abs(nv - s_saved_mv) < 2) return;   // практично без змін — flash не чіпаємо
   sampler::NvsMark nvs_mark;   // запис у flash зупиняє кеш обох ядер — рахуємо вплив на цикл G19
   Preferences p;
   if (p.begin("dmrv", false)) {
-    p.putShort("lamoff", v);
+    p.putShort("lamoff", nv);
     p.end();
-    s_saved_mv = v;
+    s_saved_mv = nv;
   }
 }
 
-int16_t currentMv() { return s_off_mv; }
+int16_t currentMv() { return s_applied; }
 uint32_t updates() { return s_updates; }
 
 }  // namespace lamoff

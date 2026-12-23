@@ -15,6 +15,7 @@ bool connected();      // підключено до домашньої мере�
 const char* ip();      // IP у домашній мережі ("" — не підключено)
 const char* ssid();    // назва домашньої мережі з налаштувань
 bool timeSynced();
+void beforeModeChange();   // web перед зміною режиму Wi-Fi: зупинити mDNS (п. 16.1)
 void setTimeFromClient(int64_t epoch_ms);   // час із браузера телефона (режим точки доступу), якщо свого немає     // реальний час відомий
 bool mdnsOn();         // digimap.local зараз працює
 

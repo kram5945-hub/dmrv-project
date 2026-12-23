@@ -1737,6 +1737,8 @@ void registerRoutes() {
 
 // Крок 5: радіо працює АБО точкою доступу, АБО клієнтом домашньої мережі (ніколи AP_STA).
 void startAp() {
+  boot_info::mark("wifi>ap");
+  home_net::beforeModeChange();   // п. 16.1: mDNS зупинити ДО зміни режиму радіо (інакше — ризик збою)
   // Крок 5, п. 3: спершу повністю зупинити поточний режим (WIFI_OFF), потім запустити інший.
   WiFi.disconnect(false, true);
   WiFi.mode(WIFI_OFF);
@@ -1748,6 +1750,8 @@ void startAp() {
 }
 
 void startSta() {
+  boot_info::mark("wifi>sta");
+  home_net::beforeModeChange();
   WiFi.softAPdisconnect(true);
   WiFi.mode(WIFI_OFF);
   WiFi.mode(WIFI_STA);
@@ -1844,6 +1848,9 @@ void printMapJson(Print& out, uint8_t m, bool learn_cells) {
 }
 
 void begin() {
+  // П. 16.2: Arduino за замовчуванням пише налаштування Wi-Fi у flash (NVS) при кожному WiFi.begin/softAP —
+  // а запис у flash зупиняє обидва ядра. Режим і мережу плата тримає у своїх налаштуваннях, тож не треба.
+  WiFi.persistent(false);
   if (!WEB_ENABLED) return;
   // Режим з NVS (ap_on: true — точка доступу, false — домашня мережа). Мережу не задано — лише точка доступу.
   if (!settings::get().ap_on && settings::staConfigured()) startSta();
