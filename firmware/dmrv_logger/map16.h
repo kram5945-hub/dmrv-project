@@ -77,7 +77,7 @@ bool workSave();                                      // у старіший с�
 uint32_t workVersion();
 uint32_t workSavedCrc();                              // CRC карти, збереженої в NVS (у лозі — саме вона)                               // лічильник версії останнього збереженого слота
 uint32_t workSaveCount();                             // скільки разів збережено з моменту старту
-bool workBackup(uint32_t epoch_s);                    // поточну карту — у резервні (тримаємо OL_BACKUPS)
+bool workBackup(uint32_t epoch_s, const uint16_t* src = nullptr);   // карту (src або поточну) — у резервні
 bool workRestorePrevious();                           // найновішу резервну — у робочу (і прибрати з резервних)
 void printBackupsJson(Print& out);                    // [{"num":..,"time":..,"crc":".."}]
 

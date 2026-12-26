@@ -393,10 +393,15 @@ void pollBootButton() {
 // Окрема задача на ядрі 0 — на ядрі 1 працює лише цикл двигуна (sampler).
 void svcTask(void*) {
   for (;;) {
+    boot_info::stage(boot_info::ST_SERIAL);
     pollSerial();
+    boot_info::stage(boot_info::ST_BOOTBTN);
     pollBootButton();
+    boot_info::stage(boot_info::ST_WEB);
     web::loop();
+    boot_info::stage(boot_info::ST_NET);
     home_net::loop();
+    boot_info::stage(boot_info::ST_LED);
     // Ті самі помилки й попередження, що в блоці на веб-сторінці (перевірка раз на STATUS_LED_CHECK_MS).
     static uint32_t led_check_ms = 0;
     static bool led_err = false;
@@ -404,11 +409,15 @@ void svcTask(void*) {
     // Синій світлодіод — стан ТОЧКИ ДОСТУПУ DigiMAP (баг 17.12.2026: після #73 BOOT вимикає лише точку
     // доступу, плата лишається в домашній мережі, а світлодіод слідкував за Wi-Fi загалом і далі горів).
     status_led::update(web::running() && web::apOn(), led_err, g19::bypassActive());
+    boot_info::stage(boot_info::ST_MAP);
     map16::service(millis(), !g19::bypassActive(), sampler::engineRunning());   // у байпасі у flash не пишемо
     netdiag::tick(millis());
     boot_info::tick(millis());
+    boot_info::stage(boot_info::ST_LAMBDA);
     lamoff::service(millis());
+    boot_info::stage(boot_info::ST_LEARN);
     olearn::service(millis());
+    boot_info::stage(boot_info::ST_PC);
     if (!settings::pcUsbOn() && (g_pc || pc::fast() || pc::allocated())) {   // перемикач кабелю вимкнули
       g_pc = false;
       pc::release();
