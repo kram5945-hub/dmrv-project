@@ -31,6 +31,7 @@ volatile bool s_reset_stats = false;
 volatile bool s_bypass_stale = false;   // у байпасі A1 давно не читається — вихід завмер
 
 // Програмний байпас: працює, доки g19::bypassRequested(). Див. G19_BYPASS_* у config.h.
+uint32_t s_idle_since = 0;   // п. 17.2: з якого моменту холостий хід (лише задача svc)
 // Позначка запису в NVS (крок «запис рідше», 21.12.2026).
 volatile uint32_t s_nvs_seq = 0;      // росте на кожному початку й кінці запису
 volatile uint8_t s_nvs_depth = 0;     // скільки записів іде зараз
@@ -387,6 +388,19 @@ bool bypassStale() { return s_bypass_stale; }
 bool engineRunning() {
   Sample s;
   return latest(s) && s.rpm_period_us != 0;
+}
+
+// П. 17.2 (26.12.2026): запис у flash зупиняє цикл G19 на ~40 мс. Поки двигун працює, писати в NVS лише
+// на холостому ходу (оберти ≤ NVS_IDLE_MAX_RPM довше NVS_IDLE_MS): там вихід майже сталий, і завмирання
+// на 40 мс непомітне. Двигун стоїть — можна завжди.
+bool nvsWriteAllowed() {
+  Sample s;
+  if (!latest(s) || !s.rpm_period_us) { s_idle_since = 0; return true; }
+  const float rpm = rpm::periodToRpm(s.rpm_period_us, RPM_PULSES_PER_REV);
+  const uint32_t now = millis();
+  if (rpm > NVS_IDLE_MAX_RPM) { s_idle_since = 0; return false; }
+  if (!s_idle_since) s_idle_since = now ? now : 1;
+  return now - s_idle_since >= NVS_IDLE_MS;
 }
 
 bool setG19Map(bool on, const char** why) {

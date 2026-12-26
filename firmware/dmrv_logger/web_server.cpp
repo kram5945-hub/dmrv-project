@@ -1737,7 +1737,7 @@ void registerRoutes() {
 
 // Крок 5: радіо працює АБО точкою доступу, АБО клієнтом домашньої мережі (ніколи AP_STA).
 void startAp() {
-  boot_info::mark("wifi>ap");
+  boot_info::mark("ap");
   home_net::beforeModeChange();   // п. 16.1: mDNS зупинити ДО зміни режиму радіо (інакше — ризик збою)
   // Крок 5, п. 3: спершу повністю зупинити поточний режим (WIFI_OFF), потім запустити інший.
   WiFi.disconnect(false, true);
@@ -1750,7 +1750,7 @@ void startAp() {
 }
 
 void startSta() {
-  boot_info::mark("wifi>sta");
+  boot_info::mark("sta");
   home_net::beforeModeChange();
   WiFi.softAPdisconnect(true);
   WiFi.mode(WIFI_OFF);

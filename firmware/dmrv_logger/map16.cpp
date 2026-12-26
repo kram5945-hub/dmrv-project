@@ -91,7 +91,7 @@ bool readSlot(Preferences& p, const char* key, WorkSlot& s) {
 }
 
 bool saveWork() {
-  boot_info::mark("nvs:work");
+  boot_info::mark("nvsW");
   s_work.magic = WORK_MAGIC;
   s_slot.magic = SLOT_MAGIC;
   s_slot.ver = s_work_ver + 1;
@@ -320,6 +320,7 @@ void save() {
 
 void service(uint32_t now_ms, bool allow_save, bool engine_running) {
   if (!s_dirty || !allow_save) return;
+  if (engine_running && !sampler::nvsWriteAllowed()) return;   // п. 17.2: на ходу — лише холостий хід
   if (now_ms - s_last_save_ms < (engine_running ? MAP16_SAVE_RUN_MS : MAP16_SAVE_MS)) return;
   s_last_save_ms = now_ms;
   save();
@@ -391,7 +392,7 @@ uint32_t workSaveCount() { return s_work_saves; }
 
 bool baseSave();
 
-bool workBackup(uint32_t epoch_s) {
+bool workBackup(uint32_t epoch_s, const uint16_t* src) {
   sampler::NvsMark nvs_mark;   // запис у flash зупиняє кеш обох ядер — рахуємо вплив на цикл G19
   Preferences p;
   if (!p.begin("dmrvmap", false)) return false;
@@ -406,8 +407,8 @@ bool workBackup(uint32_t epoch_s) {
   s_bk.magic = BACKUP_MAGIC;
   s_bk.num = top + 1;
   s_bk.epoch_s = epoch_s;
-  s_bk.map_crc = workCrc();
-  memcpy(s_bk.mv, s_work.mv, sizeof(s_bk.mv));
+  s_bk.map_crc = src ? ~crc32(reinterpret_cast<const uint8_t*>(src), sizeof(s_bk.mv)) : workCrc();
+  memcpy(s_bk.mv, src ? src : &s_work.mv[0][0], sizeof(s_bk.mv));
   slot = s_bk.num % OL_BACKUPS;
   backupKey(slot, k);
   const bool ok = p.putBytes(k, &s_bk, sizeof(s_bk)) == sizeof(s_bk);

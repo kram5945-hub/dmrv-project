@@ -19,6 +19,7 @@ struct RtcBoot {
   // П. 16.1 (23.12.2026): остання помітна подія перед збоєм (Wi-Fi, NAS, запис NVS…) і коли (alive_s).
   char last_ev[12];
   uint32_t last_ev_s;
+  uint8_t svc_stage;         // п. 17.1: на якому кроці циклу задачі svc вона була (STAGE_*)
 };
 RTC_NOINIT_ATTR RtcBoot s_rtc;
 
@@ -36,12 +37,11 @@ extern "C" void IRAM_ATTR esp_task_wdt_isr_user_handler(void) {
   if (s_rtc.magic != MAGIC) return;
   char* p = s_rtc.wdt_tasks;
   size_t left = sizeof(s_rtc.wdt_tasks);
+  // Коротко (п. 17.1: у заголовок логу йде лише 32 символи): «ядро0/ядро1», напр. «svc/IDLE1».
   for (int core = 0; core < 2 && left > 1; core++) {
     TaskHandle_t t = xTaskGetCurrentTaskHandleForCore(core);
     const char* n = t ? pcTaskGetName(t) : "?";
-    const char pre[7] = {'c', 'o', 'r', 'e', static_cast<char>('0' + core), '=', 0};
-    for (const char* s = core ? " " : ""; *s && left > 1; s++, left--) *p++ = *s;
-    for (const char* s = pre; *s && left > 1; s++, left--) *p++ = *s;
+    for (const char* s = core ? "/" : ""; *s && left > 1; s++, left--) *p++ = *s;
     for (const char* s = n; s && *s && left > 1; s++, left--) *p++ = *s;
   }
   *p = 0;
@@ -65,6 +65,11 @@ void begin() {
     if (s_reason == ESP_RST_PANIC || s_reason == ESP_RST_TASK_WDT || s_reason == ESP_RST_INT_WDT ||
         s_reason == ESP_RST_WDT) {
       s_rtc.last_ev[sizeof(s_rtc.last_ev) - 1] = 0;
+      static const char* const ST[] = {"", "ser", "boot", "web", "net", "led", "map", "lamb", "learn", "pc", "nas"};
+      if (s_rtc.svc_stage && s_rtc.svc_stage < sizeof(ST) / sizeof(ST[0])) {
+        strlcat(s_wdt, "@", sizeof(s_wdt));
+        strlcat(s_wdt, ST[s_rtc.svc_stage], sizeof(s_wdt));
+      }
       if (s_rtc.last_ev[0] && s_rtc.last_ev_s <= s_rtc.alive_s) {
         char ev[32];
         snprintf(ev, sizeof(ev), "%s%s-%lus", s_wdt[0] ? " " : "", s_rtc.last_ev,
@@ -80,7 +85,10 @@ void begin() {
   s_rtc.wdt_tasks[0] = 0;
   s_rtc.last_ev[0] = 0;
   s_rtc.last_ev_s = 0;
+  s_rtc.svc_stage = 0;
 }
+
+void stage(uint8_t st) { s_rtc.svc_stage = st; }
 
 void mark(const char* ev) {
   if (s_rtc.magic != MAGIC || !ev) return;

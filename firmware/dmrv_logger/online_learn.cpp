@@ -65,7 +65,7 @@ Acc* s_acc = nullptr;              // 4 КБ — лише коли навчан�
 StatBlob* s_stat = nullptr;        // 2 КБ
 uint16_t* s_trip_start = nullptr;  // 512 Б: значення комірок на початку поїздки
 uint16_t* s_trip_upd = nullptr;    // 512 Б: оновлень за поїздку
-bool s_trip_started = false, s_backed_up = false, s_dirty = false;
+bool s_trip_started = false, s_backed_up = false, s_dirty = false, s_need_backup = false;
 uint32_t s_last_save = 0;
 bool s_was_running = false;
 uint8_t s_mask[NODES / 8];
@@ -104,7 +104,7 @@ bool s_stat_dirty = false;
 // Лічильники вузлів (2 КБ) — лише коли двигун стоїть або навчання вимкнули: менше записів у flash на ходу.
 void saveStats() {
   if (!s_stat_dirty || !s_stat) return;
-  boot_info::mark("nvs:lstat");
+  boot_info::mark("nvsS");
   sampler::NvsMark nvs_mark;   // запис у flash зупиняє кеш обох ядер — рахуємо вплив на цикл G19
   Preferences p;
   if (p.begin("dmrvmap", false)) {
@@ -115,6 +115,11 @@ void saveStats() {
 
 void save() {
   if (!s_dirty) return;
+  if (s_need_backup && s_trip_start) {   // попередня версія = карта на початку поїздки
+    map16::workBackup(epochS(), s_trip_start);
+    s_backed_up = true;
+    s_need_backup = false;
+  }
   if (map16::workSave()) {
     s_dirty = false;
   }
@@ -175,10 +180,8 @@ void tryUpdate(uint8_t r, uint8_t c) {
     if (upper != map16::WORK_EMPTY && nv > static_cast<int32_t>(upper) + OL_ORDER_TOL_MV) { s_cnt.order = s_cnt.order + 1; return; }
   }
   // п. 10: перед першою зміною в поїздці — попередню карту в резервні.
-  if (!s_backed_up) {
-    map16::workBackup(epochS());
-    s_backed_up = true;
-  }
+  // Резервна копія карти на початок поїздки — при першому збереженні (п. 17.2: не пишемо NVS посеред руху).
+  s_need_backup = !s_backed_up;
   map16::workSetCell(r, c, static_cast<uint16_t>(nv));
   s_dirty = true;
   s_cnt.updates = s_cnt.updates + 1;
@@ -315,7 +318,7 @@ void service(uint32_t now_ms) {
   const bool stopped = s_was_running && !running;
   s_was_running = running;
   const uint32_t period = static_cast<uint32_t>(settings::get().ol_save_min) * 60000UL;
-  if (s_dirty && (stopped || now_ms - s_last_save >= period)) {
+  if (s_dirty && (stopped || now_ms - s_last_save >= period) && sampler::nvsWriteAllowed()) {
     s_last_save = now_ms;
     save();
   }

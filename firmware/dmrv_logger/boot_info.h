@@ -24,6 +24,9 @@ bool prevKnown();                    // чи є дані про попередн
 uint32_t prevUptimeS();              // скільки працювала до перезапуску, с (з точністю до ~1 с)
 const char* wdtTasks();              // + після збою: остання подія й за скільки секунд до нього ("ap -12s")
 // П. 16.1: позначити помітну подію (з будь-якої задачі; ≤ 11 символів латиницею). Переживає збій.
-void mark(const char* ev);              // "core0=nas core1=sampler" — лише після сторожового таймера задач, інакше ""
+void mark(const char* ev);
+// П. 17.1: крок циклу задачі svc (для «застрягла на …» після спрацювання сторожового таймера).
+enum : uint8_t { ST_SERIAL = 1, ST_BOOTBTN, ST_WEB, ST_NET, ST_LED, ST_MAP, ST_LAMBDA, ST_LEARN, ST_PC };
+void stage(uint8_t st);              // "core0=nas core1=sampler" — лише після сторожового таймера задач, інакше ""
 
 }  // namespace boot_info
